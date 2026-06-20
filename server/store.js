@@ -11,6 +11,8 @@ const DEFAULT_DATA = {
   matches: {},
   reports: {},
   blocks: {},
+  friends: {},
+  directMessages: [],
   lobbyChat: [],
 };
 
@@ -262,6 +264,7 @@ export async function createStore({ dataDir, rankingPath }) {
       wins: 0,
       draws: 0,
       losses: 0,
+      winStreak: 0,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -273,13 +276,14 @@ export async function createStore({ dataDir, rankingPath }) {
     data.players[category] ??= {};
     if (pool) {
       await pool.query(
-        `insert into rank_records (user_id, category, lp, wins, draws, losses, created_at, updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)
+        `insert into rank_records (user_id, category, lp, wins, draws, losses, win_streak, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          on conflict (user_id, category) do update set
            lp = excluded.lp,
            wins = excluded.wins,
            draws = excluded.draws,
            losses = excluded.losses,
+           win_streak = excluded.win_streak,
            updated_at = excluded.updated_at`,
         [
           record.id,
@@ -288,6 +292,7 @@ export async function createStore({ dataDir, rankingPath }) {
           record.wins,
           record.draws,
           record.losses,
+          record.winStreak ?? 0,
           record.createdAt ?? new Date().toISOString(),
           record.updatedAt ?? new Date().toISOString(),
         ],
@@ -387,6 +392,158 @@ export async function createStore({ dataDir, rankingPath }) {
     return block;
   }
 
+  async function deleteBlock(blockerUserId, blockedUserId) {
+    const key = `${blockerUserId}:${blockedUserId}`;
+    const block = data.blocks[key] ?? null;
+    delete data.blocks[key];
+    if (pool) {
+      await pool.query(
+        `delete from blocks where blocker_user_id = $1 and blocked_user_id = $2`,
+        [blockerUserId, blockedUserId],
+      );
+    } else {
+      await persistJson();
+    }
+    return block;
+  }
+
+  async function requestFriend(requesterUserId, addresseeUserId) {
+    if (requesterUserId === addresseeUserId) {
+      throw makeHttpError(400, "자기 자신에게 친구 요청을 보낼 수 없습니다.");
+    }
+    if (hasBlockBetween(requesterUserId, addresseeUserId)) {
+      throw makeHttpError(403, "차단 관계가 있는 사용자에게 친구 요청을 보낼 수 없습니다.");
+    }
+
+    const id = makeFriendshipId(requesterUserId, addresseeUserId);
+    const existing = data.friends[id] ?? null;
+    const now = new Date().toISOString();
+    let friendship = existing;
+
+    if (friendship?.status === "accepted") {
+      return friendship;
+    }
+
+    if (friendship) {
+      if (friendship.requesterUserId === requesterUserId) {
+        return friendship;
+      }
+      friendship = {
+        ...friendship,
+        status: "accepted",
+        updatedAt: now,
+      };
+    } else {
+      friendship = {
+        id,
+        requesterUserId,
+        addresseeUserId,
+        status: "pending",
+        createdAt: now,
+        updatedAt: now,
+      };
+    }
+
+    data.friends[id] = friendship;
+    if (pool) {
+      await pool.query(
+        `insert into friendships
+           (id, requester_user_id, addressee_user_id, status, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (id) do update set
+           requester_user_id = excluded.requester_user_id,
+           addressee_user_id = excluded.addressee_user_id,
+           status = excluded.status,
+           updated_at = excluded.updated_at`,
+        [
+          friendship.id,
+          friendship.requesterUserId,
+          friendship.addresseeUserId,
+          friendship.status,
+          friendship.createdAt,
+          friendship.updatedAt,
+        ],
+      );
+    } else {
+      await persistJson();
+    }
+    return friendship;
+  }
+
+  function getFriendshipStatus(viewerUserId, targetUserId) {
+    if (!viewerUserId || !targetUserId) {
+      return "none";
+    }
+    if (viewerUserId === targetUserId) {
+      return "self";
+    }
+    const friendship = data.friends[makeFriendshipId(viewerUserId, targetUserId)];
+    if (!friendship) {
+      return "none";
+    }
+    if (friendship.status === "accepted") {
+      return "friends";
+    }
+    return friendship.requesterUserId === viewerUserId ? "sent" : "received";
+  }
+
+  async function createDirectMessage({ senderUserId, receiverUserId, body }) {
+    if (senderUserId === receiverUserId) {
+      throw makeHttpError(400, "자기 자신에게 쪽지를 보낼 수 없습니다.");
+    }
+    if (hasBlockBetween(senderUserId, receiverUserId)) {
+      throw makeHttpError(403, "차단 관계가 있는 사용자에게 쪽지를 보낼 수 없습니다.");
+    }
+
+    const cleanBody = sanitizeDirectMessageBody(body);
+    if (!cleanBody) {
+      throw makeHttpError(400, "쪽지 내용을 입력하세요.");
+    }
+
+    const sender = data.users[senderUserId];
+    const receiver = data.users[receiverUserId];
+    const message = {
+      id: `dm-${randomUUID()}`,
+      senderUserId,
+      receiverUserId,
+      senderNickname: sender?.nickname ?? "Player",
+      receiverNickname: receiver?.nickname ?? "Player",
+      body: cleanBody,
+      createdAt: new Date().toISOString(),
+    };
+    data.directMessages.push(message);
+    data.directMessages = data.directMessages.slice(-500);
+
+    if (pool) {
+      await pool.query(
+        `insert into direct_messages
+           (id, sender_user_id, receiver_user_id, sender_nickname, receiver_nickname, body, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          message.id,
+          message.senderUserId,
+          message.receiverUserId,
+          message.senderNickname,
+          message.receiverNickname,
+          message.body,
+          message.createdAt,
+        ],
+      );
+    } else {
+      await persistJson();
+    }
+
+    return message;
+  }
+
+  function getDirectMessagesForUser(userId, limit = 60) {
+    return (data.directMessages ?? [])
+      .filter((message) => message.senderUserId === userId || message.receiverUserId === userId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, limit)
+      .reverse();
+  }
+
   async function createLobbyChatMessage({ userId, nickname, body }) {
     const message = {
       id: `chat-${randomUUID()}`,
@@ -427,6 +584,10 @@ export async function createStore({ dataDir, rankingPath }) {
     return Boolean(data.blocks[`${a}:${b}`] || data.blocks[`${b}:${a}`]);
   }
 
+  function hasBlocked(blockerUserId, blockedUserId) {
+    return Boolean(data.blocks[`${blockerUserId}:${blockedUserId}`]);
+  }
+
   return {
     data,
     mode: pool ? "postgres" : "json",
@@ -442,8 +603,14 @@ export async function createStore({ dataDir, rankingPath }) {
     recordMatch,
     createReport,
     createBlock,
+    deleteBlock,
+    requestFriend,
+    getFriendshipStatus,
+    createDirectMessage,
+    getDirectMessagesForUser,
     createLobbyChatMessage,
     hasBlockBetween,
+    hasBlocked,
     persist: persistJson,
     close: async () => {
       await pool?.end();
@@ -487,6 +654,8 @@ async function loadJsonData(dataDir, rankingPath) {
     data.matches = parsed.matches ?? {};
     data.reports = parsed.reports ?? {};
     data.blocks = parsed.blocks ?? {};
+    data.friends = parsed.friends ?? {};
+    data.directMessages = Array.isArray(parsed.directMessages) ? parsed.directMessages.slice(-500) : [];
     data.lobbyChat = Array.isArray(parsed.lobbyChat) ? parsed.lobbyChat.slice(-80) : [];
   } catch {
     return data;
@@ -519,6 +688,7 @@ async function initPostgres(pool) {
       wins integer not null default 0,
       draws integer not null default 0,
       losses integer not null default 0,
+      win_streak integer not null default 0,
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now(),
       primary key (user_id, category)
@@ -561,6 +731,25 @@ async function initPostgres(pool) {
       primary key (blocker_user_id, blocked_user_id)
     );
 
+    create table if not exists friendships (
+      id text primary key,
+      requester_user_id text not null references users(id) on delete cascade,
+      addressee_user_id text not null references users(id) on delete cascade,
+      status text not null,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+
+    create table if not exists direct_messages (
+      id text primary key,
+      sender_user_id text not null references users(id) on delete cascade,
+      receiver_user_id text not null references users(id) on delete cascade,
+      sender_nickname text not null,
+      receiver_nickname text not null,
+      body text not null,
+      created_at timestamptz not null default now()
+    );
+
     create table if not exists chat_messages (
       id text primary key,
       scope text not null,
@@ -571,6 +760,7 @@ async function initPostgres(pool) {
       created_at timestamptz not null default now()
     );
   `);
+  await pool.query(`alter table rank_records add column if not exists win_streak integer not null default 0`);
   try {
     await pool.query(`
       create unique index if not exists users_nickname_active_unique
@@ -592,6 +782,8 @@ async function loadPostgresData(pool, data) {
   data.matches = {};
   data.reports = {};
   data.blocks = {};
+  data.friends = {};
+  data.directMessages = [];
   data.lobbyChat = [];
 
   const users = await pool.query(`select * from users`);
@@ -632,6 +824,7 @@ async function loadPostgresData(pool, data) {
       wins: row.wins,
       draws: row.draws,
       losses: row.losses,
+      winStreak: row.win_streak ?? 0,
       createdAt: row.created_at?.toISOString?.() ?? row.created_at,
       updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
     };
@@ -675,6 +868,35 @@ async function loadPostgresData(pool, data) {
     };
   }
 
+  const friendships = await pool.query(`select * from friendships`);
+  for (const row of friendships.rows) {
+    data.friends[row.id] = {
+      id: row.id,
+      requesterUserId: row.requester_user_id,
+      addresseeUserId: row.addressee_user_id,
+      status: row.status,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+      updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
+    };
+  }
+
+  const directMessages = await pool.query(`
+    select * from direct_messages
+    order by created_at desc
+    limit 500
+  `);
+  data.directMessages = directMessages.rows
+    .reverse()
+    .map((row) => ({
+      id: row.id,
+      senderUserId: row.sender_user_id,
+      receiverUserId: row.receiver_user_id,
+      senderNickname: row.sender_nickname,
+      receiverNickname: row.receiver_nickname,
+      body: row.body,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+    }));
+
   const lobbyChat = await pool.query(`
     select * from chat_messages
     where scope = 'lobby'
@@ -699,6 +921,15 @@ function sanitizeNickname(value) {
   return raw.replace(/[<>]/g, "").replace(/\s+/g, " ").slice(0, 20);
 }
 
+function sanitizeDirectMessageBody(value) {
+  const raw = typeof value === "string" ? value.trim() : "";
+  return raw.replace(/[<>]/g, "").replace(/\s+/g, " ").slice(0, 1000);
+}
+
 function nicknameKey(value) {
   return sanitizeNickname(value).toLowerCase();
+}
+
+function makeFriendshipId(a, b) {
+  return [a, b].sort().join(":");
 }

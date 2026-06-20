@@ -41,6 +41,14 @@ const BOARD_SIZE = 15;
 const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
 const POINT_LABEL = "LP";
+const RANK_WIN_LP = 17;
+const RANK_DRAW_LP = 6;
+const RANK_LOSS_LP = -24;
+const WIN_STREAK_BONUS_STEP = 3;
+const WIN_STREAK_BONUS_CAP = 12;
+const RANKED_BASE_TIER_GAP = 2;
+const RANKED_STREAK_TIER_GAP = 3;
+const RANKED_STREAK_WIDE_MATCH_THRESHOLD = 3;
 const DIRECTIONS = [
   [1, 0],
   [0, 1],
@@ -218,6 +226,64 @@ async function handleHttpRequest(req, res) {
     const block = await store.createBlock(user.id, blockedUserId);
     removeBlockedQueuePairs(user.id, block.blockedUserId);
     sendJsonResponse(res, 201, { ok: true, block });
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/blocks/") && req.method === "DELETE") {
+    const user = requireRequestUser(req);
+    const blockedUserId = coerceUserId(safeDecodeURIComponent(url.pathname.replace("/api/blocks/", "")));
+    if (!blockedUserId || !data.users[blockedUserId]) {
+      throw Object.assign(new Error("차단 해제할 사용자를 찾을 수 없습니다."), { status: 404 });
+    }
+    await store.deleteBlock(user.id, blockedUserId);
+    broadcastLobby();
+    sendJsonResponse(res, 200, { ok: true });
+    return;
+  }
+
+  if (url.pathname === "/api/friends" && req.method === "POST") {
+    const user = requireRequestUser(req);
+    const body = await readJsonBody(req);
+    const friendUserId = coerceUserId(body.friendUserId ?? body.userId);
+    if (!friendUserId || !data.users[friendUserId]) {
+      throw Object.assign(new Error("친구 요청을 보낼 사용자를 찾을 수 없습니다."), { status: 404 });
+    }
+    const friendship = await store.requestFriend(user.id, friendUserId);
+    notifyFriendshipChanged(friendship);
+    sendJsonResponse(res, friendship.status === "accepted" ? 200 : 201, {
+      ok: true,
+      friendship,
+      relationship: buildRelationship(user.id, friendUserId),
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/messages" && req.method === "GET") {
+    const user = requireRequestUser(req);
+    sendJsonResponse(res, 200, {
+      ok: true,
+      messages: store.getDirectMessagesForUser(user.id).map(serializeDirectMessage),
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/messages" && req.method === "POST") {
+    const user = requireRequestUser(req);
+    const body = await readJsonBody(req);
+    const receiverUserId = coerceUserId(body.receiverUserId ?? body.userId);
+    if (!receiverUserId || !data.users[receiverUserId]) {
+      throw Object.assign(new Error("쪽지를 보낼 사용자를 찾을 수 없습니다."), { status: 404 });
+    }
+    const message = await store.createDirectMessage({
+      senderUserId: user.id,
+      receiverUserId,
+      body: body.body,
+    });
+    notifyDirectMessage(message);
+    sendJsonResponse(res, 201, {
+      ok: true,
+      message: serializeDirectMessage(message),
+    });
     return;
   }
 
@@ -705,7 +771,7 @@ function searchProfiles(query, viewerId) {
       return a.nickname.localeCompare(b.nickname);
     })
     .slice(0, PROFILE_SEARCH_LIMIT)
-    .map((user) => buildPublicProfile(user, { compact: true }));
+    .map((user) => buildPublicProfile(user, { compact: true, viewerId }));
 }
 
 function getPublicProfile(profileId, viewerId) {
@@ -718,14 +784,16 @@ function getPublicProfile(profileId, viewerId) {
     throw Object.assign(new Error("프로필을 찾을 수 없습니다."), { status: 404 });
   }
 
-  if (store.hasBlockBetween(viewerId, profileId)) {
+  const blockedByViewer = store.hasBlocked(viewerId, profileId);
+  const blockedViewer = store.hasBlocked(profileId, viewerId);
+  if (!blockedByViewer && blockedViewer) {
     throw Object.assign(new Error("차단 관계가 있는 유저의 프로필은 볼 수 없습니다."), { status: 403 });
   }
 
-  return buildPublicProfile(user, { compact: false });
+  return buildPublicProfile(user, { compact: false, viewerId });
 }
 
-function buildPublicProfile(user, { compact }) {
+function buildPublicProfile(user, { compact, viewerId = null }) {
   const ranks = {
     gomoku: getPublicRank("gomoku", user.id),
     chess: getPublicRank("chess", user.id),
@@ -736,8 +804,9 @@ function buildPublicProfile(user, { compact }) {
       wins: sum.wins + rank.wins,
       draws: sum.draws + rank.draws,
       losses: sum.losses + rank.losses,
+      winStreak: Math.max(sum.winStreak, rank.winStreak),
     }),
-    { lp: 0, wins: 0, draws: 0, losses: 0 },
+    { lp: 0, wins: 0, draws: 0, losses: 0, winStreak: 0 },
   );
 
   return {
@@ -747,7 +816,16 @@ function buildPublicProfile(user, { compact }) {
     ranks,
     totals,
     primaryTier: ranks.gomoku.lp >= ranks.chess.lp ? ranks.gomoku.tier : ranks.chess.tier,
+    relationship: viewerId ? buildRelationship(viewerId, user.id) : null,
     compact,
+  };
+}
+
+function buildRelationship(viewerId, targetUserId) {
+  return {
+    isSelf: viewerId === targetUserId,
+    isBlockedByViewer: store.hasBlocked(viewerId, targetUserId),
+    friendship: store.getFriendshipStatus(viewerId, targetUserId),
   };
 }
 
@@ -762,6 +840,7 @@ function getPublicRank(category, userId) {
     wins: entry.wins,
     draws: entry.draws,
     losses: entry.losses,
+    winStreak: entry.winStreak ?? 0,
   };
 }
 
@@ -1350,13 +1429,24 @@ async function applyRankedResult(room, result) {
   for (const [color, client] of Object.entries(room.players)) {
     const record = await store.ensureRankRecord(client.id, room.category, client.name);
     const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
-    const delta = outcome === "win" ? 17 : outcome === "draw" ? 6 : -24;
+    const nextWinStreak = outcome === "win" ? (record.winStreak ?? 0) + 1 : 0;
+    const streakBonus =
+      outcome === "win" && nextWinStreak >= 2
+        ? Math.min(WIN_STREAK_BONUS_CAP, (nextWinStreak - 1) * WIN_STREAK_BONUS_STEP)
+        : 0;
+    const delta =
+      outcome === "win"
+        ? RANK_WIN_LP + streakBonus
+        : outcome === "draw"
+          ? RANK_DRAW_LP
+          : RANK_LOSS_LP;
     await store.saveRankRecord(room.category, {
       ...record,
       lp: Math.max(0, record.lp + delta),
       wins: record.wins + (outcome === "win" ? 1 : 0),
       draws: record.draws + (outcome === "draw" ? 1 : 0),
       losses: record.losses + (outcome === "loss" ? 1 : 0),
+      winStreak: nextWinStreak,
       updatedAt: new Date().toISOString(),
     });
   }
@@ -1403,6 +1493,62 @@ function broadcastLobbyChat(chatMessage) {
       message: chatMessage,
     });
   }
+}
+
+function notifyFriendshipChanged(friendship) {
+  for (const client of clients.values()) {
+    if (!client.id || client.ws.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+    const isRequester = client.id === friendship.requesterUserId;
+    const isAddressee = client.id === friendship.addresseeUserId;
+    if (!isRequester && !isAddressee) {
+      continue;
+    }
+    const otherUserId = isRequester ? friendship.addresseeUserId : friendship.requesterUserId;
+    const otherUser = data.users[otherUserId];
+    if (!otherUser) {
+      continue;
+    }
+    send(client.ws, {
+      type: "friendship",
+      profile: buildPublicProfile(otherUser, { compact: true, viewerId: client.id }),
+      message: getFriendshipNotice(client.id, friendship),
+    });
+  }
+}
+
+function getFriendshipNotice(viewerId, friendship) {
+  if (friendship.status === "accepted") {
+    return "친구가 되었습니다.";
+  }
+  return viewerId === friendship.requesterUserId
+    ? "친구 요청을 보냈습니다."
+    : "새 친구 요청이 도착했습니다.";
+}
+
+function notifyDirectMessage(message) {
+  for (const client of clients.values()) {
+    if (client.id !== message.receiverUserId || client.ws.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+    send(client.ws, {
+      type: "directMessage",
+      message: serializeDirectMessage(message),
+    });
+  }
+}
+
+function serializeDirectMessage(message) {
+  return {
+    id: message.id,
+    senderUserId: message.senderUserId,
+    receiverUserId: message.receiverUserId,
+    senderNickname: message.senderNickname,
+    receiverNickname: message.receiverNickname,
+    body: message.body,
+    createdAt: message.createdAt,
+  };
 }
 
 function getLobbyChatSnapshot(viewerId) {
@@ -1500,14 +1646,23 @@ function findClientById(playerId) {
 function canRankedMatch(a, b, category) {
   const aEntry = getFullLeaderboard(category).find((entry) => entry.id === a.id) ?? makeUnrankedCurrent(category, a.id);
   const bEntry = getFullLeaderboard(category).find((entry) => entry.id === b.id) ?? makeUnrankedCurrent(category, b.id);
-  const tierGap = Math.abs(getTierIndex(aEntry.tier.name) - getTierIndex(bEntry.tier.name));
-  const lpGap = Math.abs(aEntry.lp - bEntry.lp);
+  const aTierIndex = getTierIndex(aEntry.tier.name);
+  const bTierIndex = getTierIndex(bEntry.tier.name);
+  const tierGap = Math.abs(aTierIndex - bTierIndex);
+  const lowerEntry =
+    aTierIndex < bTierIndex
+      ? aEntry
+      : bTierIndex < aTierIndex
+        ? bEntry
+        : aEntry.lp <= bEntry.lp
+          ? aEntry
+          : bEntry;
+  const maxTierGap =
+    (lowerEntry.winStreak ?? 0) >= RANKED_STREAK_WIDE_MATCH_THRESHOLD
+      ? RANKED_STREAK_TIER_GAP
+      : RANKED_BASE_TIER_GAP;
 
-  if (aEntry.lp >= 600 || bEntry.lp >= 600) {
-    return tierGap <= 1 && lpGap <= 150;
-  }
-
-  return tierGap <= 1;
+  return tierGap <= maxTierGap;
 }
 
 function getTierIndex(name) {
@@ -1524,6 +1679,7 @@ function getFullLeaderboard(category) {
       wins: entry.wins,
       draws: entry.draws,
       losses: entry.losses,
+      winStreak: entry.winStreak ?? 0,
     }))
     .sort((a, b) => {
       if (b.lp !== a.lp) {
@@ -1551,6 +1707,7 @@ function makeUnrankedCurrent(category, playerId) {
     wins: 0,
     draws: 0,
     losses: 0,
+    winStreak: 0,
   };
   return {
     ...record,

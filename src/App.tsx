@@ -8,6 +8,7 @@ import {
 } from "chess.js";
 import {
   ArrowLeft,
+  Check,
   ChevronRight,
   Clock,
   Crown,
@@ -19,6 +20,7 @@ import {
   ListPlus,
   LogIn,
   LogOut,
+  Mail,
   Medal,
   MessageCircle,
   Search,
@@ -28,6 +30,7 @@ import {
   Swords,
   Trophy,
   UserPen,
+  UserPlus,
   UserRound,
   Users,
   Wifi,
@@ -44,6 +47,7 @@ type RankRecord = {
   wins: number;
   losses: number;
   draws: number;
+  winStreak?: number;
 };
 
 type Tier = {
@@ -59,6 +63,7 @@ type LeaderboardSeed = {
   wins: number;
   draws: number;
   losses: number;
+  winStreak?: number;
 };
 
 type LeaderboardEntry = LeaderboardSeed & {
@@ -85,6 +90,7 @@ type ServerLeaderboardEntry = {
   wins: number;
   draws: number;
   losses: number;
+  winStreak?: number;
   rank: number;
   tier: Tier;
 };
@@ -119,6 +125,24 @@ type ChatMessage = {
   createdAt: string;
 };
 
+type DirectMessage = {
+  id: string;
+  senderUserId: string;
+  receiverUserId: string;
+  senderNickname: string;
+  receiverNickname: string;
+  body: string;
+  createdAt: string;
+};
+
+type FriendshipStatus = "self" | "none" | "sent" | "received" | "friends";
+
+type ProfileRelationship = {
+  isSelf: boolean;
+  isBlockedByViewer: boolean;
+  friendship: FriendshipStatus;
+};
+
 type PublicRank = {
   category: GameCategory;
   rank: number;
@@ -127,6 +151,7 @@ type PublicRank = {
   wins: number;
   draws: number;
   losses: number;
+  winStreak: number;
 };
 
 type PublicProfile = {
@@ -139,8 +164,15 @@ type PublicProfile = {
     wins: number;
     draws: number;
     losses: number;
+    winStreak: number;
   };
   primaryTier: Tier;
+  relationship?: ProfileRelationship | null;
+};
+
+type SocialTarget = {
+  id: string;
+  nickname: string;
 };
 
 type AuthUser = {
@@ -191,6 +223,7 @@ type OnlineClient = {
   casualRooms: CasualRooms;
   rankings: OnlineRankings | null;
   lobbyChat: ChatMessage[];
+  directMessages: DirectMessage[];
   error: string | null;
   login: () => void;
   logout: () => void;
@@ -201,6 +234,9 @@ type OnlineClient = {
   joinCasualRoom: (roomId: string) => void;
   reportUser: (reportedUserId: string, matchId?: string) => Promise<void>;
   blockUser: (blockedUserId: string) => Promise<void>;
+  unblockUser: (blockedUserId: string) => Promise<void>;
+  sendFriendRequest: (friendUserId: string) => Promise<ProfileRelationship>;
+  sendDirectMessage: (receiverUserId: string, body: string) => Promise<void>;
   searchProfiles: (query: string) => Promise<PublicProfile[]>;
   loadProfile: (profileId: string) => Promise<PublicProfile>;
   sendLobbyChat: (body: string) => boolean;
@@ -293,6 +329,7 @@ function App() {
   const [category, setCategory] = useState<GameCategory>("gomoku");
   const [mode, setMode] = useState<MatchMode>("casual");
   const [profileId, setProfileId] = useState<string | null>(null);
+  const [messageTarget, setMessageTarget] = useState<SocialTarget | null>(null);
   const online = useOnlineClient();
 
   const serverSnapshot = online.rankings?.[category] ?? null;
@@ -313,6 +350,7 @@ function App() {
     wins: currentEntry.wins,
     draws: currentEntry.draws,
     losses: currentEntry.losses,
+    winStreak: currentEntry.winStreak ?? 0,
   };
   const cutlines = serverSnapshot?.cutlines ?? getDefaultCutlines();
   const distribution = serverSnapshot?.distribution ?? getEmptyDistribution();
@@ -328,6 +366,7 @@ function App() {
   const joinableCasualRooms = online.casualRooms[category].filter(
     (room) => room.hostId !== online.playerId,
   );
+  const selectionLocked = Boolean(activeOnlineRoom) || online.queueStatus !== "idle";
 
   useEffect(() => {
     if (online.room) {
@@ -359,7 +398,7 @@ function App() {
             <button
               className={category === "gomoku" ? "active" : ""}
               onClick={() => setCategory("gomoku")}
-              disabled={Boolean(activeOnlineRoom)}
+              disabled={selectionLocked}
             >
               <Swords size={18} />
               오목
@@ -367,7 +406,7 @@ function App() {
             <button
               className={category === "chess" ? "active" : ""}
               onClick={() => setCategory("chess")}
-              disabled={Boolean(activeOnlineRoom)}
+              disabled={selectionLocked}
             >
               <Crown size={18} />
               체스
@@ -378,7 +417,7 @@ function App() {
             <button
               className={mode === "casual" ? "active" : ""}
               onClick={() => setMode("casual")}
-              disabled={Boolean(activeOnlineRoom)}
+              disabled={selectionLocked}
             >
               <Shield size={18} />
               일반
@@ -386,7 +425,7 @@ function App() {
             <button
               className={mode === "ranked" ? "active" : ""}
               onClick={() => setMode("ranked")}
-              disabled={Boolean(activeOnlineRoom)}
+              disabled={selectionLocked}
             >
               <Trophy size={18} />
               랭크
@@ -436,11 +475,27 @@ function App() {
               </div>
               {activeOpponent && (
                 <div className="moderation-actions compact">
+                  <button className="social-action" onClick={() => openProfile(activeOpponent.id)}>
+                    <UserRound size={15} />
+                    프로필
+                  </button>
+                  <FriendActionButton
+                    online={online}
+                    target={{ id: activeOpponent.id, nickname: activeOpponent.name }}
+                    compact
+                  />
+                  <button
+                    className="social-action"
+                    onClick={() => setMessageTarget({ id: activeOpponent.id, nickname: activeOpponent.name })}
+                  >
+                    <Mail size={15} />
+                    쪽지
+                  </button>
                   <button onClick={() => void online.reportUser(activeOpponent.id, activeOnlineRoom.id)}>
                     <ShieldAlert size={15} />
                     신고
                   </button>
-                  <button onClick={() => void online.blockUser(activeOpponent.id)}>
+                  <button onClick={() => void online.blockUser(activeOpponent.id).catch(() => {})}>
                     <Shield size={15} />
                     차단
                   </button>
@@ -470,6 +525,7 @@ function App() {
           <ProfileDetailPage
             profileId={profileId}
             online={online}
+            onMessageProfile={setMessageTarget}
             onBack={() => setProfileId(null)}
           />
         ) : (
@@ -524,6 +580,11 @@ function App() {
                 <ProfileSearchPanel
                   online={online}
                   onOpenProfile={openProfile}
+                  onMessageProfile={setMessageTarget}
+                />
+                <DirectMessagesPanel
+                  online={online}
+                  onMessageProfile={setMessageTarget}
                 />
                 <LobbyChatPanel online={online} />
                 <LeaderboardPanel
@@ -540,6 +601,25 @@ function App() {
           </>
         )}
       </main>
+      {activeOnlineRoom && profileId && (
+        <div className="profile-overlay-backdrop" role="presentation" onMouseDown={() => setProfileId(null)}>
+          <div className="profile-overlay-panel" onMouseDown={(event) => event.stopPropagation()}>
+            <ProfileDetailPage
+              profileId={profileId}
+              online={online}
+              onMessageProfile={setMessageTarget}
+              onBack={() => setProfileId(null)}
+            />
+          </div>
+        </div>
+      )}
+      {messageTarget && (
+        <QuickMessageDialog
+          online={online}
+          target={messageTarget}
+          onClose={() => setMessageTarget(null)}
+        />
+      )}
     </div>
   );
 
@@ -779,6 +859,7 @@ function ProfilePanel({
         <span>{currentRecord.wins}승</span>
         <span>{currentRecord.draws}무</span>
         <span>{currentRecord.losses}패</span>
+        <span>{currentRecord.winStreak ?? 0}연승</span>
       </div>
     </section>
   );
@@ -787,9 +868,11 @@ function ProfilePanel({
 function ProfileSearchPanel({
   online,
   onOpenProfile,
+  onMessageProfile,
 }: {
   online: OnlineClient;
   onOpenProfile: (profileId: string) => void;
+  onMessageProfile: (target: SocialTarget) => void;
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PublicProfile[]>([]);
@@ -831,6 +914,23 @@ function ProfileSearchPanel({
     };
   }, [online.authenticated, query]);
 
+  function updateFriendship(profileId: string, friendship: FriendshipStatus) {
+    setResults((current) =>
+      current.map((profile) =>
+        profile.id === profileId
+          ? {
+              ...profile,
+              relationship: {
+                isSelf: profile.relationship?.isSelf ?? false,
+                isBlockedByViewer: profile.relationship?.isBlockedByViewer ?? false,
+                friendship,
+              },
+            }
+          : profile,
+      ),
+    );
+  }
+
   return (
     <section className="profile-search-panel lobby-card">
       <div className="panel-heading">
@@ -856,17 +956,38 @@ function ProfileSearchPanel({
       ) : results.length > 0 ? (
         <div className="profile-results">
           {results.map((profile) => (
-            <button
+            <div
+              className="profile-result-row"
               key={profile.id}
-              onClick={() => onOpenProfile(profile.id)}
               style={{ "--tier": profile.primaryTier.accent } as React.CSSProperties}
             >
+              <button className="profile-result-main" onClick={() => onOpenProfile(profile.id)}>
               <UserRound size={16} />
               <span>
                 <strong>{profile.nickname}</strong>
                 <em>{profile.primaryTier.name} · {Math.max(profile.ranks.gomoku.lp, profile.ranks.chess.lp)} {POINT_LABEL}</em>
               </span>
-            </button>
+              </button>
+              {!profile.relationship?.isSelf && (
+                <div className="profile-result-actions">
+                  <FriendActionButton
+                    online={online}
+                    target={{ id: profile.id, nickname: profile.nickname }}
+                    friendship={profile.relationship?.friendship ?? "none"}
+                    onFriendshipChange={(friendship) => updateFriendship(profile.id, friendship)}
+                    compact
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onMessageProfile({ id: profile.id, nickname: profile.nickname })}
+                    aria-label="Send direct message"
+                    title="쪽지"
+                  >
+                    <Mail size={15} />
+                  </button>
+                </div>
+              )}
+            </div>
           ))}
         </div>
       ) : (
@@ -879,20 +1000,24 @@ function ProfileSearchPanel({
 function ProfileDetailPage({
   profileId,
   online,
+  onMessageProfile,
   onBack,
 }: {
   profileId: string;
   online: OnlineClient;
+  onMessageProfile: (target: SocialTarget) => void;
   onBack: () => void;
 }) {
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setActionMessage(null);
     online
       .loadProfile(profileId)
       .then((nextProfile) => {
@@ -938,11 +1063,102 @@ function ProfileDetailPage({
               <h1>{profile.nickname}</h1>
               <p>
                 가입일 {profile.joinedAt ? new Date(profile.joinedAt).toLocaleDateString("ko-KR") : "-"} ·
-                총 {profile.totals.wins + profile.totals.draws + profile.totals.losses}전
+                총 {profile.totals.wins + profile.totals.draws + profile.totals.losses}전 ·
+                현재 최고 {profile.totals.winStreak}연승
               </p>
             </div>
             <TierBadge tier={profile.primaryTier} />
           </div>
+
+          {!profile.relationship?.isSelf && (
+            <div className="profile-detail-actions">
+              {!profile.relationship?.isBlockedByViewer && (
+                <>
+                  <FriendActionButton
+                    online={online}
+                    target={{ id: profile.id, nickname: profile.nickname }}
+                    friendship={profile.relationship?.friendship ?? "none"}
+                    onFriendshipChange={(friendship) => {
+                      setProfile((current) =>
+                        current
+                          ? {
+                              ...current,
+                              relationship: {
+                                isSelf: current.relationship?.isSelf ?? false,
+                                isBlockedByViewer: current.relationship?.isBlockedByViewer ?? false,
+                                friendship,
+                              },
+                            }
+                          : current,
+                      );
+                      setActionMessage(getFriendshipActionMessage(friendship));
+                    }}
+                  />
+                  <button
+                    className="social-action"
+                    onClick={() => onMessageProfile({ id: profile.id, nickname: profile.nickname })}
+                  >
+                    <Mail size={15} />
+                    쪽지
+                  </button>
+                </>
+              )}
+              {profile.relationship?.isBlockedByViewer ? (
+                <button
+                  onClick={() => {
+                    void online
+                      .unblockUser(profile.id)
+                      .then(() => {
+                        setProfile({
+                          ...profile,
+                          relationship: {
+                            isSelf: false,
+                            isBlockedByViewer: false,
+                            friendship: profile.relationship?.friendship ?? "none",
+                          },
+                        });
+                        setActionMessage("차단을 해제했습니다.");
+                      })
+                      .catch((err) => {
+                        setActionMessage(err instanceof Error ? err.message : "차단을 해제하지 못했습니다.");
+                      });
+                  }}
+                >
+                  <Shield size={15} />
+                  차단 해제
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    void online
+                      .blockUser(profile.id)
+                      .then(() => {
+                        setProfile({
+                          ...profile,
+                          relationship: {
+                            isSelf: false,
+                            isBlockedByViewer: true,
+                            friendship: profile.relationship?.friendship ?? "none",
+                          },
+                        });
+                        setActionMessage("차단했습니다.");
+                      })
+                      .catch((err) => {
+                        setActionMessage(err instanceof Error ? err.message : "차단하지 못했습니다.");
+                      });
+                  }}
+                >
+                  <Shield size={15} />
+                  차단
+                </button>
+              )}
+              <button className="danger" onClick={() => void online.reportUser(profile.id)}>
+                <ShieldAlert size={15} />
+                신고
+              </button>
+              {actionMessage && <span>{actionMessage}</span>}
+            </div>
+          )}
 
           <div className="profile-total-grid">
             <div>
@@ -976,13 +1192,227 @@ function ProfileDetailPage({
                   <strong>{rank.tier.name}</strong>
                   <p>#{rank.rank} · {rank.lp} {POINT_LABEL}</p>
                   <div>
-                    {rank.wins + rank.draws + rank.losses}전 · {rank.wins}승 · {rank.draws}무 · {rank.losses}패
+                    {rank.wins + rank.draws + rank.losses}전 · {rank.wins}승 · {rank.draws}무 · {rank.losses}패 · {rank.winStreak}연승
                   </div>
                 </div>
               );
             })}
           </div>
         </div>
+      )}
+    </section>
+  );
+}
+
+function FriendActionButton({
+  online,
+  target,
+  friendship = "none",
+  onFriendshipChange,
+  compact = false,
+}: {
+  online: OnlineClient;
+  target: SocialTarget;
+  friendship?: FriendshipStatus;
+  onFriendshipChange?: (friendship: FriendshipStatus) => void;
+  compact?: boolean;
+}) {
+  const [status, setStatus] = useState<FriendshipStatus>(friendship);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    setStatus(friendship);
+  }, [friendship]);
+
+  if (status === "self") {
+    return null;
+  }
+
+  const disabled = pending || status === "sent" || status === "friends";
+  const label = getFriendshipButtonLabel(status, pending);
+  const Icon = status === "friends" || status === "received" ? Check : UserPlus;
+
+  return (
+    <button
+      type="button"
+      className={`friend-action ${status} ${compact ? "compact" : ""}`}
+      disabled={disabled}
+      title={label}
+      onClick={() => {
+        if (disabled) {
+          return;
+        }
+        setPending(true);
+        void online
+          .sendFriendRequest(target.id)
+          .then((relationship) => {
+            setStatus(relationship.friendship);
+            onFriendshipChange?.(relationship.friendship);
+          })
+          .catch(() => {})
+          .finally(() => setPending(false));
+      }}
+      aria-label={`${target.nickname} friend action`}
+    >
+      <Icon size={15} />
+      {label}
+    </button>
+  );
+}
+
+function QuickMessageDialog({
+  online,
+  target,
+  onClose,
+}: {
+  online: OnlineClient;
+  target: SocialTarget;
+  onClose: () => void;
+}) {
+  const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    setBody("");
+    setStatus(null);
+    setSending(false);
+  }, [target.id]);
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const clean = body.trim();
+    if (!clean || sending) {
+      return;
+    }
+    setSending(true);
+    setStatus(null);
+    void online
+      .sendDirectMessage(target.id, clean)
+      .then(() => {
+        setBody("");
+        setStatus("쪽지를 보냈습니다.");
+      })
+      .catch((err) => {
+        setStatus(err instanceof Error ? err.message : "쪽지를 보내지 못했습니다.");
+      })
+      .finally(() => setSending(false));
+  }
+
+  return (
+    <div className="message-dialog-backdrop" role="presentation" onMouseDown={onClose}>
+      <form
+        className="quick-message-dialog"
+        onSubmit={submit}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="quick-message-heading">
+          <div>
+            <span>Direct Message</span>
+            <strong>{target.nickname}</strong>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close message dialog">
+            ×
+          </button>
+        </div>
+        <textarea
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          maxLength={1000}
+          placeholder="쪽지 내용을 입력하세요."
+          autoFocus
+        />
+        <div className="quick-message-footer">
+          {status && <span>{status}</span>}
+          <button type="button" className="secondary" onClick={onClose}>
+            취소
+          </button>
+          <button type="submit" disabled={!body.trim() || sending}>
+            <Send size={15} />
+            보내기
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function getFriendshipButtonLabel(status: FriendshipStatus, pending: boolean) {
+  if (pending) {
+    return "처리 중";
+  }
+  if (status === "friends") {
+    return "친구";
+  }
+  if (status === "sent") {
+    return "요청 보냄";
+  }
+  if (status === "received") {
+    return "요청 수락";
+  }
+  return "친구 추가";
+}
+
+function getFriendshipActionMessage(status: FriendshipStatus) {
+  if (status === "friends") {
+    return "친구가 되었습니다.";
+  }
+  if (status === "sent") {
+    return "친구 요청을 보냈습니다.";
+  }
+  if (status === "received") {
+    return "친구 요청을 확인했습니다.";
+  }
+  return "친구 상태가 업데이트되었습니다.";
+}
+
+function DirectMessagesPanel({
+  online,
+  onMessageProfile,
+}: {
+  online: OnlineClient;
+  onMessageProfile: (target: SocialTarget) => void;
+}) {
+  const recentMessages = online.directMessages.slice(-8).reverse();
+
+  return (
+    <section className="direct-message-panel lobby-card">
+      <div className="panel-heading">
+        <div>
+          <span className="section-label">쪽지</span>
+          <strong>Messages</strong>
+        </div>
+        <Mail size={18} />
+      </div>
+      {!online.authenticated ? (
+        <div className="compact-empty">로그인 후 쪽지를 사용할 수 있습니다.</div>
+      ) : recentMessages.length > 0 ? (
+        <div className="direct-message-list">
+          {recentMessages.map((message) => {
+            const sent = message.senderUserId === online.playerId;
+            const otherId = sent ? message.receiverUserId : message.senderUserId;
+            const otherNickname = sent ? message.receiverNickname : message.senderNickname;
+            return (
+              <div className="direct-message-row" key={message.id}>
+                <div>
+                  <span>{sent ? "보냄" : "받음"} · {formatChatTime(message.createdAt)}</span>
+                  <strong>{otherNickname}</strong>
+                  <p>{message.body}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onMessageProfile({ id: otherId, nickname: otherNickname })}
+                  aria-label="Reply to direct message"
+                  title="답장"
+                >
+                  <Send size={15} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="compact-empty">아직 주고받은 쪽지가 없습니다.</div>
       )}
     </section>
   );
@@ -1269,6 +1699,8 @@ function GomokuGame({
   const movesView = isOnline ? onlineRoom.moves ?? [] : moves;
   const resultView = isOnline ? onlineRoom.result ?? null : result;
   const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+  const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const previousOnlineMoveCountRef = useRef<number | null>(null);
 
   const forbiddenMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -1294,6 +1726,18 @@ function GomokuGame({
       setRankCommitted(true);
     }
   }, [isOnline, mode, onRankedResult, rankCommitted, result]);
+
+  useEffect(() => {
+    if (!isOnline) {
+      previousOnlineMoveCountRef.current = null;
+      return;
+    }
+    const previous = previousOnlineMoveCountRef.current;
+    previousOnlineMoveCountRef.current = movesView.length;
+    if (previous !== null && movesView.length > previous) {
+      playTableMoveSound();
+    }
+  }, [isOnline, movesView.length]);
 
   function resetGame() {
     if (isOnline) {
@@ -1353,6 +1797,7 @@ function GomokuGame({
     setBoard(nextBoard);
     setMoves(nextMoves);
     setWarning(null);
+    playTableMoveSound();
 
     if (nextResult) {
       setResult(nextResult);
@@ -1418,6 +1863,9 @@ function GomokuGame({
           }
           result={resultView}
         />
+        {isOnline && !resultView && (
+          <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
+        )}
         <div className="console-actions">
           {resultView ? (
             <button onClick={online.leaveRoom}>
@@ -1493,6 +1941,8 @@ function ChessGame({
   }, [game, isOnline, onlineRoom]);
   const resultView = isOnline ? onlineRoom.result ?? null : result;
   const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+  const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const previousOnlineHistoryLengthRef = useRef<number | null>(null);
 
   const legalMoves = useMemo(() => {
     if (!selected || resultView) {
@@ -1506,6 +1956,18 @@ function ChessGame({
     [game, isOnline, onlineRoom],
   );
   const captured = useMemo(() => getCapturedPieces(moveHistory), [moveHistory]);
+
+  useEffect(() => {
+    if (!isOnline) {
+      previousOnlineHistoryLengthRef.current = null;
+      return;
+    }
+    const previous = previousOnlineHistoryLengthRef.current;
+    previousOnlineHistoryLengthRef.current = moveHistory.length;
+    if (previous !== null && moveHistory.length > previous) {
+      playTableMoveSound();
+    }
+  }, [isOnline, moveHistory.length]);
 
   useEffect(() => {
     if (!isOnline && mode === "ranked" && result && !rankCommitted) {
@@ -1606,6 +2068,7 @@ function ChessGame({
     setSelected(null);
     setPendingPromotion(null);
     setLastMove({ from: move.from, to: move.to });
+    playTableMoveSound();
 
     const nextResult = evaluateChessResult(nextGame);
     if (nextResult) {
@@ -1693,6 +2156,9 @@ function ChessGame({
           }
           result={resultView}
         />
+        {isOnline && !resultView && (
+          <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
+        )}
         <div className="console-actions">
           {resultView ? (
             <button onClick={online.leaveRoom}>
@@ -1767,6 +2233,24 @@ function StatusBlock({
   );
 }
 
+function TurnTimerBadge({
+  seconds,
+  isMine,
+}: {
+  seconds: number | null;
+  isMine: boolean;
+}) {
+  const safeSeconds = Math.max(0, seconds ?? 0);
+  const urgent = safeSeconds <= 10;
+  return (
+    <div className={`turn-timer ${urgent ? "urgent" : ""}`}>
+      <Clock size={17} />
+      <span>{isMine ? "내 제한 시간" : "상대 제한 시간"}</span>
+      <strong>{formatTurnSeconds(safeSeconds)}</strong>
+    </div>
+  );
+}
+
 function useOnlineClient(): OnlineClient {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<number | null>(null);
@@ -1782,6 +2266,7 @@ function useOnlineClient(): OnlineClient {
   const [casualRooms, setCasualRooms] = useState<CasualRooms>(EMPTY_CASUAL_ROOMS);
   const [rankings, setRankings] = useState<OnlineRankings | null>(null);
   const [lobbyChat, setLobbyChat] = useState<ChatMessage[]>([]);
+  const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const sendJson = useCallback((payload: unknown) => {
@@ -1857,6 +2342,7 @@ function useOnlineClient(): OnlineClient {
           setUser(null);
           setRankings(null);
           setLobbyChat([]);
+          setDirectMessages([]);
           setPlayerNameState("Guest");
         }
       }
@@ -1918,6 +2404,20 @@ function useOnlineClient(): OnlineClient {
         return;
       }
 
+      if (message.type === "friendship") {
+        setError(message.message ?? "친구 상태가 업데이트되었습니다.");
+        return;
+      }
+
+      if (message.type === "directMessage" && message.message) {
+        const nextMessage = normalizeDirectMessage(message.message);
+        if (nextMessage) {
+          setDirectMessages((current) => appendUniqueDirectMessage(current, nextMessage));
+          setError(`${nextMessage.senderNickname}님에게 쪽지가 도착했습니다.`);
+        }
+        return;
+      }
+
       if (message.type === "error") {
         setError(message.message ?? "온라인 요청을 처리하지 못했습니다.");
       }
@@ -1958,6 +2458,34 @@ function useOnlineClient(): OnlineClient {
     };
   }, [connect, loadMe]);
 
+  useEffect(() => {
+    if (!authenticated) {
+      setDirectMessages([]);
+      return;
+    }
+
+    let cancelled = false;
+    fetch("/api/messages", { credentials: "include" })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.message ?? "failed to load messages");
+        }
+        if (!cancelled) {
+          setDirectMessages(normalizeDirectMessages(payload.messages));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDirectMessages([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated]);
+
   const postJson = useCallback(async (url: string, body: unknown) => {
     const response = await fetch(url, {
       method: "POST",
@@ -1985,6 +2513,7 @@ function useOnlineClient(): OnlineClient {
     casualRooms,
     rankings,
     lobbyChat,
+    directMessages,
     error,
     login: () => {
       window.location.href = "/auth/kakao/start";
@@ -2055,6 +2584,48 @@ function useOnlineClient(): OnlineClient {
         sendJson({ type: "cancelQueue" });
       } catch (err) {
         setError(err instanceof Error ? err.message : "차단하지 못했습니다.");
+        throw err;
+      }
+    },
+    unblockUser: async (blockedUserId) => {
+      try {
+        const response = await fetch(`/api/blocks/${encodeURIComponent(blockedUserId)}`, {
+          method: "DELETE",
+          credentials: "include",
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.message ?? "차단을 해제하지 못했습니다.");
+        }
+        setError("차단을 해제했습니다.");
+        sendJson({ type: "hello" });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "차단을 해제하지 못했습니다.");
+        throw err;
+      }
+    },
+    sendFriendRequest: async (friendUserId) => {
+      try {
+        const payload = await postJson("/api/friends", { friendUserId });
+        const relationship = payload.relationship as ProfileRelationship | undefined;
+        setError(getFriendshipActionMessage(relationship?.friendship ?? "sent"));
+        return relationship ?? { isSelf: false, isBlockedByViewer: false, friendship: "sent" };
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "친구 요청을 보내지 못했습니다.");
+        throw err;
+      }
+    },
+    sendDirectMessage: async (receiverUserId, body) => {
+      try {
+        const payload = await postJson("/api/messages", { receiverUserId, body });
+        const message = normalizeDirectMessage(payload.message);
+        if (message) {
+          setDirectMessages((current) => appendUniqueDirectMessage(current, message));
+        }
+        setError("쪽지를 보냈습니다.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "쪽지를 보내지 못했습니다.");
+        throw err;
       }
     },
     searchProfiles: async (query) => {
@@ -2166,6 +2737,116 @@ function appendUniqueChatMessage(current: ChatMessage[], message: ChatMessage) {
   return [...current, message].slice(-80);
 }
 
+function normalizeDirectMessages(value: unknown): DirectMessage[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(normalizeDirectMessage).filter((message): message is DirectMessage => Boolean(message));
+}
+
+function normalizeDirectMessage(value: unknown): DirectMessage | null {
+  const message = value as Partial<DirectMessage> | null;
+  if (
+    !message ||
+    typeof message.id !== "string" ||
+    typeof message.senderUserId !== "string" ||
+    typeof message.receiverUserId !== "string" ||
+    typeof message.senderNickname !== "string" ||
+    typeof message.receiverNickname !== "string" ||
+    typeof message.body !== "string" ||
+    typeof message.createdAt !== "string"
+  ) {
+    return null;
+  }
+  return {
+    id: message.id,
+    senderUserId: message.senderUserId,
+    receiverUserId: message.receiverUserId,
+    senderNickname: message.senderNickname,
+    receiverNickname: message.receiverNickname,
+    body: message.body,
+    createdAt: message.createdAt,
+  };
+}
+
+function appendUniqueDirectMessage(current: DirectMessage[], message: DirectMessage) {
+  if (current.some((item) => item.id === message.id)) {
+    return current;
+  }
+  return [...current, message].slice(-60);
+}
+
+function useTurnTimer(expiresAt?: string | null) {
+  const [seconds, setSeconds] = useState<number | null>(() => getRemainingSeconds(expiresAt));
+
+  useEffect(() => {
+    setSeconds(getRemainingSeconds(expiresAt));
+    if (!expiresAt) {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      setSeconds(getRemainingSeconds(expiresAt));
+    }, 250);
+
+    return () => window.clearInterval(interval);
+  }, [expiresAt]);
+
+  return seconds;
+}
+
+function getRemainingSeconds(expiresAt?: string | null) {
+  if (!expiresAt) {
+    return null;
+  }
+  const deadline = new Date(expiresAt).getTime();
+  if (Number.isNaN(deadline)) {
+    return null;
+  }
+  return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+}
+
+function formatTurnSeconds(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return `${minutes}:${String(rest).padStart(2, "0")}`;
+}
+
+function playTableMoveSound() {
+  const AudioContextClass =
+    window.AudioContext ??
+    (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextClass) {
+    return;
+  }
+
+  try {
+    const context = new AudioContextClass();
+    const now = context.currentTime;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    const filter = context.createBiquadFilter();
+
+    oscillator.type = "triangle";
+    oscillator.frequency.setValueAtTime(170, now);
+    oscillator.frequency.exponentialRampToValueAtTime(72, now + 0.055);
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(900, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+
+    oscillator.connect(filter);
+    filter.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(now);
+    oscillator.stop(now + 0.095);
+    window.setTimeout(() => void context.close().catch(() => {}), 180);
+  } catch {
+    // Browsers can block audio until a user gesture; silently skip in that case.
+  }
+}
+
 function normalizeCasualRoomList(value: unknown, category: GameCategory): CasualRoomSummary[] {
   if (!Array.isArray(value)) {
     return [];
@@ -2201,6 +2882,7 @@ function toLeaderboardEntry(entry: ServerLeaderboardEntry, isCurrent = false): L
     wins: entry.wins,
     draws: entry.draws,
     losses: entry.losses,
+    winStreak: entry.winStreak ?? 0,
     rank: entry.rank,
     tier: entry.tier,
     isCurrent,
@@ -2215,6 +2897,7 @@ function makeGuestEntry(name: string): LeaderboardEntry {
     wins: 0,
     draws: 0,
     losses: 0,
+    winStreak: 0,
     rank: 0,
     tier: TIERS[0],
     isCurrent: true,
