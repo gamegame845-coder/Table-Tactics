@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import { WebSocketServer, WebSocket } from "ws";
@@ -578,6 +578,9 @@ function joinQueue(client, category, mode) {
     send(client.ws, { type: "error", message: "이미 온라인 대국 중입니다." });
     return;
   }
+  if (!prepareSingleActiveClient(client)) {
+    return;
+  }
 
   leaveQueue(client);
   const removedCasualRoom = leaveCasualRoom(client);
@@ -641,15 +644,48 @@ function removeBlockedQueuePairs(blockerUserId, blockedUserId) {
   broadcastLobby();
 }
 
+function prepareSingleActiveClient(client) {
+  let changed = false;
+  for (const other of clients.values()) {
+    if (other === client || other.id !== client.id || other.ws.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+
+    if (other.roomId) {
+      send(client.ws, { type: "error", message: "같은 계정이 이미 다른 탭에서 대국 중입니다." });
+      return false;
+    }
+
+    if (other.queueKey) {
+      leaveQueue(other);
+      send(other.ws, { type: "queue", status: "idle" });
+      changed = true;
+    }
+    if (other.waitingRoomId) {
+      leaveCasualRoom(other);
+      send(other.ws, { type: "casualRoom", status: "idle" });
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    broadcastLobby();
+  }
+  return true;
+}
+
 function createCasualRoom(client, category) {
   if (client.roomId) {
     send(client.ws, { type: "error", message: "이미 온라인 대국 중입니다." });
     return;
   }
+  if (!prepareSingleActiveClient(client)) {
+    return;
+  }
 
   leaveQueue(client);
   leaveCasualRoom(client);
-  const id = `casual-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const id = `casual-${randomUUID()}`;
   casualRooms.set(id, {
     id,
     category,
@@ -665,6 +701,9 @@ function createCasualRoom(client, category) {
 function joinCasualRoom(client, roomId) {
   if (client.roomId) {
     send(client.ws, { type: "error", message: "이미 온라인 대국 중입니다." });
+    return;
+  }
+  if (!prepareSingleActiveClient(client)) {
     return;
   }
 
@@ -712,10 +751,10 @@ function leaveCasualRoom(client) {
 }
 
 function createRoom(category, mode, a, b) {
-  const id = `room-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const id = `room-${randomUUID()}`;
   const firstColor = category === "chess" ? "white" : "black";
   const secondColor = firstColor === "white" ? "black" : "white";
-  const swap = Math.random() > 0.5;
+  const swap = randomInt(2) === 1;
   const first = swap ? b : a;
   const second = swap ? a : b;
 

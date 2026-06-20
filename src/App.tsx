@@ -7,22 +7,25 @@ import {
   type Square,
 } from "chess.js";
 import {
+  ChevronRight,
+  Clock,
   Crown,
   DoorOpen,
   Flag,
-  Gem,
   History,
   Info,
+  LayoutGrid,
   ListPlus,
   LogIn,
   LogOut,
   Medal,
-  RotateCcw,
+  Search,
   Shield,
   ShieldAlert,
   Swords,
   Trophy,
   UserPen,
+  UserRound,
   Users,
   Wifi,
 } from "lucide-react";
@@ -173,6 +176,7 @@ type OnlineClient = {
   reportUser: (reportedUserId: string, matchId?: string) => Promise<void>;
   blockUser: (blockedUserId: string) => Promise<void>;
   cancelQueue: () => void;
+  leaveRoom: () => void;
   sendGomokuMove: (row: number, col: number) => void;
   sendChessMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
   resign: () => void;
@@ -288,43 +292,35 @@ const PIECE_NAMES: Record<PieceSymbol, string> = {
 function App() {
   const [category, setCategory] = useState<GameCategory>("gomoku");
   const [mode, setMode] = useState<MatchMode>("casual");
-  const [rankRecords, setRankRecords] = useRankRecords();
-  const [liveTick, setLiveTick] = useState(0);
   const online = useOnlineClient();
-  const [rankSides, setRankSides] = useState<Record<GameCategory, PlayerColor>>({
-    gomoku: "black",
-    chess: "white",
-  });
-  const [rankNotice, setRankNotice] = useState<RankNotice | null>(null);
 
   const serverSnapshot = online.rankings?.[category] ?? null;
-  const currentRecord = serverSnapshot
-    ? {
-        rp: serverSnapshot.current.lp,
-        wins: serverSnapshot.current.wins,
-        draws: serverSnapshot.current.draws,
-        losses: serverSnapshot.current.losses,
-      }
-    : rankRecords[category];
   const leaderboard = useMemo(
     () =>
       serverSnapshot
         ? serverSnapshot.leaderboard.map((entry) => toLeaderboardEntry(entry, entry.id === serverSnapshot.current.id))
-        : createLeaderboard(category, currentRecord, liveTick),
-    [category, currentRecord, liveTick, serverSnapshot],
+        : [],
+    [serverSnapshot],
   );
-  const currentEntry =
-    serverSnapshot && !serverSnapshot.leaderboard.some((entry) => entry.id === serverSnapshot.current.id)
+  const currentEntry = serverSnapshot
+    ? !serverSnapshot.leaderboard.some((entry) => entry.id === serverSnapshot.current.id)
       ? toLeaderboardEntry(serverSnapshot.current, true)
-      : leaderboard.find((entry) => entry.isCurrent) ?? leaderboard[leaderboard.length - 1];
-  const cutlines = serverSnapshot?.cutlines ?? getCutlinesFromLeaderboard(leaderboard);
-  const distribution = serverSnapshot?.distribution ?? getDistributionFromLeaderboard(leaderboard);
+      : leaderboard.find((entry) => entry.isCurrent) ?? toLeaderboardEntry(serverSnapshot.current, true)
+    : makeGuestEntry(online.playerName);
+  const currentRecord = {
+    rp: currentEntry.rp,
+    wins: currentEntry.wins,
+    draws: currentEntry.draws,
+    losses: currentEntry.losses,
+  };
+  const cutlines = serverSnapshot?.cutlines ?? getDefaultCutlines();
+  const distribution = serverSnapshot?.distribution ?? getEmptyDistribution();
   const currentTier = currentEntry.tier;
   const rankTarget = getRankTarget(currentEntry);
   const progress = getTierProgress(currentEntry);
   const totalMatches = currentRecord.wins + currentRecord.draws + currentRecord.losses;
-  const playerSide = rankSides[category];
-  const activeOnlineRoom = online.room?.category === category ? online.room : null;
+  const activeOnlineRoom = online.room;
+  const playerSide = activeOnlineRoom?.yourColor ?? (category === "chess" ? "white" : "black");
   const activeOpponentColor = activeOnlineRoom?.yourColor === "black" ? "white" : "black";
   const activeOpponent = activeOnlineRoom ? activeOnlineRoom.players[activeOpponentColor] : null;
   const nicknameDirty = online.user ? online.playerName.trim() !== online.user.nickname : false;
@@ -333,79 +329,49 @@ function App() {
   );
 
   useEffect(() => {
-    const timer = window.setInterval(() => setLiveTick((tick) => tick + 1), 7000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  function applyRankedResult(winner: MatchWinner) {
-    if (mode !== "ranked") {
-      return;
+    if (online.room) {
+      setCategory(online.room.category);
+      setMode(online.room.mode);
     }
+  }, [online.room]);
 
-    const outcome: RankOutcome =
-      winner === "draw" ? "draw" : winner === playerSide ? "win" : "loss";
-    const { record, delta } = calculateRankChange(currentRecord, outcome);
-    const projectedEntry = getCurrentLeaderboardEntry(category, record, liveTick);
-
-    setRankRecords((records) => ({
-      ...records,
-      [category]: calculateRankChange(records[category], outcome).record,
-    }));
-    setRankNotice({
-      outcome,
-      delta,
-      beforeTier: currentTier.name,
-      afterTier: projectedEntry.tier.name,
-    });
-  }
-
-  function updateRankSide(side: PlayerColor) {
-    setRankSides((sides) => ({ ...sides, [category]: side }));
+  function applyRankedResult(_winner: MatchWinner) {
+    // Ranked results are applied by the server after online matches finish.
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell lobby-shell">
       <div className="grain" />
-      <aside className="control-rail" aria-label="게임 설정">
+      <header className="top-nav" aria-label="주요 메뉴">
         <div className="brand-lockup">
           <strong className="brand-wordmark">Table Tactics</strong>
         </div>
 
-        <section className="control-section">
-          <div className="section-label">카테고리</div>
-          <div className="segmented">
+        <div className="top-controls">
+          <div className="segmented top-segmented" aria-label="게임 선택">
             <button
               className={category === "gomoku" ? "active" : ""}
-              onClick={() => {
-                setCategory("gomoku");
-                setRankNotice(null);
-              }}
+              onClick={() => setCategory("gomoku")}
+              disabled={Boolean(activeOnlineRoom)}
             >
               <Swords size={18} />
               오목
             </button>
             <button
               className={category === "chess" ? "active" : ""}
-              onClick={() => {
-                setCategory("chess");
-                setRankNotice(null);
-              }}
+              onClick={() => setCategory("chess")}
+              disabled={Boolean(activeOnlineRoom)}
             >
               <Crown size={18} />
               체스
             </button>
           </div>
-        </section>
 
-        <section className="control-section">
-          <div className="section-label">모드</div>
-          <div className="segmented">
+          <div className="segmented top-segmented" aria-label="모드 선택">
             <button
               className={mode === "casual" ? "active" : ""}
-              onClick={() => {
-                setMode("casual");
-                setRankNotice(null);
-              }}
+              onClick={() => setMode("casual")}
+              disabled={Boolean(activeOnlineRoom)}
             >
               <Shield size={18} />
               일반
@@ -413,332 +379,527 @@ function App() {
             <button
               className={mode === "ranked" ? "active" : ""}
               onClick={() => setMode("ranked")}
+              disabled={Boolean(activeOnlineRoom)}
             >
               <Trophy size={18} />
               랭크
             </button>
           </div>
-        </section>
-
-        <section className="online-panel">
-          <div className="online-heading">
-            <div>
-              <span className="section-label">온라인 대국</span>
-              <strong>
-                {online.authenticated
-                  ? `${online.user?.nickname ?? "Player"} 접속 중`
-                  : online.authLoading
-                    ? "로그인 확인 중"
-                    : "로그인 필요"}
-              </strong>
-            </div>
-            <span className={`connection-dot ${online.connected ? "on" : ""}`}>
-              <Wifi size={15} />
-              {online.onlineCount}
-            </span>
-          </div>
-          {online.authenticated ? (
-            <>
-              <label className="name-field">
-                <span>닉네임</span>
-                <input
-                  value={online.playerName}
-                  maxLength={20}
-                  onChange={(event) => online.setPlayerName(event.target.value)}
-                />
-              </label>
-              <div className="profile-actions">
-                <button
-                  onClick={() => void online.saveNickname()}
-                  disabled={!nicknameDirty || !online.user?.canChangeNickname}
-                >
-                  <UserPen size={15} />
-                  저장
-                </button>
-                <button className="secondary" onClick={online.logout}>
-                  <LogOut size={15} />
-                  로그아웃
-                </button>
-              </div>
-              {!online.user?.canChangeNickname && online.user?.nextNicknameChangeAt && (
-                <div className="profile-note">
-                  다음 닉네임 변경: {new Date(online.user.nextNicknameChangeAt).toLocaleDateString("ko-KR")}
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="online-actions">
-              <button onClick={online.login} disabled={online.authLoading}>
-                <LogIn size={17} />
-                카카오 로그인
-              </button>
-            </div>
-          )}
-          {mode === "casual" ? (
-            <>
-              <div className="online-actions split">
-                {online.queueStatus !== "idle" ? (
-                  <button onClick={online.cancelQueue}>
-                    <Users size={17} />
-                    대기 취소
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      onClick={() => online.findMatch(category, "casual")}
-                      disabled={!online.authenticated || !online.connected || Boolean(activeOnlineRoom)}
-                    >
-                      <Users size={17} />
-                      실시간 매칭
-                    </button>
-                    <button
-                      className="secondary"
-                      onClick={() => online.createCasualRoom(category)}
-                      disabled={!online.authenticated || !online.connected || Boolean(activeOnlineRoom)}
-                    >
-                      <ListPlus size={17} />
-                      방 만들기
-                    </button>
-                  </>
-                )}
-              </div>
-              <div className="room-browser">
-                <div className="room-browser-title">
-                  <span>일반전 공개 방</span>
-                  <strong>{joinableCasualRooms.length}</strong>
-                </div>
-                <div className="room-list">
-                  {joinableCasualRooms.length > 0 ? (
-                    joinableCasualRooms.map((room) => (
-                      <div className="room-row" key={room.id}>
-                        <div>
-                          <strong>{room.hostName}</strong>
-                          <span>{room.ageSeconds < 60 ? "방금 생성" : `${Math.floor(room.ageSeconds / 60)}분 대기`}</span>
-                        </div>
-                        <button
-                          onClick={() => online.joinCasualRoom(room.id)}
-                          disabled={!online.authenticated || !online.connected || Boolean(activeOnlineRoom) || online.queueStatus !== "idle"}
-                        >
-                          <DoorOpen size={15} />
-                          입장
-                        </button>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="room-empty">열린 방이 없습니다.</div>
-                  )}
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="online-actions">
-                {online.queueStatus === "waiting" ? (
-                  <button onClick={online.cancelQueue}>
-                    <Users size={17} />
-                    대기 취소
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => online.findMatch(category, "ranked")}
-                    disabled={!online.authenticated || !online.connected || Boolean(activeOnlineRoom)}
-                  >
-                    <Users size={17} />
-                    랭크 매칭
-                  </button>
-                )}
-              </div>
-              <div className="ranked-match-note">
-                <Trophy size={15} />
-                비슷한 티어의 플레이어와만 랜덤 매칭됩니다.
-              </div>
-            </>
-          )}
-          <p>
-            {activeOnlineRoom
-              ? `${formatPlayer(activeOnlineRoom.yourColor)} 진영으로 온라인 대국 중`
-              : online.queueStatus === "room"
-                ? `${category === "gomoku" ? "오목" : "체스"} 일반 방에서 상대를 기다리는 중`
-                : online.queueStatus === "waiting"
-                  ? `${category === "gomoku" ? "오목" : "체스"} ${mode === "ranked" ? "랭크" : "일반"} 상대를 찾는 중`
-                  : !online.authenticated
-                    ? "카카오 로그인 후 일반/랭크 대국을 이용할 수 있습니다."
-                    : online.error
-                    ? online.error
-                : online.connected
-                  ? mode === "ranked"
-                    ? "랭크는 방 선택 없이 티어 근접 랜덤 매칭만 진행됩니다."
-                    : "일반은 방을 골라 입장하거나 실시간 매칭으로 시작할 수 있습니다."
-                  : online.error ?? "온라인 서버는 npm run online으로 실행합니다."}
-          </p>
-          {activeOpponent && activeOnlineRoom && (
-            <div className="moderation-actions">
-              <button onClick={() => void online.reportUser(activeOpponent.id, activeOnlineRoom.id)}>
-                <ShieldAlert size={15} />
-                신고
-              </button>
-              <button onClick={() => void online.blockUser(activeOpponent.id)}>
-                <Shield size={15} />
-                차단
-              </button>
-            </div>
-          )}
-        </section>
-
-        <section className="rank-panel" style={{ "--tier": currentTier.accent } as React.CSSProperties}>
-          <div className="rank-heading">
-            <div>
-              <span>현재 티어</span>
-              <strong>{currentTier.name}</strong>
-            </div>
-            <Medal size={28} />
-          </div>
-          <div className="rp-row">
-            <span>{currentRecord.rp} {POINT_LABEL}</span>
-            <span>{rankTarget}</span>
-          </div>
-          <div className="rank-meter" aria-label="티어 진행도">
-            <div style={{ width: `${progress}%` }} />
-          </div>
-          <div className="rank-stats">
-            <span>{totalMatches}전</span>
-            <span>{currentRecord.wins}승</span>
-            <span>{currentRecord.draws}무</span>
-            <span>{currentRecord.losses}패</span>
-          </div>
-          {mode === "ranked" && (
-            <div className="side-pick">
-              <span>내 진영</span>
-              <button
-                className={playerSide === "black" ? "selected" : ""}
-                onClick={() => updateRankSide("black")}
-              >
-                {category === "gomoku" ? "흑" : "블랙"}
-              </button>
-              <button
-                className={playerSide === "white" ? "selected" : ""}
-                onClick={() => updateRankSide("white")}
-              >
-                {category === "gomoku" ? "백" : "화이트"}
-              </button>
-            </div>
-          )}
-          {rankNotice && (
-            <div className={`rank-notice ${rankNotice.outcome}`}>
-              <Gem size={16} />
-              <span>
-                {formatOutcome(rankNotice.outcome)} {rankNotice.delta > 0 ? "+" : ""}
-                {rankNotice.delta} {POINT_LABEL}
-              </span>
-              {rankNotice.beforeTier !== rankNotice.afterTier && (
-                <strong>{rankNotice.afterTier} 승급</strong>
-              )}
-            </div>
-          )}
-        </section>
-
-        <section className="leaderboard-panel">
-          <div className="leaderboard-title">
-            <div>
-              <span className="section-label">실시간 유저 랭킹</span>
-              <strong>{category === "gomoku" ? "Renju Ladder" : "Chess Ladder"}</strong>
-            </div>
-            <span className="live-pill">LIVE</span>
-          </div>
-          <div className="leaderboard-list">
-            {leaderboard.slice(0, 100).map((entry) => (
-              <div
-                className={`leaderboard-row ${entry.isCurrent ? "current" : ""}`}
-                key={entry.id}
-                style={{ "--tier": entry.tier.accent } as React.CSSProperties}
-              >
-                <span className="rank-number">#{entry.rank}</span>
-                <div className="rank-user">
-                  <strong>{entry.name}</strong>
-                  <span>{entry.tier.name}</span>
-                </div>
-                <em>{entry.rp} {POINT_LABEL}</em>
-              </div>
-            ))}
-          </div>
-          <div className="rank-system-panel">
-            <div className="mini-title">티어 커트라인</div>
-            <div className="cutline-grid">
-              {cutlines.map((cutline) => (
-                <div
-                  className={`cutline-row ${cutline.name === currentTier.name ? "current" : ""}`}
-                  key={cutline.name}
-                  style={{ "--tier": cutline.accent } as React.CSSProperties}
-                >
-                  <span>{cutline.name}</span>
-                  <strong>{cutline.lp} {POINT_LABEL}</strong>
-                </div>
-              ))}
-            </div>
-            <div className="mini-title">티어 분포</div>
-            <div className="distribution-list">
-              {distribution.map((row) => {
-                const maxCount = Math.max(...distribution.map((item) => item.count), 1);
-                return (
-                  <div
-                    className="distribution-row"
-                    key={row.name}
-                    style={{ "--tier": row.accent } as React.CSSProperties}
-                  >
-                    <span>{row.name}</span>
-                    <div className="distribution-track">
-                      <div style={{ width: `${Math.max(5, (row.count / maxCount) * 100)}%` }} />
-                    </div>
-                    <strong>{row.count}</strong>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section className="rule-panel">
-          <div className="section-label">규정</div>
-          {category === "gomoku" ? (
-            <ul>
-              <li>15x15 렌주 보드, 흑 선공</li>
-              <li>흑: 3-3, 4-4, 장목 금수</li>
-              <li>흑은 정확한 5목, 백은 5목 이상 승리</li>
-            </ul>
-          ) : (
-            <ul>
-              <li>표준 8x8 체스, 백 선공</li>
-              <li>캐슬링, 앙파상, 프로모션 처리</li>
-              <li>체크메이트, 스테일메이트, 무승부 판정</li>
-            </ul>
-          )}
-        </section>
-      </aside>
-
-      <main className="arena">
-        <div className="match-kicker">
-          <span>{mode === "ranked" ? "Ranked Match" : "Casual Match"}</span>
         </div>
 
-        {category === "gomoku" ? (
-          <GomokuGame
-            mode={mode}
-            playerSide={playerSide}
-            onlineRoom={activeOnlineRoom}
-            online={online}
-            onRankedResult={applyRankedResult}
-          />
+        <div className="top-auth">
+          <span className={`connection-dot ${online.connected ? "on" : ""}`}>
+            <Wifi size={15} />
+            {online.onlineCount}
+          </span>
+          {online.authenticated ? (
+            <>
+              <div className="nav-profile" style={{ "--tier": currentTier.accent } as React.CSSProperties}>
+                <UserRound size={17} />
+                <div>
+                  <strong>{online.user?.nickname ?? "Player"}</strong>
+                  <span>{currentTier.name} · {currentEntry.rp} {POINT_LABEL}</span>
+                </div>
+              </div>
+              <button className="auth-button secondary" onClick={online.logout}>
+                <LogOut size={16} />
+                로그아웃
+              </button>
+            </>
+          ) : (
+            <button className="auth-button kakao" onClick={online.login} disabled={online.authLoading}>
+              <LogIn size={17} />
+              카카오 로그인
+            </button>
+          )}
+        </div>
+      </header>
+
+      <main className={`arena ${activeOnlineRoom ? "match-arena" : "lobby-arena"}`}>
+        {activeOnlineRoom ? (
+          <>
+            <div className="match-kicker">
+              <div>
+                <span>{activeOnlineRoom.mode === "ranked" ? "Ranked Match" : "Casual Match"}</span>
+                <strong>{activeOnlineRoom.category === "gomoku" ? "오목" : "체스"} 온라인 대국</strong>
+              </div>
+              {activeOpponent && (
+                <div className="moderation-actions compact">
+                  <button onClick={() => void online.reportUser(activeOpponent.id, activeOnlineRoom.id)}>
+                    <ShieldAlert size={15} />
+                    신고
+                  </button>
+                  <button onClick={() => void online.blockUser(activeOpponent.id)}>
+                    <Shield size={15} />
+                    차단
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {activeOnlineRoom.category === "gomoku" ? (
+              <GomokuGame
+                mode={activeOnlineRoom.mode}
+                playerSide={playerSide}
+                onlineRoom={activeOnlineRoom}
+                online={online}
+                onRankedResult={applyRankedResult}
+              />
+            ) : (
+              <ChessGame
+                mode={activeOnlineRoom.mode}
+                playerSide={playerSide}
+                onlineRoom={activeOnlineRoom}
+                online={online}
+                onRankedResult={applyRankedResult}
+              />
+            )}
+          </>
         ) : (
-          <ChessGame
-            mode={mode}
-            playerSide={playerSide}
-            onlineRoom={activeOnlineRoom}
-            online={online}
-            onRankedResult={applyRankedResult}
-          />
+          <>
+            <section className="lobby-hero">
+              <div>
+                <span className="section-label">{category === "gomoku" ? "Renju Room List" : "FIDE Chess Room List"}</span>
+                <h1>{mode === "casual" ? "공개 방에서 상대를 선택하세요" : "비슷한 티어와 랭크 매칭"}</h1>
+                <p>
+                  {mode === "casual"
+                    ? "일반 대국은 공개 방 입장, 방 만들기, 실시간 매칭을 모두 지원합니다."
+                    : "랭크 대국은 방 선택 없이 현재 티어와 LP가 가까운 유저와만 랜덤 매칭됩니다."}
+                </p>
+              </div>
+              <LobbyActions
+                category={category}
+                mode={mode}
+                online={online}
+                roomCount={joinableCasualRooms.length}
+              />
+            </section>
+
+            <div className="lobby-grid">
+              <section className="lobby-main-panel">
+                {mode === "casual" ? (
+                  <CasualRoomBrowser
+                    rooms={joinableCasualRooms}
+                    online={online}
+                    category={category}
+                  />
+                ) : (
+                  <RankedMatchPanel
+                    online={online}
+                    currentEntry={currentEntry}
+                    rankTarget={rankTarget}
+                  />
+                )}
+                <RulePanel category={category} />
+              </section>
+
+              <aside className="lobby-side-panel">
+                <ProfilePanel
+                  online={online}
+                  currentEntry={currentEntry}
+                  currentTier={currentTier}
+                  currentRecord={currentRecord}
+                  totalMatches={totalMatches}
+                  progress={progress}
+                  rankTarget={rankTarget}
+                  nicknameDirty={nicknameDirty}
+                />
+                <LeaderboardPanel
+                  category={category}
+                  leaderboard={leaderboard}
+                  currentTier={currentTier}
+                  cutlines={cutlines}
+                  distribution={distribution}
+                  hasServerRanking={Boolean(serverSnapshot)}
+                />
+              </aside>
+            </div>
+          </>
         )}
       </main>
     </div>
+  );
+
+}
+
+function LobbyActions({
+  category,
+  mode,
+  online,
+  roomCount,
+}: {
+  category: GameCategory;
+  mode: MatchMode;
+  online: OnlineClient;
+  roomCount: number;
+}) {
+  if (!online.authenticated) {
+    return (
+      <div className="lobby-action-card">
+        <strong>로그인이 필요합니다</strong>
+        <span>일반전과 랭크전 모두 카카오 로그인 후 이용할 수 있습니다.</span>
+        <button onClick={online.login} disabled={online.authLoading}>
+          <LogIn size={17} />
+          카카오 로그인
+        </button>
+      </div>
+    );
+  }
+
+  if (mode === "ranked") {
+    return (
+      <div className="lobby-action-card">
+        <strong>랭크 매칭</strong>
+        <span>상대평가 티어와 LP 기준으로 상대를 찾습니다.</span>
+        {online.queueStatus === "waiting" ? (
+          <button onClick={online.cancelQueue}>
+            <Users size={17} />
+            대기 취소
+          </button>
+        ) : (
+          <button onClick={() => online.findMatch(category, "ranked")} disabled={!online.connected}>
+            <Search size={17} />
+            랭크 매칭 시작
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="lobby-action-card">
+      <strong>{roomCount}개 공개 방</strong>
+      <span>방을 골라 입장하거나 바로 상대를 찾을 수 있습니다. 흑/백은 서버가 랜덤 배정합니다.</span>
+      <div className="lobby-action-row">
+        {online.queueStatus !== "idle" ? (
+          <button onClick={online.cancelQueue}>
+            <Users size={17} />
+            대기 취소
+          </button>
+        ) : (
+          <>
+            <button onClick={() => online.findMatch(category, "casual")} disabled={!online.connected}>
+              <Search size={17} />
+              실시간 매칭
+            </button>
+            <button className="secondary" onClick={() => online.createCasualRoom(category)} disabled={!online.connected}>
+              <ListPlus size={17} />
+              방 만들기
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CasualRoomBrowser({
+  rooms,
+  online,
+  category,
+}: {
+  rooms: CasualRoomSummary[];
+  online: OnlineClient;
+  category: GameCategory;
+}) {
+  return (
+    <section className="room-browser lobby-card">
+      <div className="panel-heading">
+        <div>
+          <span className="section-label">{category === "gomoku" ? "오목 일반전" : "체스 일반전"}</span>
+          <strong>방 목록</strong>
+        </div>
+        <span className="room-count">{rooms.length}</span>
+      </div>
+      <div className="room-list expanded">
+        {rooms.length > 0 ? (
+          rooms.map((room) => (
+            <div className="room-row" key={room.id}>
+              <div>
+                <strong>{room.hostName}</strong>
+                <span>{room.ageSeconds < 60 ? "방금 생성" : `${Math.floor(room.ageSeconds / 60)}분 대기`}</span>
+              </div>
+              <button
+                onClick={() => online.joinCasualRoom(room.id)}
+                disabled={!online.authenticated || !online.connected || online.queueStatus !== "idle"}
+              >
+                <DoorOpen size={15} />
+                입장
+              </button>
+            </div>
+          ))
+        ) : (
+          <div className="room-empty large">
+            <LayoutGrid size={22} />
+            <strong>열린 방이 없습니다</strong>
+            <span>방을 만들거나 실시간 매칭으로 상대를 찾아보세요.</span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function RankedMatchPanel({
+  online,
+  currentEntry,
+  rankTarget,
+}: {
+  online: OnlineClient;
+  currentEntry: LeaderboardEntry;
+  rankTarget: string;
+}) {
+  return (
+    <section className="ranked-lobby lobby-card" style={{ "--tier": currentEntry.tier.accent } as React.CSSProperties}>
+      <div className="panel-heading">
+        <div>
+          <span className="section-label">Ranked Queue</span>
+          <strong>{currentEntry.tier.name} 매칭</strong>
+        </div>
+        <Trophy size={26} />
+      </div>
+      <div className="ranked-lobby-body">
+        <div>
+          <span>현재 LP</span>
+          <strong>{currentEntry.rp} {POINT_LABEL}</strong>
+        </div>
+        <div>
+          <span>승급 조건</span>
+          <strong>{rankTarget}</strong>
+        </div>
+      </div>
+      <p>브론즈부터 다이아몬드까지는 100 LP 단위로 승급하며, 마스터 이상은 상위권 상대평가로 그랜드마스터와 챌린저가 결정됩니다. 진영은 시작 시 서버가 랜덤 배정합니다.</p>
+      {online.queueStatus === "waiting" && (
+        <div className="queue-banner">
+          <Clock size={16} />
+          상대를 찾는 중입니다.
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ProfilePanel({
+  online,
+  currentEntry,
+  currentTier,
+  currentRecord,
+  totalMatches,
+  progress,
+  rankTarget,
+  nicknameDirty,
+}: {
+  online: OnlineClient;
+  currentEntry: LeaderboardEntry;
+  currentTier: Tier;
+  currentRecord: RankRecord;
+  totalMatches: number;
+  progress: number;
+  rankTarget: string;
+  nicknameDirty: boolean;
+}) {
+  return (
+    <section className="profile-panel rank-panel" style={{ "--tier": currentTier.accent } as React.CSSProperties}>
+      <div className="rank-heading">
+        <div>
+          <span>프로필</span>
+          <strong>{online.authenticated ? online.user?.nickname ?? "Player" : "Guest"}</strong>
+        </div>
+        <TierBadge tier={currentTier} />
+      </div>
+
+      {online.authenticated ? (
+        <>
+          <label className="name-field">
+            <span>닉네임</span>
+            <input
+              value={online.playerName}
+              maxLength={20}
+              onChange={(event) => online.setPlayerName(event.target.value)}
+            />
+          </label>
+          <div className="profile-actions">
+            <button
+              onClick={() => void online.saveNickname()}
+              disabled={!nicknameDirty || !online.user?.canChangeNickname}
+            >
+              <UserPen size={15} />
+              저장
+            </button>
+            <button className="secondary" onClick={online.logout}>
+              <LogOut size={15} />
+              로그아웃
+            </button>
+          </div>
+          {!online.user?.canChangeNickname && online.user?.nextNicknameChangeAt && (
+            <div className="profile-note">
+              다음 닉네임 변경: {new Date(online.user.nextNicknameChangeAt).toLocaleDateString("ko-KR")}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="online-actions">
+          <button onClick={online.login} disabled={online.authLoading}>
+            <LogIn size={17} />
+            카카오 로그인
+          </button>
+        </div>
+      )}
+
+      <div className="rp-row">
+        <span>{currentEntry.rp} {POINT_LABEL}</span>
+        <span>{rankTarget}</span>
+      </div>
+      <div className="rank-meter" aria-label="티어 진행도">
+        <div style={{ width: `${progress}%` }} />
+      </div>
+      <div className="rank-stats">
+        <span>{totalMatches}전</span>
+        <span>{currentRecord.wins}승</span>
+        <span>{currentRecord.draws}무</span>
+        <span>{currentRecord.losses}패</span>
+      </div>
+    </section>
+  );
+}
+
+function TierBadge({ tier }: { tier: Tier }) {
+  return (
+    <div className="tier-badge" style={{ "--tier": tier.accent } as React.CSSProperties}>
+      <Medal size={17} />
+      <span>{tier.name}</span>
+    </div>
+  );
+}
+
+function LeaderboardPanel({
+  category,
+  leaderboard,
+  currentTier,
+  cutlines,
+  distribution,
+  hasServerRanking,
+}: {
+  category: GameCategory;
+  leaderboard: LeaderboardEntry[];
+  currentTier: Tier;
+  cutlines: Cutline[];
+  distribution: DistributionRow[];
+  hasServerRanking: boolean;
+}) {
+  return (
+    <section className="leaderboard-panel">
+      <div className="leaderboard-title">
+        <div>
+          <span className="section-label">실시간 유저 랭킹</span>
+          <strong>{category === "gomoku" ? "Renju Ladder" : "Chess Ladder"}</strong>
+        </div>
+        <span className="live-pill">LIVE</span>
+      </div>
+      {hasServerRanking ? (
+        <div className="leaderboard-list">
+          {leaderboard.slice(0, 100).map((entry) => (
+            <div
+              className={`leaderboard-row ${entry.isCurrent ? "current" : ""}`}
+              key={entry.id}
+              style={{ "--tier": entry.tier.accent } as React.CSSProperties}
+            >
+              <span className="rank-number">#{entry.rank}</span>
+              <div className="rank-user">
+                <strong>{entry.name}</strong>
+                <span>{entry.tier.name}</span>
+              </div>
+              <em>{entry.rp} {POINT_LABEL}</em>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="leaderboard-empty">
+          <UserRound size={20} />
+          <strong>로그인 후 실제 랭킹을 불러옵니다</strong>
+          <span>계정의 랭크, LP, 승무패 기록이 서버 기준으로 표시됩니다.</span>
+        </div>
+      )}
+      <RankSystemPanel
+        currentTier={currentTier}
+        cutlines={cutlines}
+        distribution={distribution}
+      />
+    </section>
+  );
+}
+
+function RankSystemPanel({
+  currentTier,
+  cutlines,
+  distribution,
+}: {
+  currentTier: Tier;
+  cutlines: Cutline[];
+  distribution: DistributionRow[];
+}) {
+  return (
+    <div className="rank-system-panel">
+      <div className="mini-title">티어 커트라인</div>
+      <div className="cutline-grid">
+        {cutlines.map((cutline) => (
+          <div
+            className={`cutline-row ${cutline.name === currentTier.name ? "current" : ""}`}
+            key={cutline.name}
+            style={{ "--tier": cutline.accent } as React.CSSProperties}
+          >
+            <span>{cutline.name}</span>
+            <strong>{cutline.lp} {POINT_LABEL}</strong>
+          </div>
+        ))}
+      </div>
+      <div className="mini-title">티어 분포</div>
+      <div className="distribution-list">
+        {distribution.map((row) => {
+          const maxCount = Math.max(...distribution.map((item) => item.count), 1);
+          return (
+            <div
+              className="distribution-row"
+              key={row.name}
+              style={{ "--tier": row.accent } as React.CSSProperties}
+            >
+              <span>{row.name}</span>
+              <div className="distribution-track">
+                <div style={{ width: `${Math.max(5, (row.count / maxCount) * 100)}%` }} />
+              </div>
+              <strong>{row.count}</strong>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function RulePanel({ category }: { category: GameCategory }) {
+  return (
+    <section className="rule-panel lobby-card">
+      <div className="panel-heading">
+        <div>
+          <span className="section-label">국제 규정</span>
+          <strong>{category === "gomoku" ? "Renju Rule" : "FIDE Chess"}</strong>
+        </div>
+        <ChevronRight size={18} />
+      </div>
+      {category === "gomoku" ? (
+        <ul>
+          <li>15x15 렌주 보드, 흑 선공</li>
+          <li>흑: 3-3, 4-4, 장목 금수</li>
+          <li>흑은 정확한 5목, 백은 5목 이상 승리</li>
+        </ul>
+      ) : (
+        <ul>
+          <li>표준 8x8 체스, 백 선공</li>
+          <li>캐슬링, 앙파상, 프로모션 처리</li>
+          <li>체크메이트, 스테일메이트, 무승부 판정</li>
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -917,14 +1078,17 @@ function GomokuGame({
           result={resultView}
         />
         <div className="console-actions">
-          <button onClick={resetGame} disabled={isOnline}>
-            <RotateCcw size={18} />
-            새 대국
-          </button>
-          <button onClick={resignGame} disabled={Boolean(resultView)}>
-            <Flag size={18} />
-            기권
-          </button>
+          {resultView ? (
+            <button onClick={online.leaveRoom}>
+              <DoorOpen size={18} />
+              로비로 돌아가기
+            </button>
+          ) : (
+            <button onClick={resignGame} disabled={!isOnline}>
+              <Flag size={18} />
+              기권
+            </button>
+          )}
         </div>
         <div className="history-panel">
           <div className="panel-title">
@@ -1186,14 +1350,17 @@ function ChessGame({
           result={resultView}
         />
         <div className="console-actions">
-          <button onClick={resetGame} disabled={isOnline}>
-            <RotateCcw size={18} />
-            새 대국
-          </button>
-          <button onClick={resignGame} disabled={Boolean(resultView)}>
-            <Flag size={18} />
-            기권
-          </button>
+          {resultView ? (
+            <button onClick={online.leaveRoom}>
+              <DoorOpen size={18} />
+              로비로 돌아가기
+            </button>
+          ) : (
+            <button onClick={resignGame} disabled={!isOnline}>
+              <Flag size={18} />
+              기권
+            </button>
+          )}
         </div>
         <div className="captured-panel">
           <div>
@@ -1492,6 +1659,10 @@ function useOnlineClient(): OnlineClient {
       sendJson({ type: "cancelQueue" });
       setQueueStatus("idle");
     },
+    leaveRoom: () => {
+      setRoom(null);
+      setQueueStatus("idle");
+    },
     sendGomokuMove: (row, col) => {
       sendJson({ type: "move", row, col });
     },
@@ -1521,7 +1692,9 @@ function getStoredPlayerName() {
 
 function getWebSocketUrl() {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const host = window.location.port === "8787" ? window.location.host : `${window.location.hostname}:8787`;
+  const host = window.location.port && window.location.port !== "8787"
+    ? `${window.location.hostname}:8787`
+    : window.location.host;
   return `${protocol}//${host}/ws`;
 }
 
@@ -1614,6 +1787,36 @@ function toLeaderboardEntry(entry: ServerLeaderboardEntry, isCurrent = false): L
     tier: entry.tier,
     isCurrent,
   };
+}
+
+function makeGuestEntry(name: string): LeaderboardEntry {
+  return {
+    id: "guest",
+    name: name || "Guest",
+    rp: 0,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    rank: 0,
+    tier: TIERS[0],
+    isCurrent: true,
+  };
+}
+
+function getDefaultCutlines(): Cutline[] {
+  return TIERS.map((tier) => ({
+    name: tier.name,
+    lp: tier.min,
+    accent: tier.accent,
+  }));
+}
+
+function getEmptyDistribution(): DistributionRow[] {
+  return TIERS.map((tier) => ({
+    name: tier.name,
+    count: 0,
+    accent: tier.accent,
+  }));
 }
 
 function createLeaderboard(
