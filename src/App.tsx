@@ -1512,10 +1512,22 @@ function ChatMessageList({
   empty: string;
   compact?: boolean;
 }) {
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const visibleMessages = messages.slice(-80);
+  const lastMessageId = visibleMessages.at(-1)?.id ?? "";
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) {
+      return;
+    }
+    list.scrollTop = list.scrollHeight;
+  }, [lastMessageId]);
+
   return (
-    <div className={`chat-list ${compact ? "compact" : ""}`}>
-      {messages.length > 0 ? (
-        messages.slice(-80).map((message) => (
+    <div ref={listRef} className={`chat-list ${compact ? "compact" : ""}`}>
+      {visibleMessages.length > 0 ? (
+        visibleMessages.map((message) => (
           <div className="chat-message" key={message.id}>
             <div>
               <strong>{message.nickname}</strong>
