@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import { createStore } from "./store.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..");
+loadLocalEnv(path.join(rootDir, ".env"));
 const distDir = path.join(rootDir, "dist");
 const dataDir = path.join(__dirname, "data");
 const rankingPath = path.join(dataDir, "rankings.json");
@@ -67,6 +68,27 @@ const botRankings = {
   gomoku: createBotRankings("gomoku"),
   chess: createBotRankings("chess"),
 };
+
+function loadLocalEnv(filePath) {
+  if (!existsSync(filePath)) {
+    return;
+  }
+
+  const lines = readFileSync(filePath, "utf8").split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+    const separator = trimmed.indexOf("=");
+    if (separator <= 0) {
+      continue;
+    }
+    const key = trimmed.slice(0, separator).trim();
+    const value = trimmed.slice(separator + 1).trim();
+    process.env[key] ??= value.replace(/^["']|["']$/g, "");
+  }
+}
 
 const clients = new Map();
 const queues = new Map();
