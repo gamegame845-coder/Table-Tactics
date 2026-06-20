@@ -26,6 +26,13 @@ const sessionCookieName = "tt_session";
 const oauthStateCookieName = "tt_oauth_state";
 const sessionMaxAgeSeconds = 30 * 24 * 60 * 60;
 const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 90_000);
+const appOrigin = new URL(appBaseUrl).origin;
+const allowedOrigins = new Set(
+  [appOrigin, ...(process.env.ALLOWED_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean)],
+);
+const isProductionRuntime =
+  process.env.NODE_ENV === "production" ||
+  Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_SERVICE_NAME);
 
 const BOARD_SIZE = 15;
 const GRANDMASTER_LIMIT = 8;
@@ -64,10 +71,6 @@ const mimeTypes = {
 
 const store = await createStore({ dataDir, rankingPath });
 const data = store.data;
-const botRankings = {
-  gomoku: createBotRankings("gomoku"),
-  chess: createBotRankings("chess"),
-};
 
 function loadLocalEnv(filePath) {
   if (!existsSync(filePath)) {
@@ -94,8 +97,10 @@ const clients = new Map();
 const queues = new Map();
 const rooms = new Map();
 const casualRooms = new Map();
+const httpRateBuckets = new Map();
 
 const server = createServer(async (req, res) => {
+  applySecurityHeaders(res);
   try {
     await handleHttpRequest(req, res);
   } catch (error) {
@@ -109,11 +114,14 @@ const server = createServer(async (req, res) => {
 
 async function handleHttpRequest(req, res) {
   const url = new URL(req.url ?? "/", appBaseUrl);
+  enforceHttpRateLimit(req, url);
+  assertTrustedOrigin(req);
 
   if (url.pathname === "/api/health") {
     sendJsonResponse(res, 200, {
       ok: true,
-      online: clients.size,
+      online: getOnlineUserCount(),
+      socketConnections: clients.size,
       rooms: rooms.size,
       casualRooms: casualRooms.size,
       storage: store.mode,
@@ -196,11 +204,12 @@ async function handleHttpRequest(req, res) {
 }
 
 async function serveStatic(_req, res, url) {
-  const requestedPath = decodeURIComponent(url.pathname);
-  const relativePath = requestedPath === "/" ? "index.html" : requestedPath.replace(/^[/\\]+/, "");
-  const safePath = path.normalize(relativePath);
-  const resolved = safePath.startsWith("..") ? path.join(distDir, "index.html") : path.join(distDir, safePath);
-  const finalPath = existsSync(resolved) ? resolved : path.join(distDir, "index.html");
+  const finalPath = resolveStaticPath(url);
+  if (!finalPath) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Not found.");
+    return;
+  }
 
   try {
     const body = await readFile(finalPath);
@@ -216,7 +225,120 @@ async function serveStatic(_req, res, url) {
   }
 }
 
-const wss = new WebSocketServer({ server, path: "/ws" });
+function resolveStaticPath(url) {
+  let requestedPath;
+  try {
+    requestedPath = decodeURIComponent(url.pathname);
+  } catch {
+    return null;
+  }
+
+  const relativePath = requestedPath === "/" ? "index.html" : requestedPath.replace(/^[/\\]+/, "");
+  const candidate = path.resolve(distDir, relativePath);
+  const root = path.resolve(distDir);
+  const insideDist = candidate === root || candidate.startsWith(`${root}${path.sep}`);
+  if (!insideDist) {
+    return path.join(distDir, "index.html");
+  }
+
+  if (existsSync(candidate)) {
+    return candidate;
+  }
+
+  return path.extname(candidate) ? null : path.join(distDir, "index.html");
+}
+
+function applySecurityHeaders(res) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  res.setHeader(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+      "object-src 'none'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "script-src 'self'",
+      "connect-src 'self' ws: wss:",
+      "form-action 'self' https://kauth.kakao.com",
+    ].join("; "),
+  );
+  if (appBaseUrl.startsWith("https://")) {
+    res.setHeader("Strict-Transport-Security", "max-age=15552000");
+  }
+}
+
+function assertTrustedOrigin(req) {
+  if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method ?? "GET")) {
+    return;
+  }
+
+  const origin = req.headers.origin;
+  if (!origin || isAllowedOrigin(origin)) {
+    return;
+  }
+
+  throw Object.assign(new Error("허용되지 않은 요청 출처입니다."), { status: 403 });
+}
+
+function isAllowedOrigin(origin) {
+  if (!origin) {
+    return true;
+  }
+
+  try {
+    const parsed = new URL(origin);
+    const normalized = parsed.origin;
+    if (allowedOrigins.has(normalized)) {
+      return true;
+    }
+
+    return !isProductionRuntime && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized);
+  } catch {
+    return false;
+  }
+}
+
+function enforceHttpRateLimit(req, url) {
+  const windowMs = 60_000;
+  const limit = url.pathname.startsWith("/auth/") ? 30 : req.method === "GET" ? 240 : 80;
+  const now = Date.now();
+  const key = `${getClientIp(req)}:${url.pathname}`;
+  const bucket = (httpRateBuckets.get(key) ?? []).filter((timestamp) => now - timestamp < windowMs);
+  bucket.push(now);
+
+  if (bucket.length > limit) {
+    httpRateBuckets.set(key, bucket);
+    throw Object.assign(new Error("요청이 너무 많습니다. 잠시 후 다시 시도하세요."), { status: 429 });
+  }
+
+  httpRateBuckets.set(key, bucket);
+  if (httpRateBuckets.size > 5000) {
+    for (const [bucketKey, timestamps] of httpRateBuckets.entries()) {
+      if (!timestamps.some((timestamp) => now - timestamp < windowMs)) {
+        httpRateBuckets.delete(bucketKey);
+      }
+    }
+  }
+}
+
+function getClientIp(req) {
+  const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim();
+  return forwarded || req.socket.remoteAddress || "unknown";
+}
+
+const wss = new WebSocketServer({
+  server,
+  path: "/ws",
+  verifyClient: ({ origin }, done) => {
+    done(isAllowedOrigin(origin), 403, "Forbidden");
+  },
+});
 
 wss.on("connection", (ws, req) => {
   const user = getRequestUser(req);
@@ -229,8 +351,13 @@ wss.on("connection", (ws, req) => {
     queueKey: null,
     waitingRoomId: null,
     messageTimes: [],
+    isAlive: true,
   };
   clients.set(ws, client);
+
+  ws.on("pong", () => {
+    client.isAlive = true;
+  });
 
   ws.on("message", (buffer) => {
     if (!allowMessage(client)) {
@@ -258,14 +385,55 @@ wss.on("connection", (ws, req) => {
   ws.on("close", () => {
     leaveQueue(client);
     leaveCasualRoom(client);
-    resolveDisconnect(client).catch(() => {});
+    if (!shuttingDown) {
+      resolveDisconnect(client).catch(() => {});
+    }
     clients.delete(ws);
     broadcastLobby();
   });
 });
 
+const heartbeatInterval = setInterval(() => {
+  for (const client of clients.values()) {
+    if (client.ws.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+    if (!client.isAlive) {
+      client.ws.terminate();
+      continue;
+    }
+    client.isAlive = false;
+    client.ws.ping();
+  }
+}, 30_000);
+heartbeatInterval.unref?.();
+
 server.listen(port, host, () => {
   console.log(`Table Tactics online server running at http://127.0.0.1:${port}`);
+});
+
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  console.log(`Received ${signal}; shutting down Table Tactics.`);
+  clearInterval(heartbeatInterval);
+  for (const client of clients.values()) {
+    client.ws.close(1012, "Server restarting");
+  }
+  wss.close();
+  await new Promise((resolve) => server.close(resolve));
+  await store.close?.();
+}
+
+process.on("SIGTERM", () => {
+  shutdown("SIGTERM").finally(() => process.exit(0));
+});
+
+process.on("SIGINT", () => {
+  shutdown("SIGINT").finally(() => process.exit(0));
 });
 
 async function startKakaoLogin(_req, res) {
@@ -341,7 +509,7 @@ async function requestKakaoToken(code) {
     body.set("client_secret", kakaoClientSecret);
   }
 
-  const response = await fetch("https://kauth.kakao.com/oauth/token", {
+  const response = await fetchWithTimeout("https://kauth.kakao.com/oauth/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
     body,
@@ -353,13 +521,23 @@ async function requestKakaoToken(code) {
 }
 
 async function requestKakaoUser(accessToken) {
-  const response = await fetch("https://kapi.kakao.com/v2/user/me", {
+  const response = await fetchWithTimeout("https://kapi.kakao.com/v2/user/me", {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) {
     throw Object.assign(new Error("카카오 사용자 정보를 가져오지 못했습니다."), { status: 502 });
   }
   return response.json();
+}
+
+async function fetchWithTimeout(url, options, timeoutMs = 10_000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function issueSession(res, userId) {
@@ -416,7 +594,11 @@ function setCookie(res, name, value, { maxAge, httpOnly }) {
 }
 
 function clearCookie(res, name) {
-  appendSetCookie(res, `${name}=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly`);
+  const pieces = [`${name}=`, "Path=/", "Max-Age=0", "SameSite=Lax", "HttpOnly"];
+  if (appBaseUrl.startsWith("https://")) {
+    pieces.push("Secure");
+  }
+  appendSetCookie(res, pieces.join("; "));
 }
 
 function appendSetCookie(res, value) {
@@ -514,7 +696,7 @@ async function handleMessage(client, message) {
       user: client.user ? serializeUser(client.user) : null,
       rankings: client.user ? getRankingsFor(client.id) : null,
       casualRooms: getCasualRoomSnapshot(),
-      onlineCount: clients.size,
+      onlineCount: getOnlineUserCount(),
     });
     broadcastLobby();
     return;
@@ -638,7 +820,9 @@ function removeBlockedQueuePairs(blockerUserId, blockedUserId) {
   for (const client of clients.values()) {
     if (client.id === blockerUserId || client.id === blockedUserId) {
       client.queueKey = null;
+      leaveCasualRoom(client);
       send(client.ws, { type: "queue", status: "idle" });
+      send(client.ws, { type: "casualRoom", status: "idle" });
     }
   }
   broadcastLobby();
@@ -927,12 +1111,29 @@ async function finishRoom(room, result) {
   room.result = result;
   room.finished = true;
   room.turn = null;
+  const persistenceErrors = [];
 
   if (room.mode === "ranked") {
-    await applyRankedResult(room, result);
+    try {
+      await applyRankedResult(room, result);
+    } catch (error) {
+      persistenceErrors.push(error);
+    }
   }
 
-  await recordFinishedMatch(room, result);
+  try {
+    await recordFinishedMatch(room, result);
+  } catch (error) {
+    persistenceErrors.push(error);
+  }
+
+  if (persistenceErrors.length) {
+    console.error(
+      `Failed to persist finished room ${room.id}: ${persistenceErrors
+        .map((error) => error?.message ?? String(error))
+        .join("; ")}`,
+    );
+  }
 
   sendRoom(room);
   for (const client of Object.values(room.players)) {
@@ -981,12 +1182,14 @@ async function applyRankedResult(room, result) {
     const record = await store.ensureRankRecord(client.id, room.category, client.name);
     const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
     const delta = outcome === "win" ? 17 : outcome === "draw" ? 6 : -24;
-    record.lp = Math.max(0, record.lp + delta);
-    record.wins += outcome === "win" ? 1 : 0;
-    record.draws += outcome === "draw" ? 1 : 0;
-    record.losses += outcome === "loss" ? 1 : 0;
-    record.updatedAt = new Date().toISOString();
-    await store.saveRankRecord(room.category, record);
+    await store.saveRankRecord(room.category, {
+      ...record,
+      lp: Math.max(0, record.lp + delta),
+      wins: record.wins + (outcome === "win" ? 1 : 0),
+      draws: record.draws + (outcome === "draw" ? 1 : 0),
+      losses: record.losses + (outcome === "loss" ? 1 : 0),
+      updatedAt: new Date().toISOString(),
+    });
   }
 }
 
@@ -1011,10 +1214,20 @@ function broadcastLobby() {
         type: "lobby",
         rankings: getRankingsFor(client.id),
         casualRooms: getCasualRoomSnapshot(),
-        onlineCount: clients.size,
+        onlineCount: getOnlineUserCount(),
       });
     }
   }
+}
+
+function getOnlineUserCount() {
+  const userIds = new Set();
+  for (const client of clients.values()) {
+    if (client.user && client.ws.readyState === WebSocket.OPEN) {
+      userIds.add(client.id);
+    }
+  }
+  return userIds.size;
 }
 
 function send(ws, payload) {
@@ -1096,7 +1309,7 @@ function getTierIndex(name) {
 
 function getFullLeaderboard(category) {
   const humans = Object.values(data.players[category] ?? {});
-  const rows = [...botRankings[category], ...humans]
+  const rows = humans
     .map((entry) => ({
       id: entry.id,
       name: entry.name,
@@ -1104,7 +1317,6 @@ function getFullLeaderboard(category) {
       wins: entry.wins,
       draws: entry.draws,
       losses: entry.losses,
-      isBot: Boolean(entry.isBot),
     }))
     .sort((a, b) => {
       if (b.lp !== a.lp) {
@@ -1135,7 +1347,7 @@ function makeUnrankedCurrent(category, playerId) {
   };
   return {
     ...record,
-    rank: getFullLeaderboard(category).length,
+    rank: getFullLeaderboard(category).length + 1,
     tier: getTier(record.lp),
   };
 }
@@ -1182,44 +1394,9 @@ function getTierByName(name) {
   return TIERS.find((tier) => tier.name === name) ?? TIERS[0];
 }
 
-function createBotRankings(category) {
-  const bases =
-    category === "gomoku"
-      ? ["NoirLine", "Aster", "YulStone", "Nari", "Orchid", "MokuPrime", "Haneul", "Vanta", "Sente", "RenCore"]
-      : ["RookVale", "Castella", "Nimzo", "Echelon", "Tempo", "BishopSix", "Lucena", "Endfile", "ForkLab", "Skewer"];
-
-  return Array.from({ length: 128 }, (_, index) => {
-    const topBonus = index < 3 ? 40 - index * 12 : 0;
-    const lp = Math.max(0, 955 + topBonus - index * 7 - (index % 5) * 3);
-    const wins = Math.max(8, 92 - Math.floor(index * 0.62));
-    const draws = 6 + (index % 13);
-    const losses = 18 + Math.floor(index * 0.48);
-    return {
-      id: `bot-${category}-${index + 1}`,
-      name: index < bases.length ? bases[index] : `${bases[index % bases.length]} ${String(index + 1).padStart(2, "0")}`,
-      lp,
-      wins,
-      draws,
-      losses,
-      isBot: true,
-    };
-  });
-}
-
-function sanitizeId(value) {
-  const raw = typeof value === "string" ? value : "";
-  const clean = raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
-  return clean || `player-${Math.random().toString(36).slice(2, 12)}`;
-}
-
 function coerceUserId(value) {
   const raw = typeof value === "string" ? value : "";
   return raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80) || null;
-}
-
-function sanitizeName(value) {
-  const raw = typeof value === "string" ? value.trim() : "";
-  return raw.replace(/[<>]/g, "").slice(0, 20) || "Player";
 }
 
 function isCategory(value) {

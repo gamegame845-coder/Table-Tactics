@@ -19,8 +19,13 @@ const NICKNAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 export async function createStore({ dataDir, rankingPath }) {
   const data = await loadJsonData(dataDir, rankingPath);
   const databaseUrl = process.env.DATABASE_URL;
+  const requireDatabase = shouldRequireDatabase();
   let pool = null;
   let databaseError = null;
+
+  if (!databaseUrl && requireDatabase) {
+    throw new Error("DATABASE_URL is required in production. Refusing to start with JSON storage.");
+  }
 
   if (databaseUrl) {
     try {
@@ -35,6 +40,9 @@ export async function createStore({ dataDir, rankingPath }) {
       databaseError = error instanceof Error ? error.message : "Unknown database connection error";
       await pool?.end().catch(() => {});
       pool = null;
+      if (requireDatabase) {
+        throw new Error(`Postgres unavailable in production: ${databaseError}`);
+      }
       console.warn(`Postgres unavailable, falling back to JSON storage: ${databaseError}`);
     }
   }
@@ -56,9 +64,10 @@ export async function createStore({ dataDir, rankingPath }) {
     }
 
     const now = new Date().toISOString();
+    const cleanNickname = sanitizeNickname(nickname);
     const user = {
       id: `user-${randomUUID()}`,
-      nickname: sanitizeNickname(nickname) || `Player-${Math.floor(Math.random() * 9000 + 1000)}`,
+      nickname: await makeUniqueNickname(cleanNickname || `Player-${randomUUID().slice(0, 4)}`),
       nicknameChangedAt: null,
       status: "active",
       createdAt: now,
@@ -101,6 +110,10 @@ export async function createStore({ dataDir, rankingPath }) {
     if (clean.length < 2 || clean.length > 20) {
       throw makeHttpError(400, "닉네임은 2~20자로 입력하세요.");
     }
+    if (nicknameKey(user.nickname) === nicknameKey(clean)) {
+      return user;
+    }
+    await assertNicknameAvailable(clean, userId);
 
     const lastChanged = user.nicknameChangedAt ? new Date(user.nicknameChangedAt).getTime() : 0;
     const nowMs = Date.now();
@@ -131,6 +144,67 @@ export async function createStore({ dataDir, rankingPath }) {
       await persistJson();
     }
     return user;
+  }
+
+  async function assertNicknameAvailable(nickname, exceptUserId = null) {
+    if (await isNicknameTaken(nickname, exceptUserId)) {
+      throw makeHttpError(409, "이미 사용 중인 닉네임입니다.");
+    }
+  }
+
+  async function makeUniqueNickname(preferredNickname) {
+    const base = sanitizeNickname(preferredNickname) || "Player";
+    if (!(await isNicknameTaken(base))) {
+      return base;
+    }
+
+    for (let index = 2; index <= 99; index += 1) {
+      const suffix = `-${index}`;
+      const candidate = `${base.slice(0, 20 - suffix.length)}${suffix}`;
+      if (!(await isNicknameTaken(candidate))) {
+        return candidate;
+      }
+    }
+
+    for (let index = 0; index < 20; index += 1) {
+      const suffix = `-${randomUUID().slice(0, 6)}`;
+      const candidate = `${base.slice(0, 20 - suffix.length)}${suffix}`;
+      if (!(await isNicknameTaken(candidate))) {
+        return candidate;
+      }
+    }
+
+    return `Player-${randomUUID().slice(0, 8)}`;
+  }
+
+  async function isNicknameTaken(nickname, exceptUserId = null) {
+    const key = nicknameKey(nickname);
+    if (!key) {
+      return false;
+    }
+
+    if (pool) {
+      const params = exceptUserId ? [nickname, exceptUserId] : [nickname];
+      const exceptClause = exceptUserId ? "and id <> $2" : "";
+      const result = await pool.query(
+        `select id from users
+         where lower(nickname) = lower($1)
+           and status = 'active'
+           ${exceptClause}
+         limit 1`,
+        params,
+      );
+      if (result.rowCount > 0) {
+        return true;
+      }
+    }
+
+    return Object.values(data.users).some(
+      (user) =>
+        user?.status === "active" &&
+        user.id !== exceptUserId &&
+        nicknameKey(user.nickname) === key,
+    );
   }
 
   async function createSession(tokenHash, userId, expiresAt) {
@@ -196,7 +270,6 @@ export async function createStore({ dataDir, rankingPath }) {
 
   async function saveRankRecord(category, record) {
     data.players[category] ??= {};
-    data.players[category][record.id] = record;
     if (pool) {
       await pool.query(
         `insert into rank_records (user_id, category, lp, wins, draws, losses, created_at, updated_at)
@@ -218,7 +291,9 @@ export async function createStore({ dataDir, rankingPath }) {
           record.updatedAt ?? new Date().toISOString(),
         ],
       );
+      data.players[category][record.id] = record;
     } else {
+      data.players[category][record.id] = record;
       await persistJson();
     }
   }
@@ -332,7 +407,20 @@ export async function createStore({ dataDir, rankingPath }) {
     createBlock,
     hasBlockBetween,
     persist: persistJson,
+    close: async () => {
+      await pool?.end();
+    },
   };
+}
+
+function shouldRequireDatabase() {
+  if (process.env.REQUIRE_DATABASE != null) {
+    return !["0", "false", "no", "off"].includes(process.env.REQUIRE_DATABASE.toLowerCase());
+  }
+  return (
+    process.env.NODE_ENV === "production" ||
+    Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_SERVICE_NAME)
+  );
 }
 
 function makeHttpError(status, message, extra = {}) {
@@ -434,6 +522,16 @@ async function initPostgres(pool) {
       primary key (blocker_user_id, blocked_user_id)
     );
   `);
+  try {
+    await pool.query(`
+      create unique index if not exists users_nickname_active_unique
+      on users (lower(nickname))
+      where status = 'active'
+    `);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unknown error";
+    console.warn(`Nickname uniqueness index unavailable: ${message}`);
+  }
   await pool.query(`delete from sessions where expires_at <= now()`);
 }
 
@@ -530,5 +628,9 @@ async function loadPostgresData(pool, data) {
 
 function sanitizeNickname(value) {
   const raw = typeof value === "string" ? value.trim() : "";
-  return raw.replace(/[<>]/g, "").slice(0, 20);
+  return raw.replace(/[<>]/g, "").replace(/\s+/g, " ").slice(0, 20);
+}
+
+function nicknameKey(value) {
+  return sanitizeNickname(value).toLowerCase();
 }

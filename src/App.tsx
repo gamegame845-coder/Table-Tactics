@@ -35,22 +35,12 @@ type MatchMode = "casual" | "ranked";
 type PlayerColor = "black" | "white";
 type MatchWinner = PlayerColor | "draw";
 type Stone = PlayerColor | null;
-type RankOutcome = "win" | "loss" | "draw";
 
 type RankRecord = {
   rp: number;
   wins: number;
   losses: number;
   draws: number;
-};
-
-type RankRecords = Record<GameCategory, RankRecord>;
-
-type RankNotice = {
-  outcome: RankOutcome;
-  delta: number;
-  beforeTier: string;
-  afterTier: string;
 };
 
 type Tier = {
@@ -94,7 +84,6 @@ type ServerLeaderboardEntry = {
   losses: number;
   rank: number;
   tier: Tier;
-  isBot?: boolean;
 };
 
 type Cutline = {
@@ -226,36 +215,6 @@ const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
 const POINT_LABEL = "LP";
 
-const LIVE_RIVALS: Record<GameCategory, LeaderboardSeed[]> = {
-  gomoku: [
-    { id: "r-01", name: "NoirLine", rp: 846, wins: 73, draws: 8, losses: 20 },
-    { id: "r-02", name: "Aster", rp: 824, wins: 68, draws: 11, losses: 22 },
-    { id: "r-03", name: "YulStone", rp: 806, wins: 65, draws: 9, losses: 25 },
-    { id: "r-04", name: "Nari", rp: 792, wins: 59, draws: 13, losses: 24 },
-    { id: "r-05", name: "Orchid", rp: 746, wins: 55, draws: 10, losses: 27 },
-    { id: "r-06", name: "MokuPrime", rp: 711, wins: 51, draws: 15, losses: 29 },
-    { id: "r-07", name: "Haneul", rp: 682, wins: 48, draws: 12, losses: 32 },
-    { id: "r-08", name: "Vanta", rp: 649, wins: 44, draws: 13, losses: 34 },
-    { id: "r-09", name: "Sente", rp: 604, wins: 38, draws: 15, losses: 35 },
-  ],
-  chess: [
-    { id: "c-01", name: "RookVale", rp: 852, wins: 81, draws: 18, losses: 24 },
-    { id: "c-02", name: "Castella", rp: 828, wins: 74, draws: 21, losses: 27 },
-    { id: "c-03", name: "Nimzo", rp: 812, wins: 70, draws: 17, losses: 26 },
-    { id: "c-04", name: "Echelon", rp: 788, wins: 63, draws: 20, losses: 28 },
-    { id: "c-05", name: "Tempo", rp: 751, wins: 59, draws: 18, losses: 31 },
-    { id: "c-06", name: "BishopSix", rp: 716, wins: 55, draws: 19, losses: 32 },
-    { id: "c-07", name: "Lucena", rp: 688, wins: 49, draws: 22, losses: 34 },
-    { id: "c-08", name: "Endfile", rp: 641, wins: 44, draws: 18, losses: 38 },
-    { id: "c-09", name: "ForkLab", rp: 611, wins: 39, draws: 19, losses: 39 },
-  ],
-};
-
-const DEFAULT_RANKS: RankRecords = {
-  gomoku: { rp: 0, wins: 0, losses: 0, draws: 0 },
-  chess: { rp: 0, wins: 0, losses: 0, draws: 0 },
-};
-
 const EMPTY_CASUAL_ROOMS: CasualRooms = {
   gomoku: [],
   chess: [],
@@ -344,6 +303,7 @@ function App() {
       <div className="grain" />
       <header className="top-nav" aria-label="주요 메뉴">
         <div className="brand-lockup">
+          <img className="brand-mark" src="/table-tactics-mark.png" alt="" aria-hidden="true" />
           <strong className="brand-wordmark">Table Tactics</strong>
         </div>
 
@@ -459,7 +419,6 @@ function App() {
           <>
             <section className="lobby-hero">
               <div>
-                <span className="section-label">{category === "gomoku" ? "Renju Room List" : "FIDE Chess Room List"}</span>
                 <h1>{mode === "casual" ? "공개 방에서 상대를 선택하세요" : "비슷한 티어와 랭크 매칭"}</h1>
                 <p>
                   {mode === "casual"
@@ -538,10 +497,7 @@ function LobbyActions({
       <div className="lobby-action-card">
         <strong>로그인이 필요합니다</strong>
         <span>일반전과 랭크전 모두 카카오 로그인 후 이용할 수 있습니다.</span>
-        <button onClick={online.login} disabled={online.authLoading}>
-          <LogIn size={17} />
-          카카오 로그인
-        </button>
+        <p>우측 상단의 카카오 로그인 버튼으로 입장하세요.</p>
       </div>
     );
   }
@@ -736,13 +692,12 @@ function ProfilePanel({
               다음 닉네임 변경: {new Date(online.user.nextNicknameChangeAt).toLocaleDateString("ko-KR")}
             </div>
           )}
+          {online.error && <div className="profile-note error">{online.error}</div>}
         </>
       ) : (
-        <div className="online-actions">
-          <button onClick={online.login} disabled={online.authLoading}>
-            <LogIn size={17} />
-            카카오 로그인
-          </button>
+        <div className="profile-login-note">
+          <LogIn size={17} />
+          <span>우측 상단에서 카카오 로그인 후 프로필과 랭크가 활성화됩니다.</span>
         </div>
       )}
 
@@ -1423,11 +1378,12 @@ function StatusBlock({
 function useOnlineClient(): OnlineClient {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<number | null>(null);
+  const shouldReconnectRef = useRef(true);
   const [connected, setConnected] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [playerName, setPlayerNameState] = useState(() => getStoredPlayerName());
+  const [playerName, setPlayerNameState] = useState("Guest");
   const [onlineCount, setOnlineCount] = useState(0);
   const [queueStatus, setQueueStatus] = useState<"idle" | "waiting" | "room">("idle");
   const [room, setRoom] = useState<OnlineRoom | null>(null);
@@ -1449,24 +1405,42 @@ function useOnlineClient(): OnlineClient {
     setAuthLoading(true);
     try {
       const response = await fetch("/api/me", { credentials: "include" });
+      if (!response.ok) {
+        throw new Error("failed to load current user");
+      }
       const payload = await response.json();
       setAuthenticated(Boolean(payload.authenticated));
       setUser(payload.user ?? null);
       if (payload.user?.nickname) {
         setPlayerNameState(payload.user.nickname);
+      } else {
+        setPlayerNameState("Guest");
       }
       if (payload.rankings) {
         setRankings(payload.rankings);
+      } else {
+        setRankings(null);
       }
     } catch {
       setAuthenticated(false);
       setUser(null);
+      setPlayerNameState("Guest");
+      setRankings(null);
     } finally {
       setAuthLoading(false);
     }
   }, []);
 
   const connect = useCallback(() => {
+    const existing = wsRef.current;
+    if (existing?.readyState === WebSocket.OPEN || existing?.readyState === WebSocket.CONNECTING) {
+      return;
+    }
+    if (reconnectRef.current) {
+      window.clearTimeout(reconnectRef.current);
+      reconnectRef.current = null;
+    }
+
     const ws = new WebSocket(getWebSocketUrl());
     wsRef.current = ws;
 
@@ -1477,9 +1451,20 @@ function useOnlineClient(): OnlineClient {
     };
 
     ws.onmessage = (event) => {
-      const message = JSON.parse(String(event.data));
+      let message;
+      try {
+        message = JSON.parse(String(event.data));
+      } catch {
+        setError("서버 메시지를 읽지 못했습니다.");
+        return;
+      }
       if (typeof message.authenticated === "boolean") {
         setAuthenticated(message.authenticated);
+        if (!message.authenticated) {
+          setUser(null);
+          setRankings(null);
+          setPlayerNameState("Guest");
+        }
       }
       if (message.user) {
         setUser(message.user);
@@ -1531,10 +1516,16 @@ function useOnlineClient(): OnlineClient {
     };
 
     ws.onclose = () => {
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+      }
       setConnected(false);
       setQueueStatus("idle");
+      setRoom(null);
       setCasualRooms(EMPTY_CASUAL_ROOMS);
-      reconnectRef.current = window.setTimeout(connect, 2500);
+      if (shouldReconnectRef.current) {
+        reconnectRef.current = window.setTimeout(connect, 2500);
+      }
     };
 
     ws.onerror = () => {
@@ -1543,19 +1534,20 @@ function useOnlineClient(): OnlineClient {
   }, []);
 
   useEffect(() => {
+    shouldReconnectRef.current = true;
     loadMe();
     connect();
     return () => {
+      shouldReconnectRef.current = false;
       if (reconnectRef.current) {
         window.clearTimeout(reconnectRef.current);
+        reconnectRef.current = null;
       }
-      wsRef.current?.close();
+      const ws = wsRef.current;
+      wsRef.current = null;
+      ws?.close();
     };
   }, [connect, loadMe]);
-
-  useEffect(() => {
-    window.localStorage.setItem("table-tactics-player-name", playerName);
-  }, [playerName]);
 
   const postJson = useCallback(async (url: string, body: unknown) => {
     const response = await fetch(url, {
@@ -1675,21 +1667,6 @@ function useOnlineClient(): OnlineClient {
   };
 }
 
-function getOrCreatePlayerId() {
-  const key = "table-tactics-player-id";
-  const existing = window.localStorage.getItem(key);
-  if (existing) {
-    return existing;
-  }
-  const next = `player-${crypto.randomUUID()}`;
-  window.localStorage.setItem(key, next);
-  return next;
-}
-
-function getStoredPlayerName() {
-  return window.localStorage.getItem("table-tactics-player-name") ?? `Player-${Math.floor(Math.random() * 9000 + 1000)}`;
-}
-
 function getWebSocketUrl() {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const host = window.location.port && window.location.port !== "8787"
@@ -1731,48 +1708,6 @@ function normalizeCasualRoomList(value: unknown, category: GameCategory): Casual
       },
     ];
   });
-}
-
-function useRankRecords() {
-  const [records, setRecords] = useState<RankRecords>(() => {
-    if (typeof window === "undefined") {
-      return DEFAULT_RANKS;
-    }
-
-    const saved = window.localStorage.getItem("table-tactics-ranks");
-    if (!saved) {
-      return DEFAULT_RANKS;
-    }
-
-    try {
-      const parsed = JSON.parse(saved) as Partial<RankRecords>;
-      return {
-        gomoku: { ...DEFAULT_RANKS.gomoku, ...parsed.gomoku },
-        chess: { ...DEFAULT_RANKS.chess, ...parsed.chess },
-      };
-    } catch {
-      return DEFAULT_RANKS;
-    }
-  });
-
-  useEffect(() => {
-    window.localStorage.setItem("table-tactics-ranks", JSON.stringify(records));
-  }, [records]);
-
-  return [records, setRecords] as const;
-}
-
-function calculateRankChange(record: RankRecord, outcome: RankOutcome) {
-  const delta = outcome === "win" ? 17 : outcome === "draw" ? 6 : -24;
-  return {
-    delta,
-    record: {
-      rp: Math.max(0, record.rp + delta),
-      wins: record.wins + (outcome === "win" ? 1 : 0),
-      losses: record.losses + (outcome === "loss" ? 1 : 0),
-      draws: record.draws + (outcome === "draw" ? 1 : 0),
-    },
-  };
 }
 
 function toLeaderboardEntry(entry: ServerLeaderboardEntry, isCurrent = false): LeaderboardEntry {
@@ -1817,109 +1752,6 @@ function getEmptyDistribution(): DistributionRow[] {
     count: 0,
     accent: tier.accent,
   }));
-}
-
-function createLeaderboard(
-  category: GameCategory,
-  currentRecord: RankRecord,
-  liveTick: number,
-): LeaderboardEntry[] {
-  const currentPlayer: LeaderboardSeed & { isCurrent: true } = {
-    id: "current-player",
-    name: "You",
-    rp: currentRecord.rp,
-    wins: currentRecord.wins,
-    draws: currentRecord.draws,
-    losses: currentRecord.losses,
-    isCurrent: true,
-  };
-  const entries = [
-    currentPlayer,
-    ...createClientRivals(category).map((rival, index) => ({
-      ...rival,
-      rp: rival.rp + getLiveDrift(liveTick, index),
-    })),
-  ];
-
-  const ranked = entries
-    .slice()
-    .sort((a, b) => {
-      if (b.rp !== a.rp) {
-        return b.rp - a.rp;
-      }
-      if (b.wins !== a.wins) {
-        return b.wins - a.wins;
-      }
-      return a.losses - b.losses;
-    });
-
-  return ranked.map((entry, index) => {
-    const rank = index + 1;
-    return {
-      ...entry,
-      rank,
-      tier: getTier(entry.rp, rank),
-      isCurrent: entry.id === "current-player",
-    };
-  });
-}
-
-function createClientRivals(category: GameCategory): LeaderboardSeed[] {
-  const bases =
-    category === "gomoku"
-      ? ["NoirLine", "Aster", "YulStone", "Nari", "Orchid", "MokuPrime", "Haneul", "Vanta", "Sente", "RenCore"]
-      : ["RookVale", "Castella", "Nimzo", "Echelon", "Tempo", "BishopSix", "Lucena", "Endfile", "ForkLab", "Skewer"];
-
-  return Array.from({ length: 128 }, (_, index) => {
-    const topBonus = index < 3 ? 40 - index * 12 : 0;
-    return {
-      id: `local-${category}-${index + 1}`,
-      name: index < bases.length ? bases[index] : `${bases[index % bases.length]} ${String(index + 1).padStart(2, "0")}`,
-      rp: Math.max(0, 955 + topBonus - index * 7 - (index % 5) * 3),
-      wins: Math.max(8, 92 - Math.floor(index * 0.62)),
-      draws: 6 + (index % 13),
-      losses: 18 + Math.floor(index * 0.48),
-    };
-  });
-}
-
-function getCutlinesFromLeaderboard(leaderboard: LeaderboardEntry[]): Cutline[] {
-  const grandmasterEntry = leaderboard[GRANDMASTER_LIMIT - 1];
-  const challengerEntry = leaderboard[CHALLENGER_LIMIT - 1];
-  return TIERS.map((tier) => {
-    if (tier.name === "Grandmaster") {
-      return { name: tier.name, lp: Math.max(700, grandmasterEntry?.rp ?? 700), accent: tier.accent };
-    }
-    if (tier.name === "Challenger") {
-      return { name: tier.name, lp: Math.max(800, challengerEntry?.rp ?? 800), accent: tier.accent };
-    }
-    return { name: tier.name, lp: tier.min, accent: tier.accent };
-  });
-}
-
-function getDistributionFromLeaderboard(leaderboard: LeaderboardEntry[]): DistributionRow[] {
-  const counts = new Map(TIERS.map((tier) => [tier.name, 0]));
-  for (const entry of leaderboard) {
-    counts.set(entry.tier.name, (counts.get(entry.tier.name) ?? 0) + 1);
-  }
-  return TIERS.map((tier) => ({
-    name: tier.name,
-    count: counts.get(tier.name) ?? 0,
-    accent: tier.accent,
-  }));
-}
-
-function getCurrentLeaderboardEntry(
-  category: GameCategory,
-  record: RankRecord,
-  liveTick: number,
-) {
-  return createLeaderboard(category, record, liveTick).find((entry) => entry.isCurrent)!;
-}
-
-function getLiveDrift(liveTick: number, index: number) {
-  const cycle = (liveTick + index * 2) % 6;
-  return cycle === 0 ? 12 : cycle === 1 ? 8 : cycle === 2 ? 5 : cycle === 3 ? 2 : 0;
 }
 
 function getTier(rp: number, rank = Number.POSITIVE_INFINITY) {
@@ -1998,16 +1830,6 @@ function getTierProgress(entry: LeaderboardEntry) {
   }
 
   return Math.max(20, Math.round((CHALLENGER_LIMIT / entry.rank) * 100));
-}
-
-function formatOutcome(outcome: RankOutcome) {
-  if (outcome === "win") {
-    return "승리";
-  }
-  if (outcome === "loss") {
-    return "패배";
-  }
-  return "무승부";
 }
 
 function createEmptyGomokuBoard(): Stone[][] {

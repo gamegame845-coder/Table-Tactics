@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&display=swap");
+
 :root {
   color-scheme: dark;
   font-family:
@@ -17,6 +19,7 @@
   --red: #cc6a5f;
   --walnut: #6d4526;
   --paper: #efe2c4;
+  --brand-serif: "Playfair Display", "Bodoni 72", "Bodoni MT", Didot, Georgia, serif;
 }
 
 * {
@@ -280,6 +283,14 @@ body {
   line-height: 1.42;
 }
 
+.lobby-action-card p {
+  margin: 2px 0 0;
+  color: rgba(244, 239, 228, 0.72);
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1.42;
+}
+
 .lobby-action-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -337,6 +348,7 @@ body {
 
 .room-count {
   display: inline-grid;
+  margin-right: 4px;
   min-width: 34px;
   height: 34px;
   place-items: center;
@@ -345,6 +357,16 @@ body {
   background: #d7b46a;
   font-size: 0.78rem;
   font-weight: 900;
+}
+
+.room-browser .panel-heading {
+  padding: 2px 6px 0 4px;
+  margin-bottom: 16px;
+}
+
+.room-browser .panel-heading > div {
+  min-width: 0;
+  padding-left: 2px;
 }
 
 .room-list.expanded {
@@ -454,6 +476,26 @@ body {
   gap: 12px;
 }
 
+.profile-login-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px;
+  border: 1px solid rgba(215, 180, 106, 0.16);
+  border-radius: 8px;
+  color: rgba(255, 244, 216, 0.72);
+  background: rgba(215, 180, 106, 0.06);
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.42;
+}
+
+.profile-login-note svg {
+  flex: 0 0 auto;
+  color: #d7b46a;
+}
+
 .tier-badge {
   --tier: #d7b46a;
   display: inline-flex;
@@ -498,23 +540,52 @@ body {
 }
 
 .brand-lockup {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
   padding-bottom: 10px;
+}
+
+.brand-mark {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.34));
 }
 
 .brand-wordmark {
   position: relative;
   display: inline-block;
-  padding: 2px 0 10px;
-  background: linear-gradient(92deg, #fff5d4 0%, #d7b46a 48%, #f9e7ad 100%);
+  padding: 0 0 11px;
+  background: linear-gradient(180deg, #f1c66f 0%, #fff7df 30%, #f2e0b5 54%, #c89846 100%);
   background-clip: text;
+  -webkit-background-clip: text;
   color: transparent;
-  font-family: Cambria, Georgia, "Times New Roman", serif;
-  font-size: clamp(1.5rem, 2.3vw, 2.25rem);
-  font-weight: 800;
+  -webkit-text-stroke: 0.35px rgba(38, 28, 16, 0.7);
+  font-family: var(--brand-serif);
+  font-size: clamp(1.72rem, 2.5vw, 2.62rem);
+  font-weight: 500;
+  font-optical-sizing: auto;
+  font-variant-ligatures: common-ligatures discretionary-ligatures;
   letter-spacing: 0;
-  line-height: 0.96;
-  text-shadow: 0 18px 38px rgba(215, 180, 106, 0.18);
+  line-height: 0.88;
+  text-shadow:
+    0 1px 0 rgba(255, 241, 184, 0.2),
+    0 2px 4px rgba(0, 0, 0, 0.62),
+    0 14px 30px rgba(215, 180, 106, 0.22);
+}
+
+.brand-wordmark::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 42%;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(134, 86, 27, 0.98), rgba(255, 235, 171, 0.96), transparent);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.42);
 }
 
 .brand-wordmark::after {
@@ -863,6 +934,12 @@ body {
   background: rgba(215, 180, 106, 0.055);
   font-size: 0.72rem;
   font-weight: 800;
+}
+
+.profile-note.error {
+  border-color: rgba(204, 106, 95, 0.24);
+  color: #f0b4ad;
+  background: rgba(204, 106, 95, 0.08);
 }
 
 .moderation-actions button {
