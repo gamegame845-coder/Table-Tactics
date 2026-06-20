@@ -1,0 +1,2141 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Chess,
+  type Color,
+  type Move,
+  type PieceSymbol,
+  type Square,
+} from "chess.js";
+import {
+  Crown,
+  DoorOpen,
+  Flag,
+  Gem,
+  History,
+  Info,
+  ListPlus,
+  LogIn,
+  LogOut,
+  Medal,
+  RotateCcw,
+  Shield,
+  ShieldAlert,
+  Swords,
+  Trophy,
+  UserPen,
+  Users,
+  Wifi,
+} from "lucide-react";
+
+type GameCategory = "gomoku" | "chess";
+type MatchMode = "casual" | "ranked";
+type PlayerColor = "black" | "white";
+type MatchWinner = PlayerColor | "draw";
+type Stone = PlayerColor | null;
+type RankOutcome = "win" | "loss" | "draw";
+
+type RankRecord = {
+  rp: number;
+  wins: number;
+  losses: number;
+  draws: number;
+};
+
+type RankRecords = Record<GameCategory, RankRecord>;
+
+type RankNotice = {
+  outcome: RankOutcome;
+  delta: number;
+  beforeTier: string;
+  afterTier: string;
+};
+
+type Tier = {
+  name: string;
+  min: number;
+  accent: string;
+};
+
+type LeaderboardSeed = {
+  id: string;
+  name: string;
+  rp: number;
+  wins: number;
+  draws: number;
+  losses: number;
+};
+
+type LeaderboardEntry = LeaderboardSeed & {
+  rank: number;
+  tier: Tier;
+  isCurrent?: boolean;
+};
+
+type ChessHistoryMove = {
+  color: Color;
+  from: Square;
+  to: Square;
+  piece: PieceSymbol;
+  captured?: PieceSymbol;
+  promotion?: PieceSymbol;
+  san: string;
+  lan: string;
+};
+
+type ServerLeaderboardEntry = {
+  id: string;
+  name: string;
+  lp: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  rank: number;
+  tier: Tier;
+  isBot?: boolean;
+};
+
+type Cutline = {
+  name: string;
+  lp: number;
+  accent: string;
+};
+
+type DistributionRow = {
+  name: string;
+  count: number;
+  accent: string;
+};
+
+type RankingSnapshot = {
+  leaderboard: ServerLeaderboardEntry[];
+  current: ServerLeaderboardEntry;
+  cutlines: Cutline[];
+  distribution: DistributionRow[];
+  pointLabel: string;
+};
+
+type OnlineRankings = Record<GameCategory, RankingSnapshot>;
+
+type AuthUser = {
+  id: string;
+  nickname: string;
+  status: string;
+  nicknameChangedAt: string | null;
+  nextNicknameChangeAt: string | null;
+  canChangeNickname: boolean;
+};
+
+type CasualRoomSummary = {
+  id: string;
+  category: GameCategory;
+  hostId: string;
+  hostName: string;
+  ageSeconds: number;
+};
+
+type CasualRooms = Record<GameCategory, CasualRoomSummary[]>;
+
+type OnlineRoom = {
+  id: string;
+  category: GameCategory;
+  mode: MatchMode;
+  yourColor: PlayerColor;
+  turn: PlayerColor | null;
+  turnExpiresAt?: string | null;
+  players: Record<PlayerColor, { id: string; name: string } | null>;
+  board?: Stone[][];
+  moves?: GomokuMove[];
+  fen?: string;
+  history?: ChessHistoryMove[];
+  result?: MatchResult | null;
+};
+
+type OnlineClient = {
+  connected: boolean;
+  authenticated: boolean;
+  authLoading: boolean;
+  user: AuthUser | null;
+  playerId: string;
+  playerName: string;
+  onlineCount: number;
+  queueStatus: "idle" | "waiting" | "room";
+  room: OnlineRoom | null;
+  casualRooms: CasualRooms;
+  rankings: OnlineRankings | null;
+  error: string | null;
+  login: () => void;
+  logout: () => void;
+  setPlayerName: (name: string) => void;
+  saveNickname: () => Promise<void>;
+  findMatch: (category: GameCategory, mode: MatchMode) => void;
+  createCasualRoom: (category: GameCategory) => void;
+  joinCasualRoom: (roomId: string) => void;
+  reportUser: (reportedUserId: string, matchId?: string) => Promise<void>;
+  blockUser: (blockedUserId: string) => Promise<void>;
+  cancelQueue: () => void;
+  sendGomokuMove: (row: number, col: number) => void;
+  sendChessMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
+  resign: () => void;
+};
+
+type MatchResult = {
+  winner: MatchWinner;
+  title: string;
+  detail: string;
+};
+
+type GomokuMove = {
+  row: number;
+  col: number;
+  color: PlayerColor;
+  number: number;
+};
+
+type PendingPromotion = {
+  from: Square;
+  to: Square;
+  color: Color;
+};
+
+const BOARD_SIZE = 15;
+const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+const DIRECTIONS = [
+  [1, 0],
+  [0, 1],
+  [1, 1],
+  [1, -1],
+] as const;
+
+const TIERS: Tier[] = [
+  { name: "Bronze", min: 0, accent: "#b87443" },
+  { name: "Silver", min: 100, accent: "#b8c1c8" },
+  { name: "Gold", min: 200, accent: "#e2b85d" },
+  { name: "Platinum", min: 300, accent: "#78d5c3" },
+  { name: "Emerald", min: 400, accent: "#2fc77a" },
+  { name: "Diamond", min: 500, accent: "#67b7ff" },
+  { name: "Master", min: 600, accent: "#c77dff" },
+  { name: "Grandmaster", min: 700, accent: "#ff6b6b" },
+  { name: "Challenger", min: 800, accent: "#f8f1b8" },
+];
+
+const GRANDMASTER_LIMIT = 8;
+const CHALLENGER_LIMIT = 3;
+const POINT_LABEL = "LP";
+
+const LIVE_RIVALS: Record<GameCategory, LeaderboardSeed[]> = {
+  gomoku: [
+    { id: "r-01", name: "NoirLine", rp: 846, wins: 73, draws: 8, losses: 20 },
+    { id: "r-02", name: "Aster", rp: 824, wins: 68, draws: 11, losses: 22 },
+    { id: "r-03", name: "YulStone", rp: 806, wins: 65, draws: 9, losses: 25 },
+    { id: "r-04", name: "Nari", rp: 792, wins: 59, draws: 13, losses: 24 },
+    { id: "r-05", name: "Orchid", rp: 746, wins: 55, draws: 10, losses: 27 },
+    { id: "r-06", name: "MokuPrime", rp: 711, wins: 51, draws: 15, losses: 29 },
+    { id: "r-07", name: "Haneul", rp: 682, wins: 48, draws: 12, losses: 32 },
+    { id: "r-08", name: "Vanta", rp: 649, wins: 44, draws: 13, losses: 34 },
+    { id: "r-09", name: "Sente", rp: 604, wins: 38, draws: 15, losses: 35 },
+  ],
+  chess: [
+    { id: "c-01", name: "RookVale", rp: 852, wins: 81, draws: 18, losses: 24 },
+    { id: "c-02", name: "Castella", rp: 828, wins: 74, draws: 21, losses: 27 },
+    { id: "c-03", name: "Nimzo", rp: 812, wins: 70, draws: 17, losses: 26 },
+    { id: "c-04", name: "Echelon", rp: 788, wins: 63, draws: 20, losses: 28 },
+    { id: "c-05", name: "Tempo", rp: 751, wins: 59, draws: 18, losses: 31 },
+    { id: "c-06", name: "BishopSix", rp: 716, wins: 55, draws: 19, losses: 32 },
+    { id: "c-07", name: "Lucena", rp: 688, wins: 49, draws: 22, losses: 34 },
+    { id: "c-08", name: "Endfile", rp: 641, wins: 44, draws: 18, losses: 38 },
+    { id: "c-09", name: "ForkLab", rp: 611, wins: 39, draws: 19, losses: 39 },
+  ],
+};
+
+const DEFAULT_RANKS: RankRecords = {
+  gomoku: { rp: 0, wins: 0, losses: 0, draws: 0 },
+  chess: { rp: 0, wins: 0, losses: 0, draws: 0 },
+};
+
+const EMPTY_CASUAL_ROOMS: CasualRooms = {
+  gomoku: [],
+  chess: [],
+};
+
+const CHESS_GLYPHS: Record<Color, Record<PieceSymbol, string>> = {
+  w: {
+    p: "♙",
+    n: "♘",
+    b: "♗",
+    r: "♖",
+    q: "♕",
+    k: "♔",
+  },
+  b: {
+    p: "♟",
+    n: "♞",
+    b: "♝",
+    r: "♜",
+    q: "♛",
+    k: "♚",
+  },
+};
+
+const PIECE_NAMES: Record<PieceSymbol, string> = {
+  p: "폰",
+  n: "나이트",
+  b: "비숍",
+  r: "룩",
+  q: "퀸",
+  k: "킹",
+};
+
+function App() {
+  const [category, setCategory] = useState<GameCategory>("gomoku");
+  const [mode, setMode] = useState<MatchMode>("casual");
+  const [rankRecords, setRankRecords] = useRankRecords();
+  const [liveTick, setLiveTick] = useState(0);
+  const online = useOnlineClient();
+  const [rankSides, setRankSides] = useState<Record<GameCategory, PlayerColor>>({
+    gomoku: "black",
+    chess: "white",
+  });
+  const [rankNotice, setRankNotice] = useState<RankNotice | null>(null);
+
+  const serverSnapshot = online.rankings?.[category] ?? null;
+  const currentRecord = serverSnapshot
+    ? {
+        rp: serverSnapshot.current.lp,
+        wins: serverSnapshot.current.wins,
+        draws: serverSnapshot.current.draws,
+        losses: serverSnapshot.current.losses,
+      }
+    : rankRecords[category];
+  const leaderboard = useMemo(
+    () =>
+      serverSnapshot
+        ? serverSnapshot.leaderboard.map((entry) => toLeaderboardEntry(entry, entry.id === serverSnapshot.current.id))
+        : createLeaderboard(category, currentRecord, liveTick),
+    [category, currentRecord, liveTick, serverSnapshot],
+  );
+  const currentEntry =
+    serverSnapshot && !serverSnapshot.leaderboard.some((entry) => entry.id === serverSnapshot.current.id)
+      ? toLeaderboardEntry(serverSnapshot.current, true)
+      : leaderboard.find((entry) => entry.isCurrent) ?? leaderboard[leaderboard.length - 1];
+  const cutlines = serverSnapshot?.cutlines ?? getCutlinesFromLeaderboard(leaderboard);
+  const distribution = serverSnapshot?.distribution ?? getDistributionFromLeaderboard(leaderboard);
+  const currentTier = currentEntry.tier;
+  const rankTarget = getRankTarget(currentEntry);
+  const progress = getTierProgress(currentEntry);
+  const totalMatches = currentRecord.wins + currentRecord.draws + currentRecord.losses;
+  const playerSide = rankSides[category];
+  const activeOnlineRoom = online.room?.category === category ? online.room : null;
+  const activeOpponentColor = activeOnlineRoom?.yourColor === "black" ? "white" : "black";
+  const activeOpponent = activeOnlineRoom ? activeOnlineRoom.players[activeOpponentColor] : null;
+  const nicknameDirty = online.user ? online.playerName.trim() !== online.user.nickname : false;
+  const joinableCasualRooms = online.casualRooms[category].filter(
+    (room) => room.hostId !== online.playerId,
+  );
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setLiveTick((tick) => tick + 1), 7000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  function applyRankedResult(winner: MatchWinner) {
+    if (mode !== "ranked") {
+      return;
+    }
+
+    const outcome: RankOutcome =
+      winner === "draw" ? "draw" : winner === playerSide ? "win" : "loss";
+    const { record, delta } = calculateRankChange(currentRecord, outcome);
+    const projectedEntry = getCurrentLeaderboardEntry(category, record, liveTick);
+
+    setRankRecords((records) => ({
+      ...records,
+      [category]: calculateRankChange(records[category], outcome).record,
+    }));
+    setRankNotice({
+      outcome,
+      delta,
+      beforeTier: currentTier.name,
+      afterTier: projectedEntry.tier.name,
+    });
+  }
+
+  function updateRankSide(side: PlayerColor) {
+    setRankSides((sides) => ({ ...sides, [category]: side }));
+  }
+
+  return (
+    <div className="app-shell">
+      <div className="grain" />
+      <aside className="control-rail" aria-label="게임 설정">
+        <div className="brand-lockup">
+          <strong className="brand-wordmark">Table Tactics</strong>
+        </div>
+
+        <section className="control-section">
+          <div className="section-label">카테고리</div>
+          <div className="segmented">
+            <button
+              className={category === "gomoku" ? "active" : ""}
+              onClick={() => {
+                setCategory("gomoku");
+                setRankNotice(null);
+              }}
+            >
+              <Swords size={18} />
+              오목
+            </button>
+            <button
+              className={category === "chess" ? "active" : ""}
+              onClick={() => {
+                setCategory("chess");
+                setRankNotice(null);
+              }}
+            >
+              <Crown size={18} />
+              체스
+            </button>
+          </div>
+        </section>
+
+        <section className="control-section">
+          <div className="section-label">모드</div>
+          <div className="segmented">
+            <button
+              className={mode === "casual" ? "active" : ""}
+              onClick={() => {
+                setMode("casual");
+                setRankNotice(null);
+              }}
+            >
+              <Shield size={18} />
+              일반
+            </button>
+            <button
+              className={mode === "ranked" ? "active" : ""}
+              onClick={() => setMode("ranked")}
+            >
+              <Trophy size={18} />
+              랭크
+            </button>
+          </div>
+        </section>
+
+        <section className="online-panel">
+          <div className="online-heading">
+            <div>
+              <span className="section-label">온라인 대국</span>
+              <strong>
+                {online.authenticated
+                  ? `${online.user?.nickname ?? "Player"} 접속 중`
+                  : online.authLoading
+                    ? "로그인 확인 중"
+                    : "로그인 필요"}
+              </strong>
+            </div>
+            <span className={`connection-dot ${online.connected ? "on" : ""}`}>
+              <Wifi size={15} />
+              {online.onlineCount}
+            </span>
+          </div>
+          {online.authenticated ? (
+            <>
+              <label className="name-field">
+                <span>닉네임</span>
+                <input
+                  value={online.playerName}
+                  maxLength={20}
+                  onChange={(event) => online.setPlayerName(event.target.value)}
+                />
+              </label>
+              <div className="profile-actions">
+                <button
+                  onClick={() => void online.saveNickname()}
+                  disabled={!nicknameDirty || !online.user?.canChangeNickname}
+                >
+                  <UserPen size={15} />
+                  저장
+                </button>
+                <button className="secondary" onClick={online.logout}>
+                  <LogOut size={15} />
+                  로그아웃
+                </button>
+              </div>
+              {!online.user?.canChangeNickname && online.user?.nextNicknameChangeAt && (
+                <div className="profile-note">
+                  다음 닉네임 변경: {new Date(online.user.nextNicknameChangeAt).toLocaleDateString("ko-KR")}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="online-actions">
+              <button onClick={online.login} disabled={online.authLoading}>
+                <LogIn size={17} />
+                카카오 로그인
+              </button>
+            </div>
+          )}
+          {mode === "casual" ? (
+            <>
+              <div className="online-actions split">
+                {online.queueStatus !== "idle" ? (
+                  <button onClick={online.cancelQueue}>
+                    <Users size={17} />
+                    대기 취소
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => online.findMatch(category, "casual")}
+                      disabled={!online.authenticated || !online.connected || Boolean(activeOnlineRoom)}
+                    >
+                      <Users size={17} />
+                      실시간 매칭
+                    </button>
+                    <button
+                      className="secondary"
+                      onClick={() => online.createCasualRoom(category)}
+                      disabled={!online.authenticated || !online.connected || Boolean(activeOnlineRoom)}
+                    >
+                      <ListPlus size={17} />
+                      방 만들기
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="room-browser">
+                <div className="room-browser-title">
+                  <span>일반전 공개 방</span>
+                  <strong>{joinableCasualRooms.length}</strong>
+                </div>
+                <div className="room-list">
+                  {joinableCasualRooms.length > 0 ? (
+                    joinableCasualRooms.map((room) => (
+                      <div className="room-row" key={room.id}>
+                        <div>
+                          <strong>{room.hostName}</strong>
+                          <span>{room.ageSeconds < 60 ? "방금 생성" : `${Math.floor(room.ageSeconds / 60)}분 대기`}</span>
+                        </div>
+                        <button
+                          onClick={() => online.joinCasualRoom(room.id)}
+                          disabled={!online.authenticated || !online.connected || Boolean(activeOnlineRoom) || online.queueStatus !== "idle"}
+                        >
+                          <DoorOpen size={15} />
+                          입장
+                        </button>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="room-empty">열린 방이 없습니다.</div>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="online-actions">
+                {online.queueStatus === "waiting" ? (
+                  <button onClick={online.cancelQueue}>
+                    <Users size={17} />
+                    대기 취소
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => online.findMatch(category, "ranked")}
+                    disabled={!online.authenticated || !online.connected || Boolean(activeOnlineRoom)}
+                  >
+                    <Users size={17} />
+                    랭크 매칭
+                  </button>
+                )}
+              </div>
+              <div className="ranked-match-note">
+                <Trophy size={15} />
+                비슷한 티어의 플레이어와만 랜덤 매칭됩니다.
+              </div>
+            </>
+          )}
+          <p>
+            {activeOnlineRoom
+              ? `${formatPlayer(activeOnlineRoom.yourColor)} 진영으로 온라인 대국 중`
+              : online.queueStatus === "room"
+                ? `${category === "gomoku" ? "오목" : "체스"} 일반 방에서 상대를 기다리는 중`
+                : online.queueStatus === "waiting"
+                  ? `${category === "gomoku" ? "오목" : "체스"} ${mode === "ranked" ? "랭크" : "일반"} 상대를 찾는 중`
+                  : !online.authenticated
+                    ? "카카오 로그인 후 일반/랭크 대국을 이용할 수 있습니다."
+                    : online.error
+                    ? online.error
+                : online.connected
+                  ? mode === "ranked"
+                    ? "랭크는 방 선택 없이 티어 근접 랜덤 매칭만 진행됩니다."
+                    : "일반은 방을 골라 입장하거나 실시간 매칭으로 시작할 수 있습니다."
+                  : online.error ?? "온라인 서버는 npm run online으로 실행합니다."}
+          </p>
+          {activeOpponent && activeOnlineRoom && (
+            <div className="moderation-actions">
+              <button onClick={() => void online.reportUser(activeOpponent.id, activeOnlineRoom.id)}>
+                <ShieldAlert size={15} />
+                신고
+              </button>
+              <button onClick={() => void online.blockUser(activeOpponent.id)}>
+                <Shield size={15} />
+                차단
+              </button>
+            </div>
+          )}
+        </section>
+
+        <section className="rank-panel" style={{ "--tier": currentTier.accent } as React.CSSProperties}>
+          <div className="rank-heading">
+            <div>
+              <span>현재 티어</span>
+              <strong>{currentTier.name}</strong>
+            </div>
+            <Medal size={28} />
+          </div>
+          <div className="rp-row">
+            <span>{currentRecord.rp} {POINT_LABEL}</span>
+            <span>{rankTarget}</span>
+          </div>
+          <div className="rank-meter" aria-label="티어 진행도">
+            <div style={{ width: `${progress}%` }} />
+          </div>
+          <div className="rank-stats">
+            <span>{totalMatches}전</span>
+            <span>{currentRecord.wins}승</span>
+            <span>{currentRecord.draws}무</span>
+            <span>{currentRecord.losses}패</span>
+          </div>
+          {mode === "ranked" && (
+            <div className="side-pick">
+              <span>내 진영</span>
+              <button
+                className={playerSide === "black" ? "selected" : ""}
+                onClick={() => updateRankSide("black")}
+              >
+                {category === "gomoku" ? "흑" : "블랙"}
+              </button>
+              <button
+                className={playerSide === "white" ? "selected" : ""}
+                onClick={() => updateRankSide("white")}
+              >
+                {category === "gomoku" ? "백" : "화이트"}
+              </button>
+            </div>
+          )}
+          {rankNotice && (
+            <div className={`rank-notice ${rankNotice.outcome}`}>
+              <Gem size={16} />
+              <span>
+                {formatOutcome(rankNotice.outcome)} {rankNotice.delta > 0 ? "+" : ""}
+                {rankNotice.delta} {POINT_LABEL}
+              </span>
+              {rankNotice.beforeTier !== rankNotice.afterTier && (
+                <strong>{rankNotice.afterTier} 승급</strong>
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="leaderboard-panel">
+          <div className="leaderboard-title">
+            <div>
+              <span className="section-label">실시간 유저 랭킹</span>
+              <strong>{category === "gomoku" ? "Renju Ladder" : "Chess Ladder"}</strong>
+            </div>
+            <span className="live-pill">LIVE</span>
+          </div>
+          <div className="leaderboard-list">
+            {leaderboard.slice(0, 100).map((entry) => (
+              <div
+                className={`leaderboard-row ${entry.isCurrent ? "current" : ""}`}
+                key={entry.id}
+                style={{ "--tier": entry.tier.accent } as React.CSSProperties}
+              >
+                <span className="rank-number">#{entry.rank}</span>
+                <div className="rank-user">
+                  <strong>{entry.name}</strong>
+                  <span>{entry.tier.name}</span>
+                </div>
+                <em>{entry.rp} {POINT_LABEL}</em>
+              </div>
+            ))}
+          </div>
+          <div className="rank-system-panel">
+            <div className="mini-title">티어 커트라인</div>
+            <div className="cutline-grid">
+              {cutlines.map((cutline) => (
+                <div
+                  className={`cutline-row ${cutline.name === currentTier.name ? "current" : ""}`}
+                  key={cutline.name}
+                  style={{ "--tier": cutline.accent } as React.CSSProperties}
+                >
+                  <span>{cutline.name}</span>
+                  <strong>{cutline.lp} {POINT_LABEL}</strong>
+                </div>
+              ))}
+            </div>
+            <div className="mini-title">티어 분포</div>
+            <div className="distribution-list">
+              {distribution.map((row) => {
+                const maxCount = Math.max(...distribution.map((item) => item.count), 1);
+                return (
+                  <div
+                    className="distribution-row"
+                    key={row.name}
+                    style={{ "--tier": row.accent } as React.CSSProperties}
+                  >
+                    <span>{row.name}</span>
+                    <div className="distribution-track">
+                      <div style={{ width: `${Math.max(5, (row.count / maxCount) * 100)}%` }} />
+                    </div>
+                    <strong>{row.count}</strong>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        <section className="rule-panel">
+          <div className="section-label">규정</div>
+          {category === "gomoku" ? (
+            <ul>
+              <li>15x15 렌주 보드, 흑 선공</li>
+              <li>흑: 3-3, 4-4, 장목 금수</li>
+              <li>흑은 정확한 5목, 백은 5목 이상 승리</li>
+            </ul>
+          ) : (
+            <ul>
+              <li>표준 8x8 체스, 백 선공</li>
+              <li>캐슬링, 앙파상, 프로모션 처리</li>
+              <li>체크메이트, 스테일메이트, 무승부 판정</li>
+            </ul>
+          )}
+        </section>
+      </aside>
+
+      <main className="arena">
+        <div className="match-kicker">
+          <span>{mode === "ranked" ? "Ranked Match" : "Casual Match"}</span>
+        </div>
+
+        {category === "gomoku" ? (
+          <GomokuGame
+            mode={mode}
+            playerSide={playerSide}
+            onlineRoom={activeOnlineRoom}
+            online={online}
+            onRankedResult={applyRankedResult}
+          />
+        ) : (
+          <ChessGame
+            mode={mode}
+            playerSide={playerSide}
+            onlineRoom={activeOnlineRoom}
+            online={online}
+            onRankedResult={applyRankedResult}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function GomokuGame({
+  mode,
+  playerSide,
+  onlineRoom,
+  online,
+  onRankedResult,
+}: {
+  mode: MatchMode;
+  playerSide: PlayerColor;
+  onlineRoom: OnlineRoom | null;
+  online: OnlineClient;
+  onRankedResult: (winner: MatchWinner) => void;
+}) {
+  const [board, setBoard] = useState<Stone[][]>(() => createEmptyGomokuBoard());
+  const [turn, setTurn] = useState<PlayerColor>("black");
+  const [moves, setMoves] = useState<GomokuMove[]>([]);
+  const [result, setResult] = useState<MatchResult | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [rankCommitted, setRankCommitted] = useState(false);
+  const isOnline = onlineRoom?.category === "gomoku";
+  const boardView = isOnline ? onlineRoom.board ?? createEmptyGomokuBoard() : board;
+  const turnView = isOnline ? onlineRoom.turn ?? "black" : turn;
+  const movesView = isOnline ? onlineRoom.moves ?? [] : moves;
+  const resultView = isOnline ? onlineRoom.result ?? null : result;
+  const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+
+  const forbiddenMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (turnView !== "black" || resultView) {
+      return map;
+    }
+    for (let row = 0; row < BOARD_SIZE; row += 1) {
+      for (let col = 0; col < BOARD_SIZE; col += 1) {
+        if (!boardView[row][col]) {
+          const reason = getForbiddenReason(boardView, row, col);
+          if (reason) {
+            map.set(`${row}-${col}`, reason);
+          }
+        }
+      }
+    }
+    return map;
+  }, [boardView, resultView, turnView]);
+
+  useEffect(() => {
+    if (!isOnline && mode === "ranked" && result && !rankCommitted) {
+      onRankedResult(result.winner);
+      setRankCommitted(true);
+    }
+  }, [isOnline, mode, onRankedResult, rankCommitted, result]);
+
+  function resetGame() {
+    if (isOnline) {
+      return;
+    }
+    setBoard(createEmptyGomokuBoard());
+    setTurn("black");
+    setMoves([]);
+    setResult(null);
+    setWarning(null);
+    setRankCommitted(false);
+  }
+
+  function resignGame() {
+    if (isOnline) {
+      online.resign();
+      return;
+    }
+
+    if (result) {
+      return;
+    }
+    const winner = turn === "black" ? "white" : "black";
+    setResult({
+      winner,
+      title: `${formatPlayer(winner)} 기권승`,
+      detail: `${formatPlayer(turn)}이 기권했습니다.`,
+    });
+  }
+
+  function playMove(row: number, col: number) {
+    if (isOnline) {
+      if (!isMyOnlineTurn || resultView || boardView[row][col]) {
+        return;
+      }
+      online.sendGomokuMove(row, col);
+      return;
+    }
+
+    if (result || board[row][col]) {
+      return;
+    }
+
+    const forbiddenReason = turn === "black" ? getForbiddenReason(board, row, col) : null;
+    if (forbiddenReason) {
+      setWarning(forbiddenReason);
+      window.setTimeout(() => setWarning(null), 2100);
+      return;
+    }
+
+    const nextBoard = cloneGomokuBoard(board);
+    nextBoard[row][col] = turn;
+    const moveNumber = moves.length + 1;
+    const nextMoves = [...moves, { row, col, color: turn, number: moveNumber }];
+    const nextResult = evaluateGomokuResult(nextBoard, row, col, turn);
+
+    setBoard(nextBoard);
+    setMoves(nextMoves);
+    setWarning(null);
+
+    if (nextResult) {
+      setResult(nextResult);
+      return;
+    }
+
+    setTurn(turn === "black" ? "white" : "black");
+  }
+
+  return (
+    <div className="game-layout">
+      <section className="board-stage" aria-label="오목 보드">
+        <div className="wood-frame">
+          <div className="gomoku-board">
+            {boardView.map((rowCells, row) =>
+              rowCells.map((stone, col) => {
+                const move = movesView.find((entry) => entry.row === row && entry.col === col);
+                const isForbidden = forbiddenMap.has(`${row}-${col}`);
+                return (
+                  <button
+                    className={[
+                      "gomoku-cell",
+                      isStarPoint(row, col) ? "star" : "",
+                      stone ? `occupied ${stone}` : "",
+                      isForbidden ? "forbidden" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    key={`${row}-${col}`}
+                    onClick={() => playMove(row, col)}
+                    title={isForbidden ? forbiddenMap.get(`${row}-${col}`) : `${row + 1}, ${col + 1}`}
+                    aria-label={`오목 ${row + 1}행 ${col + 1}열`}
+                    >
+                      {stone && <span className="stone-piece" />}
+                      {move && <span className="move-index">{move.number}</span>}
+                      {!stone && !isForbidden && isStarPoint(row, col) && <span className="star-dot" />}
+                      {!stone && isForbidden && <span className="forbidden-mark" />}
+                    </button>
+                );
+              }),
+            )}
+          </div>
+        </div>
+        {warning && (
+          <div className="toast-alert" role="status">
+            <Info size={18} />
+            {warning}
+          </div>
+        )}
+      </section>
+
+      <aside className="match-console" aria-label="오목 대국 정보">
+        <StatusBlock
+          title={resultView ? resultView.title : `${formatPlayer(turnView)} 차례`}
+          detail={
+            resultView
+              ? resultView.detail
+              : isOnline
+                ? `${formatPlayer(onlineRoom.yourColor)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
+                : mode === "ranked"
+                ? `${formatPlayer(playerSide)} 기준으로 랭크가 반영됩니다.`
+                : "일반 대국은 랭크 변동 없이 진행됩니다."
+          }
+          result={resultView}
+        />
+        <div className="console-actions">
+          <button onClick={resetGame} disabled={isOnline}>
+            <RotateCcw size={18} />
+            새 대국
+          </button>
+          <button onClick={resignGame} disabled={Boolean(resultView)}>
+            <Flag size={18} />
+            기권
+          </button>
+        </div>
+        <div className="history-panel">
+          <div className="panel-title">
+            <History size={17} />
+            수순
+          </div>
+          <div className="move-list">
+            {movesView.length === 0 ? (
+              <span className="empty-history">첫 수를 기다리는 중</span>
+            ) : (
+              movesView
+                .slice()
+                .reverse()
+                .slice(0, 12)
+                .map((move) => (
+                  <div key={move.number} className="history-row">
+                    <span>{move.number}</span>
+                    <strong>{formatPlayer(move.color)}</strong>
+                    <em>
+                      {String.fromCharCode(65 + move.col)}
+                      {move.row + 1}
+                    </em>
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function ChessGame({
+  mode,
+  playerSide,
+  onlineRoom,
+  online,
+  onRankedResult,
+}: {
+  mode: MatchMode;
+  playerSide: PlayerColor;
+  onlineRoom: OnlineRoom | null;
+  online: OnlineClient;
+  onRankedResult: (winner: MatchWinner) => void;
+}) {
+  const [game, setGame] = useState(() => new Chess());
+  const [selected, setSelected] = useState<Square | null>(null);
+  const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [result, setResult] = useState<MatchResult | null>(null);
+  const [rankCommitted, setRankCommitted] = useState(false);
+  const isOnline = onlineRoom?.category === "chess";
+  const displayGame = useMemo(() => {
+    if (!isOnline || !onlineRoom.fen) {
+      return game;
+    }
+    return new Chess(onlineRoom.fen);
+  }, [game, isOnline, onlineRoom]);
+  const resultView = isOnline ? onlineRoom.result ?? null : result;
+  const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+
+  const legalMoves = useMemo(() => {
+    if (!selected || resultView) {
+      return [];
+    }
+    return displayGame.moves({ square: selected, verbose: true }) as Move[];
+  }, [displayGame, resultView, selected]);
+
+  const moveHistory = useMemo(
+    () => (isOnline ? onlineRoom.history ?? [] : (game.history({ verbose: true }) as Move[])),
+    [game, isOnline, onlineRoom],
+  );
+  const captured = useMemo(() => getCapturedPieces(moveHistory), [moveHistory]);
+
+  useEffect(() => {
+    if (!isOnline && mode === "ranked" && result && !rankCommitted) {
+      onRankedResult(result.winner);
+      setRankCommitted(true);
+    }
+  }, [isOnline, mode, onRankedResult, rankCommitted, result]);
+
+  useEffect(() => {
+    if (isOnline) {
+      setSelected(null);
+      setPendingPromotion(null);
+    }
+  }, [isOnline, onlineRoom?.fen]);
+
+  function resetGame() {
+    if (isOnline) {
+      return;
+    }
+    setGame(new Chess());
+    setSelected(null);
+    setLastMove(null);
+    setPendingPromotion(null);
+    setResult(null);
+    setRankCommitted(false);
+  }
+
+  function resignGame() {
+    if (isOnline) {
+      online.resign();
+      return;
+    }
+
+    if (result) {
+      return;
+    }
+    const resigning = game.turn() === "w" ? "white" : "black";
+    const winner = resigning === "white" ? "black" : "white";
+    setResult({
+      winner,
+      title: `${formatPlayer(winner)} 기권승`,
+      detail: `${formatPlayer(resigning)}이 기권했습니다.`,
+    });
+  }
+
+  function handleSquareClick(square: Square) {
+    if (resultView || pendingPromotion) {
+      return;
+    }
+
+    const piece = displayGame.get(square);
+    const turnColor = displayGame.turn();
+    const myColor = onlineRoom?.yourColor === "white" ? "w" : "b";
+
+    if (!selected) {
+      if (piece?.color === turnColor && (!isOnline || (isMyOnlineTurn && piece.color === myColor))) {
+        setSelected(square);
+      }
+      return;
+    }
+
+    if (selected === square) {
+      setSelected(null);
+      return;
+    }
+
+    const matchingMoves = legalMoves.filter((move) => move.to === square);
+
+    if (matchingMoves.length === 0) {
+      if (piece?.color === turnColor && (!isOnline || (isMyOnlineTurn && piece.color === myColor))) {
+        setSelected(square);
+      } else {
+        setSelected(null);
+      }
+      return;
+    }
+
+    if (matchingMoves.some((move) => move.isPromotion())) {
+      setPendingPromotion({ from: selected, to: square, color: turnColor });
+      return;
+    }
+
+    commitChessMove(selected, square);
+  }
+
+  function commitChessMove(from: Square, to: Square, promotion?: PieceSymbol) {
+    if (isOnline) {
+      online.sendChessMove(from, to, promotion);
+      setSelected(null);
+      setPendingPromotion(null);
+      return;
+    }
+
+    const nextGame = cloneChessGame(game);
+    const move = nextGame.move({ from, to, promotion });
+
+    setGame(nextGame);
+    setSelected(null);
+    setPendingPromotion(null);
+    setLastMove({ from: move.from, to: move.to });
+
+    const nextResult = evaluateChessResult(nextGame);
+    if (nextResult) {
+      setResult(nextResult);
+    }
+  }
+
+  function finishPromotion(piece: PieceSymbol) {
+    if (!pendingPromotion) {
+      return;
+    }
+    commitChessMove(pendingPromotion.from, pendingPromotion.to, piece);
+  }
+
+  return (
+    <div className="game-layout chess-layout">
+      <section className="board-stage" aria-label="체스 보드">
+        <div className="wood-frame chess-frame">
+          <div className="chess-board">
+            {displayGame.board().map((rank, rowIndex) =>
+              rank.map((piece, colIndex) => {
+                const square = `${FILES[colIndex]}${8 - rowIndex}` as Square;
+                const isLight = (rowIndex + colIndex) % 2 === 0;
+                const isSelected = selected === square;
+                const isLegal = legalMoves.some((move) => move.to === square);
+                const isLast = lastMove?.from === square || lastMove?.to === square;
+                const isKingInCheck =
+                  displayGame.isCheck() && piece?.type === "k" && piece.color === displayGame.turn();
+
+                return (
+                  <button
+                    className={[
+                      "chess-square",
+                      isLight ? "light" : "dark",
+                      isSelected ? "selected" : "",
+                      isLegal ? "legal" : "",
+                      isLast ? "last" : "",
+                      isKingInCheck ? "check" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    key={square}
+                    onClick={() => handleSquareClick(square)}
+                    aria-label={`체스 ${square}`}
+                  >
+                    {piece && (
+                      <span className={`chess-piece ${piece.color === "w" ? "white" : "black"}`}>
+                        {CHESS_GLYPHS[piece.color][piece.type]}
+                      </span>
+                    )}
+                    {rowIndex === 7 && <span className="file-label">{FILES[colIndex]}</span>}
+                    {colIndex === 0 && <span className="rank-label">{8 - rowIndex}</span>}
+                  </button>
+                );
+              }),
+            )}
+          </div>
+        </div>
+
+        {pendingPromotion && (
+          <div className="promotion-popover" role="dialog" aria-label="프로모션 선택">
+            {(["q", "r", "b", "n"] as PieceSymbol[]).map((piece) => (
+              <button key={piece} onClick={() => finishPromotion(piece)}>
+                <span>{CHESS_GLYPHS[pendingPromotion.color][piece]}</span>
+                {PIECE_NAMES[piece]}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <aside className="match-console" aria-label="체스 대국 정보">
+        <StatusBlock
+          title={resultView ? resultView.title : `${formatChessTurn(displayGame.turn())} 차례`}
+          detail={
+            resultView
+              ? resultView.detail
+              : displayGame.isCheck()
+                ? "체크 상태입니다."
+                : isOnline
+                  ? `${formatPlayer(onlineRoom.yourColor)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
+                : mode === "ranked"
+                  ? `${formatPlayer(playerSide)} 기준으로 랭크가 반영됩니다.`
+                  : "일반 대국은 랭크 변동 없이 진행됩니다."
+          }
+          result={resultView}
+        />
+        <div className="console-actions">
+          <button onClick={resetGame} disabled={isOnline}>
+            <RotateCcw size={18} />
+            새 대국
+          </button>
+          <button onClick={resignGame} disabled={Boolean(resultView)}>
+            <Flag size={18} />
+            기권
+          </button>
+        </div>
+        <div className="captured-panel">
+          <div>
+            <span>화이트가 잡은 기물</span>
+            <strong>{captured.w.join(" ") || "없음"}</strong>
+          </div>
+          <div>
+            <span>블랙이 잡은 기물</span>
+            <strong>{captured.b.join(" ") || "없음"}</strong>
+          </div>
+        </div>
+        <div className="history-panel">
+          <div className="panel-title">
+            <History size={17} />
+            기보
+          </div>
+          <div className="move-list">
+            {moveHistory.length === 0 ? (
+              <span className="empty-history">첫 수를 기다리는 중</span>
+            ) : (
+              moveHistory
+                .slice()
+                .reverse()
+                .slice(0, 12)
+                .map((move, index) => (
+                  <div key={`${move.lan}-${index}`} className="history-row">
+                    <span>{moveHistory.length - index}</span>
+                    <strong>{move.color === "w" ? "화이트" : "블랙"}</strong>
+                    <em>{move.san}</em>
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function StatusBlock({
+  title,
+  detail,
+  result,
+}: {
+  title: string;
+  detail: string;
+  result: MatchResult | null;
+}) {
+  return (
+    <div className={`status-block ${result ? "finished" : ""}`}>
+      <div className="status-icon">{result ? <Trophy size={24} /> : <Swords size={24} />}</div>
+      <div>
+        <strong>{title}</strong>
+        <span>{detail}</span>
+      </div>
+    </div>
+  );
+}
+
+function useOnlineClient(): OnlineClient {
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectRef = useRef<number | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [playerName, setPlayerNameState] = useState(() => getStoredPlayerName());
+  const [onlineCount, setOnlineCount] = useState(0);
+  const [queueStatus, setQueueStatus] = useState<"idle" | "waiting" | "room">("idle");
+  const [room, setRoom] = useState<OnlineRoom | null>(null);
+  const [casualRooms, setCasualRooms] = useState<CasualRooms>(EMPTY_CASUAL_ROOMS);
+  const [rankings, setRankings] = useState<OnlineRankings | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const sendJson = useCallback((payload: unknown) => {
+    const ws = wsRef.current;
+    if (ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+    setError("온라인 서버에 연결되어 있지 않습니다.");
+    return false;
+  }, []);
+
+  const loadMe = useCallback(async () => {
+    setAuthLoading(true);
+    try {
+      const response = await fetch("/api/me", { credentials: "include" });
+      const payload = await response.json();
+      setAuthenticated(Boolean(payload.authenticated));
+      setUser(payload.user ?? null);
+      if (payload.user?.nickname) {
+        setPlayerNameState(payload.user.nickname);
+      }
+      if (payload.rankings) {
+        setRankings(payload.rankings);
+      }
+    } catch {
+      setAuthenticated(false);
+      setUser(null);
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const connect = useCallback(() => {
+    const ws = new WebSocket(getWebSocketUrl());
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      setConnected(true);
+      setError(null);
+      ws.send(JSON.stringify({ type: "hello" }));
+    };
+
+    ws.onmessage = (event) => {
+      const message = JSON.parse(String(event.data));
+      if (typeof message.authenticated === "boolean") {
+        setAuthenticated(message.authenticated);
+      }
+      if (message.user) {
+        setUser(message.user);
+        setPlayerNameState(message.user.nickname);
+      }
+      if (message.rankings) {
+        setRankings(message.rankings);
+      }
+      if (typeof message.onlineCount === "number") {
+        setOnlineCount(message.onlineCount);
+      }
+      if (message.casualRooms) {
+        setCasualRooms(normalizeCasualRooms(message.casualRooms));
+      }
+
+      if (message.type === "hello") {
+        setConnected(true);
+        setAuthLoading(false);
+        setError(null);
+        return;
+      }
+
+      if (message.type === "lobby") {
+        return;
+      }
+
+      if (message.type === "queue") {
+        setQueueStatus(message.status === "waiting" ? "waiting" : "idle");
+        setError(null);
+        return;
+      }
+
+      if (message.type === "casualRoom") {
+        setQueueStatus(message.status === "waiting" ? "room" : "idle");
+        setError(null);
+        return;
+      }
+
+      if (message.type === "room") {
+        setRoom(message.room);
+        setQueueStatus("idle");
+        setError(null);
+        return;
+      }
+
+      if (message.type === "error") {
+        setError(message.message ?? "온라인 요청을 처리하지 못했습니다.");
+      }
+    };
+
+    ws.onclose = () => {
+      setConnected(false);
+      setQueueStatus("idle");
+      setCasualRooms(EMPTY_CASUAL_ROOMS);
+      reconnectRef.current = window.setTimeout(connect, 2500);
+    };
+
+    ws.onerror = () => {
+      setError("온라인 서버 연결을 확인하세요.");
+    };
+  }, []);
+
+  useEffect(() => {
+    loadMe();
+    connect();
+    return () => {
+      if (reconnectRef.current) {
+        window.clearTimeout(reconnectRef.current);
+      }
+      wsRef.current?.close();
+    };
+  }, [connect, loadMe]);
+
+  useEffect(() => {
+    window.localStorage.setItem("table-tactics-player-name", playerName);
+  }, [playerName]);
+
+  const postJson = useCallback(async (url: string, body: unknown) => {
+    const response = await fetch(url, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.message ?? "요청을 처리하지 못했습니다.");
+    }
+    return payload;
+  }, []);
+
+  return {
+    connected,
+    authenticated,
+    authLoading,
+    user,
+    playerId: user?.id ?? "",
+    playerName,
+    onlineCount,
+    queueStatus,
+    room,
+    casualRooms,
+    rankings,
+    error,
+    login: () => {
+      window.location.href = "/auth/kakao/start";
+    },
+    logout: () => {
+      window.location.href = "/auth/logout";
+    },
+    setPlayerName: setPlayerNameState,
+    saveNickname: async () => {
+      try {
+        const payload = await postJson("/api/profile/nickname", { nickname: playerName });
+        setUser(payload.user);
+        setAuthenticated(true);
+        if (payload.rankings) {
+          setRankings(payload.rankings);
+        }
+        sendJson({ type: "hello" });
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "닉네임을 저장하지 못했습니다.");
+      }
+    },
+    findMatch: (category, mode) => {
+      if (!authenticated) {
+        setError("로그인 후 이용할 수 있습니다.");
+        return;
+      }
+      setRoom(null);
+      if (sendJson({ type: "queue", category, mode })) {
+        setQueueStatus("waiting");
+      }
+    },
+    createCasualRoom: (category) => {
+      if (!authenticated) {
+        setError("로그인 후 이용할 수 있습니다.");
+        return;
+      }
+      setRoom(null);
+      if (sendJson({ type: "createCasualRoom", category })) {
+        setQueueStatus("room");
+      }
+    },
+    joinCasualRoom: (roomId) => {
+      if (!authenticated) {
+        setError("로그인 후 이용할 수 있습니다.");
+        return;
+      }
+      setRoom(null);
+      sendJson({ type: "joinCasualRoom", roomId });
+    },
+    reportUser: async (reportedUserId, matchId) => {
+      try {
+        await postJson("/api/reports", {
+          reportedUserId,
+          matchId,
+          reason: "cheating",
+          detail: "부정행위 의심 신고",
+        });
+        setError("신고가 접수되었습니다.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "신고를 접수하지 못했습니다.");
+      }
+    },
+    blockUser: async (blockedUserId) => {
+      try {
+        await postJson("/api/blocks", { blockedUserId });
+        setError("차단되었습니다. 이후 해당 유저와 매칭되지 않습니다.");
+        sendJson({ type: "cancelQueue" });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "차단하지 못했습니다.");
+      }
+    },
+    cancelQueue: () => {
+      sendJson({ type: "cancelQueue" });
+      setQueueStatus("idle");
+    },
+    sendGomokuMove: (row, col) => {
+      sendJson({ type: "move", row, col });
+    },
+    sendChessMove: (from, to, promotion) => {
+      sendJson({ type: "move", from, to, promotion });
+    },
+    resign: () => {
+      sendJson({ type: "resign" });
+    },
+  };
+}
+
+function getOrCreatePlayerId() {
+  const key = "table-tactics-player-id";
+  const existing = window.localStorage.getItem(key);
+  if (existing) {
+    return existing;
+  }
+  const next = `player-${crypto.randomUUID()}`;
+  window.localStorage.setItem(key, next);
+  return next;
+}
+
+function getStoredPlayerName() {
+  return window.localStorage.getItem("table-tactics-player-name") ?? `Player-${Math.floor(Math.random() * 9000 + 1000)}`;
+}
+
+function getWebSocketUrl() {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const host = window.location.port === "8787" ? window.location.host : `${window.location.hostname}:8787`;
+  return `${protocol}//${host}/ws`;
+}
+
+function normalizeCasualRooms(value: unknown): CasualRooms {
+  const source = value as Partial<Record<GameCategory, unknown>> | null;
+  return {
+    gomoku: normalizeCasualRoomList(source?.gomoku, "gomoku"),
+    chess: normalizeCasualRoomList(source?.chess, "chess"),
+  };
+}
+
+function normalizeCasualRoomList(value: unknown, category: GameCategory): CasualRoomSummary[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((item) => {
+    const room = item as Partial<CasualRoomSummary>;
+    if (
+      typeof room.id !== "string" ||
+      typeof room.hostId !== "string" ||
+      typeof room.hostName !== "string"
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        id: room.id,
+        category,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        ageSeconds: typeof room.ageSeconds === "number" ? Math.max(0, room.ageSeconds) : 0,
+      },
+    ];
+  });
+}
+
+function useRankRecords() {
+  const [records, setRecords] = useState<RankRecords>(() => {
+    if (typeof window === "undefined") {
+      return DEFAULT_RANKS;
+    }
+
+    const saved = window.localStorage.getItem("table-tactics-ranks");
+    if (!saved) {
+      return DEFAULT_RANKS;
+    }
+
+    try {
+      const parsed = JSON.parse(saved) as Partial<RankRecords>;
+      return {
+        gomoku: { ...DEFAULT_RANKS.gomoku, ...parsed.gomoku },
+        chess: { ...DEFAULT_RANKS.chess, ...parsed.chess },
+      };
+    } catch {
+      return DEFAULT_RANKS;
+    }
+  });
+
+  useEffect(() => {
+    window.localStorage.setItem("table-tactics-ranks", JSON.stringify(records));
+  }, [records]);
+
+  return [records, setRecords] as const;
+}
+
+function calculateRankChange(record: RankRecord, outcome: RankOutcome) {
+  const delta = outcome === "win" ? 17 : outcome === "draw" ? 6 : -24;
+  return {
+    delta,
+    record: {
+      rp: Math.max(0, record.rp + delta),
+      wins: record.wins + (outcome === "win" ? 1 : 0),
+      losses: record.losses + (outcome === "loss" ? 1 : 0),
+      draws: record.draws + (outcome === "draw" ? 1 : 0),
+    },
+  };
+}
+
+function toLeaderboardEntry(entry: ServerLeaderboardEntry, isCurrent = false): LeaderboardEntry {
+  return {
+    id: entry.id,
+    name: entry.name,
+    rp: entry.lp,
+    wins: entry.wins,
+    draws: entry.draws,
+    losses: entry.losses,
+    rank: entry.rank,
+    tier: entry.tier,
+    isCurrent,
+  };
+}
+
+function createLeaderboard(
+  category: GameCategory,
+  currentRecord: RankRecord,
+  liveTick: number,
+): LeaderboardEntry[] {
+  const currentPlayer: LeaderboardSeed & { isCurrent: true } = {
+    id: "current-player",
+    name: "You",
+    rp: currentRecord.rp,
+    wins: currentRecord.wins,
+    draws: currentRecord.draws,
+    losses: currentRecord.losses,
+    isCurrent: true,
+  };
+  const entries = [
+    currentPlayer,
+    ...createClientRivals(category).map((rival, index) => ({
+      ...rival,
+      rp: rival.rp + getLiveDrift(liveTick, index),
+    })),
+  ];
+
+  const ranked = entries
+    .slice()
+    .sort((a, b) => {
+      if (b.rp !== a.rp) {
+        return b.rp - a.rp;
+      }
+      if (b.wins !== a.wins) {
+        return b.wins - a.wins;
+      }
+      return a.losses - b.losses;
+    });
+
+  return ranked.map((entry, index) => {
+    const rank = index + 1;
+    return {
+      ...entry,
+      rank,
+      tier: getTier(entry.rp, rank),
+      isCurrent: entry.id === "current-player",
+    };
+  });
+}
+
+function createClientRivals(category: GameCategory): LeaderboardSeed[] {
+  const bases =
+    category === "gomoku"
+      ? ["NoirLine", "Aster", "YulStone", "Nari", "Orchid", "MokuPrime", "Haneul", "Vanta", "Sente", "RenCore"]
+      : ["RookVale", "Castella", "Nimzo", "Echelon", "Tempo", "BishopSix", "Lucena", "Endfile", "ForkLab", "Skewer"];
+
+  return Array.from({ length: 128 }, (_, index) => {
+    const topBonus = index < 3 ? 40 - index * 12 : 0;
+    return {
+      id: `local-${category}-${index + 1}`,
+      name: index < bases.length ? bases[index] : `${bases[index % bases.length]} ${String(index + 1).padStart(2, "0")}`,
+      rp: Math.max(0, 955 + topBonus - index * 7 - (index % 5) * 3),
+      wins: Math.max(8, 92 - Math.floor(index * 0.62)),
+      draws: 6 + (index % 13),
+      losses: 18 + Math.floor(index * 0.48),
+    };
+  });
+}
+
+function getCutlinesFromLeaderboard(leaderboard: LeaderboardEntry[]): Cutline[] {
+  const grandmasterEntry = leaderboard[GRANDMASTER_LIMIT - 1];
+  const challengerEntry = leaderboard[CHALLENGER_LIMIT - 1];
+  return TIERS.map((tier) => {
+    if (tier.name === "Grandmaster") {
+      return { name: tier.name, lp: Math.max(700, grandmasterEntry?.rp ?? 700), accent: tier.accent };
+    }
+    if (tier.name === "Challenger") {
+      return { name: tier.name, lp: Math.max(800, challengerEntry?.rp ?? 800), accent: tier.accent };
+    }
+    return { name: tier.name, lp: tier.min, accent: tier.accent };
+  });
+}
+
+function getDistributionFromLeaderboard(leaderboard: LeaderboardEntry[]): DistributionRow[] {
+  const counts = new Map(TIERS.map((tier) => [tier.name, 0]));
+  for (const entry of leaderboard) {
+    counts.set(entry.tier.name, (counts.get(entry.tier.name) ?? 0) + 1);
+  }
+  return TIERS.map((tier) => ({
+    name: tier.name,
+    count: counts.get(tier.name) ?? 0,
+    accent: tier.accent,
+  }));
+}
+
+function getCurrentLeaderboardEntry(
+  category: GameCategory,
+  record: RankRecord,
+  liveTick: number,
+) {
+  return createLeaderboard(category, record, liveTick).find((entry) => entry.isCurrent)!;
+}
+
+function getLiveDrift(liveTick: number, index: number) {
+  const cycle = (liveTick + index * 2) % 6;
+  return cycle === 0 ? 12 : cycle === 1 ? 8 : cycle === 2 ? 5 : cycle === 3 ? 2 : 0;
+}
+
+function getTier(rp: number, rank = Number.POSITIVE_INFINITY) {
+  if (rp >= 800 && rank <= CHALLENGER_LIMIT) {
+    return getTierByName("Challenger");
+  }
+
+  if (rp >= 700 && rank <= GRANDMASTER_LIMIT) {
+    return getTierByName("Grandmaster");
+  }
+
+  if (rp >= 600) {
+    return getTierByName("Master");
+  }
+
+  return TIERS.reduce((current, tier) => (rp >= tier.min ? tier : current), TIERS[0]);
+}
+
+function getTierByName(name: string) {
+  return TIERS.find((tier) => tier.name === name) ?? TIERS[0];
+}
+
+function getRankTarget(entry: LeaderboardEntry) {
+  if (entry.tier.name === "Challenger") {
+    return `Top ${CHALLENGER_LIMIT} 유지 중`;
+  }
+
+  if (entry.rp < 600) {
+    const next = TIERS.find((tier) => tier.min > entry.rp);
+    return next ? `${next.name}까지 ${next.min - entry.rp} ${POINT_LABEL}` : "Master 상대평가 대기";
+  }
+
+  if (entry.rp < 700) {
+    return `Grandmaster까지 ${700 - entry.rp} ${POINT_LABEL} + Top ${GRANDMASTER_LIMIT}`;
+  }
+
+  if (entry.rank > GRANDMASTER_LIMIT) {
+    return `Grandmaster까지 ${entry.rank - GRANDMASTER_LIMIT}위 상승 필요`;
+  }
+
+  if (entry.rp < 800) {
+    return `Challenger까지 ${800 - entry.rp} ${POINT_LABEL} + Top ${CHALLENGER_LIMIT}`;
+  }
+
+  if (entry.rank > CHALLENGER_LIMIT) {
+    return `Challenger까지 ${entry.rank - CHALLENGER_LIMIT}위 상승 필요`;
+  }
+
+  return "최상위권 유지 중";
+}
+
+function getTierProgress(entry: LeaderboardEntry) {
+  if (entry.tier.name === "Challenger") {
+    return 100;
+  }
+
+  if (entry.rp < 600) {
+    const tier = getTier(entry.rp);
+    const next = TIERS.find((candidate) => candidate.min > entry.rp);
+    if (!next) {
+      return 100;
+    }
+    return Math.round(((entry.rp - tier.min) / (next.min - tier.min)) * 100);
+  }
+
+  if (entry.rp < 700) {
+    return Math.round(((entry.rp - 600) / 100) * 100);
+  }
+
+  if (entry.rank > GRANDMASTER_LIMIT) {
+    return Math.max(8, Math.round((GRANDMASTER_LIMIT / entry.rank) * 100));
+  }
+
+  if (entry.rp < 800) {
+    return Math.round(((entry.rp - 700) / 100) * 100);
+  }
+
+  return Math.max(20, Math.round((CHALLENGER_LIMIT / entry.rank) * 100));
+}
+
+function formatOutcome(outcome: RankOutcome) {
+  if (outcome === "win") {
+    return "승리";
+  }
+  if (outcome === "loss") {
+    return "패배";
+  }
+  return "무승부";
+}
+
+function createEmptyGomokuBoard(): Stone[][] {
+  return Array.from({ length: BOARD_SIZE }, () => Array<Stone>(BOARD_SIZE).fill(null));
+}
+
+function cloneGomokuBoard(board: Stone[][]): Stone[][] {
+  return board.map((row) => [...row]);
+}
+
+function isInside(row: number, col: number) {
+  return row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE;
+}
+
+function isStarPoint(row: number, col: number) {
+  const points = [3, 7, 11];
+  return points.includes(row) && points.includes(col);
+}
+
+function countDirection(
+  board: Stone[][],
+  row: number,
+  col: number,
+  dr: number,
+  dc: number,
+  color: PlayerColor,
+) {
+  let count = 0;
+  let nextRow = row + dr;
+  let nextCol = col + dc;
+  while (isInside(nextRow, nextCol) && board[nextRow][nextCol] === color) {
+    count += 1;
+    nextRow += dr;
+    nextCol += dc;
+  }
+  return count;
+}
+
+function lineLength(
+  board: Stone[][],
+  row: number,
+  col: number,
+  dr: number,
+  dc: number,
+  color: PlayerColor,
+) {
+  return (
+    1 +
+    countDirection(board, row, col, dr, dc, color) +
+    countDirection(board, row, col, -dr, -dc, color)
+  );
+}
+
+function hasExactFive(board: Stone[][], row: number, col: number, color: PlayerColor) {
+  return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) === 5);
+}
+
+function hasOverline(board: Stone[][], row: number, col: number, color: PlayerColor) {
+  return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) > 5);
+}
+
+function evaluateGomokuResult(
+  board: Stone[][],
+  row: number,
+  col: number,
+  color: PlayerColor,
+): MatchResult | null {
+  const won = color === "black" ? hasExactFive(board, row, col, color) : hasFiveOrMore(board, row, col, color);
+
+  if (won) {
+    return {
+      winner: color,
+      title: `${formatPlayer(color)} 승리`,
+      detail: color === "black" ? "정확한 5목을 완성했습니다." : "5목 이상을 완성했습니다.",
+    };
+  }
+
+  if (board.every((boardRow) => boardRow.every(Boolean))) {
+    return {
+      winner: "draw",
+      title: "무승부",
+      detail: "보드가 모두 채워졌습니다.",
+    };
+  }
+
+  return null;
+}
+
+function hasFiveOrMore(board: Stone[][], row: number, col: number, color: PlayerColor) {
+  return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) >= 5);
+}
+
+function getForbiddenReason(board: Stone[][], row: number, col: number) {
+  if (board[row][col]) {
+    return null;
+  }
+
+  const nextBoard = cloneGomokuBoard(board);
+  nextBoard[row][col] = "black";
+
+  if (hasExactFive(nextBoard, row, col, "black")) {
+    return null;
+  }
+
+  if (hasOverline(nextBoard, row, col, "black")) {
+    return "흑 장목 금수: 6목 이상은 둘 수 없습니다.";
+  }
+
+  if (countFourThreats(nextBoard, row, col) >= 2) {
+    return "흑 4-4 금수: 두 개 이상의 4를 동시에 만들 수 없습니다.";
+  }
+
+  if (countOpenThrees(nextBoard, row, col) >= 2) {
+    return "흑 3-3 금수: 두 개 이상의 열린 3을 동시에 만들 수 없습니다.";
+  }
+
+  return null;
+}
+
+function countFourThreats(board: Stone[][], row: number, col: number) {
+  return DIRECTIONS.filter(([dr, dc]) => hasFourThreatInDirection(board, row, col, dr, dc)).length;
+}
+
+function hasFourThreatInDirection(
+  board: Stone[][],
+  row: number,
+  col: number,
+  dr: number,
+  dc: number,
+) {
+  for (let offset = -4; offset <= 4; offset += 1) {
+    const testRow = row + dr * offset;
+    const testCol = col + dc * offset;
+    if (!isInside(testRow, testCol) || board[testRow][testCol]) {
+      continue;
+    }
+
+    const testBoard = cloneGomokuBoard(board);
+    testBoard[testRow][testCol] = "black";
+    if (
+      lineLength(testBoard, testRow, testCol, dr, dc, "black") === 5 &&
+      isInSameRun(testBoard, row, col, testRow, testCol, dr, dc)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function countOpenThrees(board: Stone[][], row: number, col: number) {
+  return DIRECTIONS.filter(([dr, dc]) => hasOpenThreeInDirection(board, row, col, dr, dc)).length;
+}
+
+function hasOpenThreeInDirection(
+  board: Stone[][],
+  row: number,
+  col: number,
+  dr: number,
+  dc: number,
+) {
+  for (let offset = -4; offset <= 4; offset += 1) {
+    const testRow = row + dr * offset;
+    const testCol = col + dc * offset;
+    if (!isInside(testRow, testCol) || board[testRow][testCol]) {
+      continue;
+    }
+
+    const testBoard = cloneGomokuBoard(board);
+    testBoard[testRow][testCol] = "black";
+    if (createsStraightOpenFour(testBoard, row, col, testRow, testCol, dr, dc)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function createsStraightOpenFour(
+  board: Stone[][],
+  originRow: number,
+  originCol: number,
+  testRow: number,
+  testCol: number,
+  dr: number,
+  dc: number,
+) {
+  const startBack = countDirection(board, testRow, testCol, -dr, -dc, "black");
+  const runStartRow = testRow - dr * startBack;
+  const runStartCol = testCol - dc * startBack;
+  const runLength = lineLength(board, testRow, testCol, dr, dc, "black");
+
+  if (runLength !== 4) {
+    return false;
+  }
+
+  const runEndRow = runStartRow + dr * (runLength - 1);
+  const runEndCol = runStartCol + dc * (runLength - 1);
+  const beforeRow = runStartRow - dr;
+  const beforeCol = runStartCol - dc;
+  const afterRow = runEndRow + dr;
+  const afterCol = runEndCol + dc;
+
+  const beforeOpen = isInside(beforeRow, beforeCol) && board[beforeRow][beforeCol] === null;
+  const afterOpen = isInside(afterRow, afterCol) && board[afterRow][afterCol] === null;
+
+  return (
+    beforeOpen &&
+    afterOpen &&
+    isPointOnSegment(originRow, originCol, runStartRow, runStartCol, runEndRow, runEndCol, dr, dc)
+  );
+}
+
+function isInSameRun(
+  board: Stone[][],
+  originRow: number,
+  originCol: number,
+  testRow: number,
+  testCol: number,
+  dr: number,
+  dc: number,
+) {
+  const back = countDirection(board, testRow, testCol, -dr, -dc, "black");
+  const startRow = testRow - dr * back;
+  const startCol = testCol - dc * back;
+  const length = lineLength(board, testRow, testCol, dr, dc, "black");
+  const endRow = startRow + dr * (length - 1);
+  const endCol = startCol + dc * (length - 1);
+  return isPointOnSegment(originRow, originCol, startRow, startCol, endRow, endCol, dr, dc);
+}
+
+function isPointOnSegment(
+  row: number,
+  col: number,
+  startRow: number,
+  startCol: number,
+  endRow: number,
+  endCol: number,
+  dr: number,
+  dc: number,
+) {
+  for (let cursorRow = startRow, cursorCol = startCol; ; cursorRow += dr, cursorCol += dc) {
+    if (cursorRow === row && cursorCol === col) {
+      return true;
+    }
+    if (cursorRow === endRow && cursorCol === endCol) {
+      return false;
+    }
+  }
+}
+
+function cloneChessGame(game: Chess) {
+  const next = new Chess();
+  const pgn = game.pgn();
+  if (pgn) {
+    next.loadPgn(pgn);
+  }
+  return next;
+}
+
+function evaluateChessResult(game: Chess): MatchResult | null {
+  if (game.isCheckmate()) {
+    const winner = game.turn() === "w" ? "black" : "white";
+    return {
+      winner,
+      title: `${formatPlayer(winner)} 체크메이트`,
+      detail: "킹이 합법적으로 벗어날 수 없습니다.",
+    };
+  }
+
+  if (game.isStalemate()) {
+    return {
+      winner: "draw",
+      title: "스테일메이트",
+      detail: "체크는 아니지만 둘 수 있는 합법수가 없습니다.",
+    };
+  }
+
+  if (game.isThreefoldRepetition()) {
+    return {
+      winner: "draw",
+      title: "3회 반복 무승부",
+      detail: "동일 포지션이 세 번 반복되었습니다.",
+    };
+  }
+
+  if (game.isInsufficientMaterial()) {
+    return {
+      winner: "draw",
+      title: "기물 부족 무승부",
+      detail: "체크메이트를 만들 수 있는 충분한 기물이 없습니다.",
+    };
+  }
+
+  if (game.isDrawByFiftyMoves()) {
+    return {
+      winner: "draw",
+      title: "50수 규칙 무승부",
+      detail: "폰 이동이나 기물 포획 없이 50수가 진행되었습니다.",
+    };
+  }
+
+  if (game.isDraw()) {
+    return {
+      winner: "draw",
+      title: "무승부",
+      detail: "체스 규정상 무승부 포지션입니다.",
+    };
+  }
+
+  return null;
+}
+
+function getCapturedPieces(moves: Array<Move | ChessHistoryMove>) {
+  return moves.reduce<Record<Color, string[]>>(
+    (captured, move) => {
+      if (!move.captured) {
+        return captured;
+      }
+      const capturedColor = move.color === "w" ? "b" : "w";
+      captured[move.color].push(CHESS_GLYPHS[capturedColor][move.captured]);
+      return captured;
+    },
+    { w: [], b: [] },
+  );
+}
+
+function formatPlayer(color: PlayerColor) {
+  return color === "black" ? "흑" : "백";
+}
+
+function formatChessTurn(color: Color) {
+  return color === "w" ? "화이트" : "블랙";
+}
+
+export default App;

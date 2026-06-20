@@ -1,0 +1,525 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+
+const DEFAULT_DATA = {
+  users: {},
+  identities: {},
+  sessions: {},
+  players: { gomoku: {}, chess: {} },
+  matches: {},
+  reports: {},
+  blocks: {},
+};
+
+const CATEGORIES = ["gomoku", "chess"];
+const NICKNAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+
+export async function createStore({ dataDir, rankingPath }) {
+  const data = await loadJsonData(dataDir, rankingPath);
+  const databaseUrl = process.env.DATABASE_URL;
+  let pool = null;
+
+  if (databaseUrl) {
+    const { Pool } = await import("pg");
+    pool = new Pool({
+      connectionString: databaseUrl,
+      ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false },
+    });
+    await initPostgres(pool);
+    await loadPostgresData(pool, data);
+  }
+
+  async function persistJson() {
+    if (pool) {
+      return;
+    }
+    await mkdir(dataDir, { recursive: true });
+    await writeFile(rankingPath, JSON.stringify(data, null, 2), "utf8");
+  }
+
+  async function upsertOAuthUser({ provider, providerUserId, nickname }) {
+    const identityKey = `${provider}:${providerUserId}`;
+    const existingUserId = data.identities[identityKey];
+    if (existingUserId && data.users[existingUserId]) {
+      await ensureAllRankRecords(existingUserId, data.users[existingUserId].nickname);
+      return data.users[existingUserId];
+    }
+
+    const now = new Date().toISOString();
+    const user = {
+      id: `user-${randomUUID()}`,
+      nickname: sanitizeNickname(nickname) || `Player-${Math.floor(Math.random() * 9000 + 1000)}`,
+      nicknameChangedAt: null,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    };
+    data.users[user.id] = user;
+    data.identities[identityKey] = user.id;
+    await ensureAllRankRecords(user.id, user.nickname);
+
+    if (pool) {
+      await pool.query(
+        `insert into users (id, nickname, nickname_changed_at, status, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (id) do update set nickname = excluded.nickname, updated_at = excluded.updated_at`,
+        [user.id, user.nickname, user.nicknameChangedAt, user.status, user.createdAt, user.updatedAt],
+      );
+      await pool.query(
+        `insert into auth_identities (provider, provider_user_id, user_id)
+         values ($1, $2, $3)
+         on conflict (provider, provider_user_id) do update set user_id = excluded.user_id`,
+        [provider, providerUserId, user.id],
+      );
+      for (const category of CATEGORIES) {
+        await saveRankRecord(category, data.players[category][user.id]);
+      }
+    } else {
+      await persistJson();
+    }
+
+    return user;
+  }
+
+  async function updateNickname(userId, nickname) {
+    const user = data.users[userId];
+    if (!user) {
+      throw makeHttpError(404, "사용자를 찾을 수 없습니다.");
+    }
+
+    const clean = sanitizeNickname(nickname);
+    if (clean.length < 2 || clean.length > 20) {
+      throw makeHttpError(400, "닉네임은 2~20자로 입력하세요.");
+    }
+
+    const lastChanged = user.nicknameChangedAt ? new Date(user.nicknameChangedAt).getTime() : 0;
+    const nowMs = Date.now();
+    if (lastChanged && nowMs - lastChanged < NICKNAME_COOLDOWN_MS) {
+      const nextAt = new Date(lastChanged + NICKNAME_COOLDOWN_MS).toISOString();
+      throw makeHttpError(429, "닉네임은 30일에 한 번만 변경할 수 있습니다.", { nextNicknameChangeAt: nextAt });
+    }
+
+    const now = new Date().toISOString();
+    user.nickname = clean;
+    user.nicknameChangedAt = now;
+    user.updatedAt = now;
+    for (const category of CATEGORIES) {
+      const record = await ensureRankRecord(user.id, category, clean);
+      record.name = clean;
+      record.updatedAt = now;
+    }
+
+    if (pool) {
+      await pool.query(
+        `update users set nickname = $2, nickname_changed_at = $3, updated_at = $3 where id = $1`,
+        [user.id, clean, now],
+      );
+      for (const category of CATEGORIES) {
+        await saveRankRecord(category, data.players[category][user.id]);
+      }
+    } else {
+      await persistJson();
+    }
+    return user;
+  }
+
+  async function createSession(tokenHash, userId, expiresAt) {
+    const session = {
+      tokenHash,
+      userId,
+      expiresAt,
+      createdAt: new Date().toISOString(),
+    };
+    data.sessions[tokenHash] = session;
+    if (pool) {
+      await pool.query(
+        `insert into sessions (token_hash, user_id, expires_at, created_at)
+         values ($1, $2, $3, $4)
+         on conflict (token_hash) do update set user_id = excluded.user_id, expires_at = excluded.expires_at`,
+        [tokenHash, userId, expiresAt, session.createdAt],
+      );
+    } else {
+      await persistJson();
+    }
+    return session;
+  }
+
+  async function deleteSession(tokenHash) {
+    delete data.sessions[tokenHash];
+    if (pool) {
+      await pool.query(`delete from sessions where token_hash = $1`, [tokenHash]);
+    } else {
+      await persistJson();
+    }
+  }
+
+  function getUserBySessionHash(tokenHash) {
+    const session = data.sessions[tokenHash];
+    if (!session || new Date(session.expiresAt).getTime() <= Date.now()) {
+      return null;
+    }
+    const user = data.users[session.userId] ?? null;
+    return user?.status === "active" ? user : null;
+  }
+
+  async function ensureAllRankRecords(userId, nickname) {
+    for (const category of CATEGORIES) {
+      await ensureRankRecord(userId, category, nickname);
+    }
+  }
+
+  async function ensureRankRecord(userId, category, nickname) {
+    data.players[category] ??= {};
+    data.players[category][userId] ??= {
+      id: userId,
+      name: nickname,
+      lp: 0,
+      wins: 0,
+      draws: 0,
+      losses: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    data.players[category][userId].name = nickname;
+    return data.players[category][userId];
+  }
+
+  async function saveRankRecord(category, record) {
+    data.players[category] ??= {};
+    data.players[category][record.id] = record;
+    if (pool) {
+      await pool.query(
+        `insert into rank_records (user_id, category, lp, wins, draws, losses, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (user_id, category) do update set
+           lp = excluded.lp,
+           wins = excluded.wins,
+           draws = excluded.draws,
+           losses = excluded.losses,
+           updated_at = excluded.updated_at`,
+        [
+          record.id,
+          category,
+          record.lp,
+          record.wins,
+          record.draws,
+          record.losses,
+          record.createdAt ?? new Date().toISOString(),
+          record.updatedAt ?? new Date().toISOString(),
+        ],
+      );
+    } else {
+      await persistJson();
+    }
+  }
+
+  async function recordMatch(match) {
+    data.matches[match.id] = match;
+    if (pool) {
+      await pool.query(
+        `insert into matches
+           (id, category, mode, black_user_id, white_user_id, winner, end_reason, created_at, finished_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         on conflict (id) do nothing`,
+        [
+          match.id,
+          match.category,
+          match.mode,
+          match.blackUserId,
+          match.whiteUserId,
+          match.winner,
+          match.endReason,
+          match.createdAt,
+          match.finishedAt,
+        ],
+      );
+    } else {
+      await persistJson();
+    }
+    return match;
+  }
+
+  async function createReport({ reporterUserId, reportedUserId, matchId, reason, detail }) {
+    if (reporterUserId === reportedUserId) {
+      throw makeHttpError(400, "자기 자신은 신고할 수 없습니다.");
+    }
+    const now = new Date().toISOString();
+    const report = {
+      id: `report-${randomUUID()}`,
+      reporterUserId,
+      reportedUserId,
+      matchId: matchId || null,
+      reason: String(reason || "cheating").slice(0, 40),
+      detail: String(detail || "").slice(0, 1000),
+      status: "open",
+      createdAt: now,
+    };
+    data.reports[report.id] = report;
+    if (pool) {
+      await pool.query(
+        `insert into reports
+           (id, reporter_user_id, reported_user_id, match_id, reason, detail, status, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          report.id,
+          report.reporterUserId,
+          report.reportedUserId,
+          report.matchId,
+          report.reason,
+          report.detail,
+          report.status,
+          report.createdAt,
+        ],
+      );
+    } else {
+      await persistJson();
+    }
+    return report;
+  }
+
+  async function createBlock(blockerUserId, blockedUserId) {
+    if (blockerUserId === blockedUserId) {
+      throw makeHttpError(400, "자기 자신은 차단할 수 없습니다.");
+    }
+    const key = `${blockerUserId}:${blockedUserId}`;
+    const block = {
+      blockerUserId,
+      blockedUserId,
+      createdAt: data.blocks[key]?.createdAt ?? new Date().toISOString(),
+    };
+    data.blocks[key] = block;
+    if (pool) {
+      await pool.query(
+        `insert into blocks (blocker_user_id, blocked_user_id, created_at)
+         values ($1, $2, $3)
+         on conflict (blocker_user_id, blocked_user_id) do nothing`,
+        [blockerUserId, blockedUserId, block.createdAt],
+      );
+    } else {
+      await persistJson();
+    }
+    return block;
+  }
+
+  function hasBlockBetween(a, b) {
+    return Boolean(data.blocks[`${a}:${b}`] || data.blocks[`${b}:${a}`]);
+  }
+
+  return {
+    data,
+    mode: pool ? "postgres" : "json",
+    upsertOAuthUser,
+    updateNickname,
+    createSession,
+    deleteSession,
+    getUserBySessionHash,
+    ensureAllRankRecords,
+    ensureRankRecord,
+    saveRankRecord,
+    recordMatch,
+    createReport,
+    createBlock,
+    hasBlockBetween,
+    persist: persistJson,
+  };
+}
+
+function makeHttpError(status, message, extra = {}) {
+  const error = new Error(message);
+  error.status = status;
+  Object.assign(error, extra);
+  return error;
+}
+
+async function loadJsonData(dataDir, rankingPath) {
+  await mkdir(dataDir, { recursive: true });
+  const data = structuredClone(DEFAULT_DATA);
+  if (!existsSync(rankingPath)) {
+    return data;
+  }
+
+  try {
+    const parsed = JSON.parse(await readFile(rankingPath, "utf8"));
+    data.users = parsed.users ?? {};
+    data.identities = parsed.identities ?? {};
+    data.sessions = parsed.sessions ?? {};
+    data.players = {
+      gomoku: parsed.players?.gomoku ?? {},
+      chess: parsed.players?.chess ?? {},
+    };
+    data.matches = parsed.matches ?? {};
+    data.reports = parsed.reports ?? {};
+    data.blocks = parsed.blocks ?? {};
+  } catch {
+    return data;
+  }
+  return data;
+}
+
+async function initPostgres(pool) {
+  await pool.query(`
+    create table if not exists users (
+      id text primary key,
+      nickname text not null,
+      nickname_changed_at timestamptz,
+      status text not null default 'active',
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+
+    create table if not exists auth_identities (
+      provider text not null,
+      provider_user_id text not null,
+      user_id text not null references users(id) on delete cascade,
+      primary key (provider, provider_user_id)
+    );
+
+    create table if not exists rank_records (
+      user_id text not null references users(id) on delete cascade,
+      category text not null,
+      lp integer not null default 0,
+      wins integer not null default 0,
+      draws integer not null default 0,
+      losses integer not null default 0,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      primary key (user_id, category)
+    );
+
+    create table if not exists sessions (
+      token_hash text primary key,
+      user_id text not null references users(id) on delete cascade,
+      expires_at timestamptz not null,
+      created_at timestamptz not null default now()
+    );
+
+    create table if not exists matches (
+      id text primary key,
+      category text not null,
+      mode text not null,
+      black_user_id text references users(id),
+      white_user_id text references users(id),
+      winner text not null,
+      end_reason text not null,
+      created_at timestamptz not null,
+      finished_at timestamptz not null
+    );
+
+    create table if not exists reports (
+      id text primary key,
+      reporter_user_id text not null references users(id),
+      reported_user_id text not null references users(id),
+      match_id text,
+      reason text not null,
+      detail text not null default '',
+      status text not null default 'open',
+      created_at timestamptz not null default now()
+    );
+
+    create table if not exists blocks (
+      blocker_user_id text not null references users(id) on delete cascade,
+      blocked_user_id text not null references users(id) on delete cascade,
+      created_at timestamptz not null default now(),
+      primary key (blocker_user_id, blocked_user_id)
+    );
+  `);
+  await pool.query(`delete from sessions where expires_at <= now()`);
+}
+
+async function loadPostgresData(pool, data) {
+  data.users = {};
+  data.identities = {};
+  data.sessions = {};
+  data.players = { gomoku: {}, chess: {} };
+  data.matches = {};
+  data.reports = {};
+  data.blocks = {};
+
+  const users = await pool.query(`select * from users`);
+  for (const row of users.rows) {
+    data.users[row.id] = {
+      id: row.id,
+      nickname: row.nickname,
+      nicknameChangedAt: row.nickname_changed_at?.toISOString?.() ?? row.nickname_changed_at ?? null,
+      status: row.status,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+      updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
+    };
+  }
+
+  const identities = await pool.query(`select * from auth_identities`);
+  for (const row of identities.rows) {
+    data.identities[`${row.provider}:${row.provider_user_id}`] = row.user_id;
+  }
+
+  const sessions = await pool.query(`select * from sessions where expires_at > now()`);
+  for (const row of sessions.rows) {
+    data.sessions[row.token_hash] = {
+      tokenHash: row.token_hash,
+      userId: row.user_id,
+      expiresAt: row.expires_at?.toISOString?.() ?? row.expires_at,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+    };
+  }
+
+  const ranks = await pool.query(`select * from rank_records`);
+  for (const row of ranks.rows) {
+    const user = data.users[row.user_id];
+    data.players[row.category] ??= {};
+    data.players[row.category][row.user_id] = {
+      id: row.user_id,
+      name: user?.nickname ?? "Player",
+      lp: row.lp,
+      wins: row.wins,
+      draws: row.draws,
+      losses: row.losses,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+      updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
+    };
+  }
+
+  const matches = await pool.query(`select * from matches`);
+  for (const row of matches.rows) {
+    data.matches[row.id] = {
+      id: row.id,
+      category: row.category,
+      mode: row.mode,
+      blackUserId: row.black_user_id,
+      whiteUserId: row.white_user_id,
+      winner: row.winner,
+      endReason: row.end_reason,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+      finishedAt: row.finished_at?.toISOString?.() ?? row.finished_at,
+    };
+  }
+
+  const reports = await pool.query(`select * from reports`);
+  for (const row of reports.rows) {
+    data.reports[row.id] = {
+      id: row.id,
+      reporterUserId: row.reporter_user_id,
+      reportedUserId: row.reported_user_id,
+      matchId: row.match_id,
+      reason: row.reason,
+      detail: row.detail,
+      status: row.status,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+    };
+  }
+
+  const blocks = await pool.query(`select * from blocks`);
+  for (const row of blocks.rows) {
+    data.blocks[`${row.blocker_user_id}:${row.blocked_user_id}`] = {
+      blockerUserId: row.blocker_user_id,
+      blockedUserId: row.blocked_user_id,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+    };
+  }
+}
+
+function sanitizeNickname(value) {
+  const raw = typeof value === "string" ? value.trim() : "";
+  return raw.replace(/[<>]/g, "").slice(0, 20);
+}

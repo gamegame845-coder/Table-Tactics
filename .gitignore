@@ -1,0 +1,7 @@
+node_modules
+dist
+*.log
+server/data/*.json
+.env
+.env.*
+!.env.example

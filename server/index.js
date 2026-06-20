@@ -1,0 +1,1390 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { Chess } from "chess.js";
+import { WebSocketServer, WebSocket } from "ws";
+import { createStore } from "./store.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const rootDir = path.resolve(__dirname, "..");
+const distDir = path.join(rootDir, "dist");
+const dataDir = path.join(__dirname, "data");
+const rankingPath = path.join(dataDir, "rankings.json");
+const port = Number(process.env.PORT ?? 8787);
+const host = process.env.HOST ?? "0.0.0.0";
+const appBaseUrl = (process.env.APP_BASE_URL ?? `http://127.0.0.1:${port}`).replace(/\/$/, "");
+const kakaoClientId = process.env.KAKAO_CLIENT_ID ?? process.env.KAKAO_REST_API_KEY ?? "";
+const kakaoClientSecret = process.env.KAKAO_CLIENT_SECRET ?? "";
+const kakaoRedirectUri = process.env.KAKAO_REDIRECT_URI ?? `${appBaseUrl}/auth/kakao/callback`;
+const sessionSecret = process.env.SESSION_SECRET ?? "local-dev-session-secret";
+const sessionCookieName = "tt_session";
+const oauthStateCookieName = "tt_oauth_state";
+const sessionMaxAgeSeconds = 30 * 24 * 60 * 60;
+const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 90_000);
+
+const BOARD_SIZE = 15;
+const GRANDMASTER_LIMIT = 8;
+const CHALLENGER_LIMIT = 3;
+const POINT_LABEL = "LP";
+const DIRECTIONS = [
+  [1, 0],
+  [0, 1],
+  [1, 1],
+  [1, -1],
+];
+
+const TIERS = [
+  { name: "Bronze", min: 0, accent: "#b87443" },
+  { name: "Silver", min: 100, accent: "#b8c1c8" },
+  { name: "Gold", min: 200, accent: "#e2b85d" },
+  { name: "Platinum", min: 300, accent: "#78d5c3" },
+  { name: "Emerald", min: 400, accent: "#2fc77a" },
+  { name: "Diamond", min: 500, accent: "#67b7ff" },
+  { name: "Master", min: 600, accent: "#c77dff" },
+  { name: "Grandmaster", min: 700, accent: "#ff6b6b" },
+  { name: "Challenger", min: 800, accent: "#f8f1b8" },
+];
+
+const mimeTypes = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".ico": "image/x-icon",
+};
+
+const store = await createStore({ dataDir, rankingPath });
+const data = store.data;
+const botRankings = {
+  gomoku: createBotRankings("gomoku"),
+  chess: createBotRankings("chess"),
+};
+
+const clients = new Map();
+const queues = new Map();
+const rooms = new Map();
+const casualRooms = new Map();
+
+const server = createServer(async (req, res) => {
+  try {
+    await handleHttpRequest(req, res);
+  } catch (error) {
+    sendJsonResponse(res, error.status ?? 500, {
+      ok: false,
+      message: error.message || "서버 오류가 발생했습니다.",
+      nextNicknameChangeAt: error.nextNicknameChangeAt,
+    });
+  }
+});
+
+async function handleHttpRequest(req, res) {
+  const url = new URL(req.url ?? "/", appBaseUrl);
+
+  if (url.pathname === "/api/health") {
+    sendJsonResponse(res, 200, {
+      ok: true,
+      online: clients.size,
+      rooms: rooms.size,
+      casualRooms: casualRooms.size,
+      storage: store.mode,
+      authConfigured: Boolean(kakaoClientId),
+    });
+    return;
+  }
+
+  if (url.pathname === "/auth/kakao/start") {
+    await startKakaoLogin(req, res);
+    return;
+  }
+
+  if (url.pathname === "/auth/kakao/callback") {
+    await finishKakaoLogin(req, res, url);
+    return;
+  }
+
+  if (url.pathname === "/auth/logout") {
+    await logout(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/me") {
+    const user = getRequestUser(req);
+    sendJsonResponse(res, 200, {
+      authenticated: Boolean(user),
+      user: user ? serializeUser(user) : null,
+      rankings: user ? getRankingsFor(user.id) : null,
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/profile/nickname" && req.method === "POST") {
+    const user = requireRequestUser(req);
+    const body = await readJsonBody(req);
+    const updated = await store.updateNickname(user.id, body.nickname);
+    broadcastLobby();
+    sendJsonResponse(res, 200, {
+      ok: true,
+      user: serializeUser(updated),
+      rankings: getRankingsFor(updated.id),
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/reports" && req.method === "POST") {
+    const user = requireRequestUser(req);
+    const body = await readJsonBody(req);
+    const reportedUserId = coerceUserId(body.reportedUserId);
+    if (!reportedUserId || !data.users[reportedUserId]) {
+      throw Object.assign(new Error("신고할 사용자를 찾을 수 없습니다."), { status: 404 });
+    }
+    const report = await store.createReport({
+      reporterUserId: user.id,
+      reportedUserId,
+      matchId: typeof body.matchId === "string" ? body.matchId : null,
+      reason: body.reason,
+      detail: body.detail,
+    });
+    sendJsonResponse(res, 201, { ok: true, report });
+    return;
+  }
+
+  if (url.pathname === "/api/blocks" && req.method === "POST") {
+    const user = requireRequestUser(req);
+    const body = await readJsonBody(req);
+    const blockedUserId = coerceUserId(body.blockedUserId);
+    if (!blockedUserId || !data.users[blockedUserId]) {
+      throw Object.assign(new Error("차단할 사용자를 찾을 수 없습니다."), { status: 404 });
+    }
+    const block = await store.createBlock(user.id, blockedUserId);
+    removeBlockedQueuePairs(user.id, block.blockedUserId);
+    sendJsonResponse(res, 201, { ok: true, block });
+    return;
+  }
+
+  await serveStatic(req, res, url);
+}
+
+async function serveStatic(_req, res, url) {
+  const requestedPath = decodeURIComponent(url.pathname);
+  const relativePath = requestedPath === "/" ? "index.html" : requestedPath.replace(/^[/\\]+/, "");
+  const safePath = path.normalize(relativePath);
+  const resolved = safePath.startsWith("..") ? path.join(distDir, "index.html") : path.join(distDir, safePath);
+  const finalPath = existsSync(resolved) ? resolved : path.join(distDir, "index.html");
+
+  try {
+    const body = await readFile(finalPath);
+    const ext = path.extname(finalPath);
+    res.writeHead(200, {
+      "content-type": mimeTypes[ext] ?? "application/octet-stream",
+      "cache-control": ext === ".html" ? "no-store" : "public, max-age=31536000, immutable",
+    });
+    res.end(body);
+  } catch {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Build output not found. Run npm run build first.");
+  }
+}
+
+const wss = new WebSocketServer({ server, path: "/ws" });
+
+wss.on("connection", (ws, req) => {
+  const user = getRequestUser(req);
+  const client = {
+    ws,
+    user,
+    id: user?.id ?? "",
+    name: user?.nickname ?? "Guest",
+    roomId: null,
+    queueKey: null,
+    waitingRoomId: null,
+    messageTimes: [],
+  };
+  clients.set(ws, client);
+
+  ws.on("message", (buffer) => {
+    if (!allowMessage(client)) {
+      send(ws, { type: "error", message: "요청이 너무 빠릅니다. 잠시 후 다시 시도하세요." });
+      return;
+    }
+
+    let message;
+    try {
+      const raw = String(buffer);
+      if (raw.length > 4096) {
+        throw new Error("message too large");
+      }
+      message = JSON.parse(raw);
+    } catch {
+      send(ws, { type: "error", message: "잘못된 메시지 형식입니다." });
+      return;
+    }
+
+    handleMessage(client, message).catch(() => {
+      send(ws, { type: "error", message: "서버 처리 중 오류가 발생했습니다." });
+    });
+  });
+
+  ws.on("close", () => {
+    leaveQueue(client);
+    leaveCasualRoom(client);
+    resolveDisconnect(client).catch(() => {});
+    clients.delete(ws);
+    broadcastLobby();
+  });
+});
+
+server.listen(port, host, () => {
+  console.log(`Table Tactics online server running at http://127.0.0.1:${port}`);
+});
+
+async function startKakaoLogin(_req, res) {
+  if (!kakaoClientId) {
+    sendHtmlResponse(
+      res,
+      501,
+      "Kakao login is not configured. Set KAKAO_CLIENT_ID, KAKAO_CLIENT_SECRET, KAKAO_REDIRECT_URI, and APP_BASE_URL.",
+    );
+    return;
+  }
+
+  const state = randomBytes(24).toString("base64url");
+  const authorizeUrl = new URL("https://kauth.kakao.com/oauth/authorize");
+  authorizeUrl.searchParams.set("response_type", "code");
+  authorizeUrl.searchParams.set("client_id", kakaoClientId);
+  authorizeUrl.searchParams.set("redirect_uri", kakaoRedirectUri);
+  authorizeUrl.searchParams.set("state", state);
+  setCookie(res, oauthStateCookieName, state, { maxAge: 600, httpOnly: true });
+  redirect(res, authorizeUrl.toString());
+}
+
+async function finishKakaoLogin(req, res, url) {
+  const cookies = parseCookies(req.headers.cookie);
+  const expectedState = cookies[oauthStateCookieName];
+  const actualState = url.searchParams.get("state");
+  const code = url.searchParams.get("code");
+  const error = url.searchParams.get("error");
+
+  clearCookie(res, oauthStateCookieName);
+  if (error) {
+    sendHtmlResponse(res, 400, `Kakao login failed: ${error}`);
+    return;
+  }
+  if (!code || !expectedState || expectedState !== actualState) {
+    sendHtmlResponse(res, 400, "Kakao login state validation failed.");
+    return;
+  }
+
+  const token = await requestKakaoToken(code);
+  const kakaoUser = await requestKakaoUser(token.access_token);
+  const kakaoId = String(kakaoUser.id);
+  const nickname =
+    kakaoUser.kakao_account?.profile?.nickname ??
+    kakaoUser.properties?.nickname ??
+    `Kakao-${kakaoId.slice(-4)}`;
+  const user = await store.upsertOAuthUser({
+    provider: "kakao",
+    providerUserId: kakaoId,
+    nickname,
+  });
+  await issueSession(res, user.id);
+  redirect(res, "/");
+}
+
+async function logout(req, res) {
+  const token = parseCookies(req.headers.cookie)[sessionCookieName];
+  if (token) {
+    await store.deleteSession(hashToken(token));
+  }
+  clearCookie(res, sessionCookieName);
+  redirect(res, "/");
+}
+
+async function requestKakaoToken(code) {
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    client_id: kakaoClientId,
+    redirect_uri: kakaoRedirectUri,
+    code,
+  });
+  if (kakaoClientSecret) {
+    body.set("client_secret", kakaoClientSecret);
+  }
+
+  const response = await fetch("https://kauth.kakao.com/oauth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
+    body,
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error("카카오 토큰 발급에 실패했습니다."), { status: 502 });
+  }
+  return response.json();
+}
+
+async function requestKakaoUser(accessToken) {
+  const response = await fetch("https://kapi.kakao.com/v2/user/me", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error("카카오 사용자 정보를 가져오지 못했습니다."), { status: 502 });
+  }
+  return response.json();
+}
+
+async function issueSession(res, userId) {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + sessionMaxAgeSeconds * 1000).toISOString();
+  await store.createSession(hashToken(token), userId, expiresAt);
+  setCookie(res, sessionCookieName, token, {
+    maxAge: sessionMaxAgeSeconds,
+    httpOnly: true,
+  });
+}
+
+function getRequestUser(req) {
+  const token = parseCookies(req.headers.cookie)[sessionCookieName];
+  return token ? store.getUserBySessionHash(hashToken(token)) : null;
+}
+
+function requireRequestUser(req) {
+  const user = getRequestUser(req);
+  if (!user) {
+    throw Object.assign(new Error("로그인 후 이용할 수 있습니다."), { status: 401 });
+  }
+  return user;
+}
+
+function parseCookies(header) {
+  const cookies = {};
+  for (const part of String(header ?? "").split(";")) {
+    const [rawKey, ...rawValue] = part.trim().split("=");
+    if (!rawKey) {
+      continue;
+    }
+    cookies[rawKey] = decodeURIComponent(rawValue.join("="));
+  }
+  return cookies;
+}
+
+function setCookie(res, name, value, { maxAge, httpOnly }) {
+  const pieces = [
+    `${name}=${encodeURIComponent(value)}`,
+    "Path=/",
+    "SameSite=Lax",
+  ];
+  if (httpOnly) {
+    pieces.push("HttpOnly");
+  }
+  if (maxAge) {
+    pieces.push(`Max-Age=${maxAge}`);
+  }
+  if (appBaseUrl.startsWith("https://")) {
+    pieces.push("Secure");
+  }
+  appendSetCookie(res, pieces.join("; "));
+}
+
+function clearCookie(res, name) {
+  appendSetCookie(res, `${name}=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly`);
+}
+
+function appendSetCookie(res, value) {
+  const existing = res.getHeader("Set-Cookie");
+  if (!existing) {
+    res.setHeader("Set-Cookie", value);
+    return;
+  }
+  res.setHeader("Set-Cookie", Array.isArray(existing) ? [...existing, value] : [existing, value]);
+}
+
+function hashToken(token) {
+  return createHmac("sha256", sessionSecret).update(token).digest("hex");
+}
+
+function sendJsonResponse(res, status, payload) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(payload));
+}
+
+function sendHtmlResponse(res, status, message) {
+  res.writeHead(status, { "content-type": "text/html; charset=utf-8" });
+  res.end(`<!doctype html><meta charset="utf-8"><title>Table Tactics</title><body>${escapeHtml(message)}</body>`);
+}
+
+function redirect(res, location) {
+  res.writeHead(302, { location });
+  res.end();
+}
+
+async function readJsonBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 32_768) {
+      throw Object.assign(new Error("요청 본문이 너무 큽니다."), { status: 413 });
+    }
+    chunks.push(chunk);
+  }
+
+  if (!chunks.length) {
+    return {};
+  }
+
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw Object.assign(new Error("잘못된 JSON 요청입니다."), { status: 400 });
+  }
+}
+
+function serializeUser(user) {
+  const last = user.nicknameChangedAt ? new Date(user.nicknameChangedAt).getTime() : 0;
+  const nextNicknameChangeAt = last ? new Date(last + 30 * 24 * 60 * 60 * 1000).toISOString() : null;
+  return {
+    id: user.id,
+    nickname: user.nickname,
+    status: user.status,
+    nicknameChangedAt: user.nicknameChangedAt,
+    nextNicknameChangeAt,
+    canChangeNickname: !nextNicknameChangeAt || Date.now() >= new Date(nextNicknameChangeAt).getTime(),
+  };
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;",
+  })[char]);
+}
+
+async function handleMessage(client, message) {
+  if (!message || typeof message.type !== "string") {
+    send(client.ws, { type: "error", message: "메시지 타입이 없습니다." });
+    return;
+  }
+
+  if (message.type === "hello") {
+    client.user = client.user ?? null;
+    client.id = client.user?.id ?? "";
+    client.name = client.user?.nickname ?? "Guest";
+    if (client.user) {
+      await store.ensureAllRankRecords(client.id, client.name);
+    }
+    send(client.ws, {
+      type: "hello",
+      authenticated: Boolean(client.user),
+      loginRequired: !client.user,
+      playerId: client.id || null,
+      name: client.name,
+      user: client.user ? serializeUser(client.user) : null,
+      rankings: client.user ? getRankingsFor(client.id) : null,
+      casualRooms: getCasualRoomSnapshot(),
+      onlineCount: clients.size,
+    });
+    broadcastLobby();
+    return;
+  }
+
+  if (!client.user) {
+    send(client.ws, { type: "error", message: "로그인 후 이용할 수 있습니다." });
+    return;
+  }
+
+  if (message.type === "queue") {
+    const category = isCategory(message.category) ? message.category : null;
+    const mode = isMode(message.mode) ? message.mode : null;
+    if (!category || !mode) {
+      send(client.ws, { type: "error", message: "지원하지 않는 매칭 옵션입니다." });
+      return;
+    }
+    joinQueue(client, category, mode);
+    return;
+  }
+
+  if (message.type === "createCasualRoom") {
+    const category = isCategory(message.category) ? message.category : null;
+    if (!category) {
+      send(client.ws, { type: "error", message: "지원하지 않는 일반전 방입니다." });
+      return;
+    }
+    createCasualRoom(client, category);
+    return;
+  }
+
+  if (message.type === "joinCasualRoom") {
+    const roomId = typeof message.roomId === "string" ? message.roomId : "";
+    joinCasualRoom(client, roomId);
+    return;
+  }
+
+  if (message.type === "cancelQueue") {
+    leaveQueue(client);
+    leaveCasualRoom(client);
+    send(client.ws, { type: "queue", status: "idle" });
+    broadcastLobby();
+    return;
+  }
+
+  if (message.type === "move") {
+    await handleMove(client, message);
+    return;
+  }
+
+  if (message.type === "resign") {
+    await handleResign(client);
+    return;
+  }
+
+  send(client.ws, { type: "error", message: "지원하지 않는 요청입니다." });
+}
+
+function joinQueue(client, category, mode) {
+  if (client.roomId) {
+    send(client.ws, { type: "error", message: "이미 온라인 대국 중입니다." });
+    return;
+  }
+
+  leaveQueue(client);
+  const removedCasualRoom = leaveCasualRoom(client);
+  const key = `${category}:${mode}`;
+  const queue = queues.get(key) ?? [];
+  const opponentIndex = queue.findIndex(
+    (candidate) =>
+      candidate.id !== client.id &&
+      candidate.ws.readyState === WebSocket.OPEN &&
+      !store.hasBlockBetween(client.id, candidate.id) &&
+      (mode !== "ranked" || canRankedMatch(client, candidate, category)),
+  );
+
+  if (opponentIndex >= 0) {
+    const [opponent] = queue.splice(opponentIndex, 1);
+    queues.set(key, queue);
+    opponent.queueKey = null;
+    client.queueKey = null;
+    createRoom(category, mode, opponent, client);
+    if (removedCasualRoom) {
+      broadcastLobby();
+    }
+    return;
+  }
+
+  queue.push(client);
+  queues.set(key, queue);
+  client.queueKey = key;
+  send(client.ws, { type: "queue", status: "waiting", category, mode });
+  if (removedCasualRoom) {
+    broadcastLobby();
+  }
+}
+
+function leaveQueue(client) {
+  if (!client.queueKey) {
+    return;
+  }
+
+  const queue = queues.get(client.queueKey) ?? [];
+  queues.set(
+    client.queueKey,
+    queue.filter((candidate) => candidate !== client),
+  );
+  client.queueKey = null;
+}
+
+function removeBlockedQueuePairs(blockerUserId, blockedUserId) {
+  for (const [key, queue] of queues.entries()) {
+    queues.set(
+      key,
+      queue.filter((client) => client.id !== blockerUserId && client.id !== blockedUserId),
+    );
+  }
+  for (const client of clients.values()) {
+    if (client.id === blockerUserId || client.id === blockedUserId) {
+      client.queueKey = null;
+      send(client.ws, { type: "queue", status: "idle" });
+    }
+  }
+  broadcastLobby();
+}
+
+function createCasualRoom(client, category) {
+  if (client.roomId) {
+    send(client.ws, { type: "error", message: "이미 온라인 대국 중입니다." });
+    return;
+  }
+
+  leaveQueue(client);
+  leaveCasualRoom(client);
+  const id = `casual-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  casualRooms.set(id, {
+    id,
+    category,
+    hostId: client.id,
+    hostName: client.name,
+    createdAt: Date.now(),
+  });
+  client.waitingRoomId = id;
+  send(client.ws, { type: "casualRoom", status: "waiting", roomId: id, category });
+  broadcastLobby();
+}
+
+function joinCasualRoom(client, roomId) {
+  if (client.roomId) {
+    send(client.ws, { type: "error", message: "이미 온라인 대국 중입니다." });
+    return;
+  }
+
+  const waitingRoom = casualRooms.get(roomId);
+  if (!waitingRoom) {
+    send(client.ws, { type: "error", message: "이미 사라진 방입니다." });
+    broadcastLobby();
+    return;
+  }
+
+  if (waitingRoom.hostId === client.id) {
+    send(client.ws, { type: "error", message: "자신이 만든 방에는 입장할 수 없습니다." });
+    return;
+  }
+
+  if (store.hasBlockBetween(client.id, waitingRoom.hostId)) {
+    send(client.ws, { type: "error", message: "차단 관계가 있는 유저의 방에는 입장할 수 없습니다." });
+    return;
+  }
+
+  const host = findClientById(waitingRoom.hostId);
+  if (!host || host.ws.readyState !== WebSocket.OPEN || host.roomId) {
+    casualRooms.delete(roomId);
+    send(client.ws, { type: "error", message: "방장이 더 이상 대기 중이 아닙니다." });
+    broadcastLobby();
+    return;
+  }
+
+  leaveQueue(client);
+  leaveCasualRoom(client);
+  casualRooms.delete(roomId);
+  host.waitingRoomId = null;
+  createRoom(waitingRoom.category, "casual", host, client);
+  broadcastLobby();
+}
+
+function leaveCasualRoom(client) {
+  if (!client.waitingRoomId) {
+    return false;
+  }
+
+  casualRooms.delete(client.waitingRoomId);
+  client.waitingRoomId = null;
+  return true;
+}
+
+function createRoom(category, mode, a, b) {
+  const id = `room-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const firstColor = category === "chess" ? "white" : "black";
+  const secondColor = firstColor === "white" ? "black" : "white";
+  const swap = Math.random() > 0.5;
+  const first = swap ? b : a;
+  const second = swap ? a : b;
+
+  const room = {
+    id,
+    category,
+    mode,
+    players: {
+      [firstColor]: first,
+      [secondColor]: second,
+    },
+    colorsById: {
+      [first.id]: firstColor,
+      [second.id]: secondColor,
+    },
+    turn: firstColor,
+    board: createEmptyGomokuBoard(),
+    moves: [],
+    chess: new Chess(),
+    result: null,
+    finished: false,
+    createdAt: new Date().toISOString(),
+    turnTimer: null,
+    turnExpiresAt: null,
+  };
+
+  rooms.set(id, room);
+  first.roomId = id;
+  second.roomId = id;
+  scheduleTurnTimeout(room);
+  sendRoom(room);
+}
+
+function scheduleTurnTimeout(room) {
+  clearTurnTimeout(room);
+  if (room.finished || !room.turn || turnTimeoutMs <= 0) {
+    room.turnExpiresAt = null;
+    return;
+  }
+
+  room.turnExpiresAt = new Date(Date.now() + turnTimeoutMs).toISOString();
+  room.turnTimer = setTimeout(() => {
+    const loser = room.turn;
+    if (!loser || room.finished) {
+      return;
+    }
+    const winner = loser === "black" ? "white" : "black";
+    finishRoom(room, {
+      winner,
+      title: `${formatPlayer(winner)} 시간승`,
+      detail: `${formatPlayer(loser)}의 제한 시간이 초과되었습니다.`,
+      endReason: "timeout",
+    }).catch(() => {});
+  }, turnTimeoutMs);
+}
+
+function clearTurnTimeout(room) {
+  if (room.turnTimer) {
+    clearTimeout(room.turnTimer);
+    room.turnTimer = null;
+  }
+}
+
+async function handleMove(client, message) {
+  const room = rooms.get(client.roomId);
+  if (!room || room.finished) {
+    send(client.ws, { type: "error", message: "진행 중인 온라인 대국이 없습니다." });
+    return;
+  }
+
+  const color = room.colorsById[client.id];
+  if (room.turn !== color) {
+    send(client.ws, { type: "error", message: "상대 차례입니다." });
+    return;
+  }
+
+  if (room.category === "gomoku") {
+    const row = Number(message.row);
+    const col = Number(message.col);
+    if (!Number.isInteger(row) || !Number.isInteger(col) || !isInside(row, col) || room.board[row][col]) {
+      send(client.ws, { type: "error", message: "둘 수 없는 자리입니다." });
+      return;
+    }
+
+    const forbiddenReason = color === "black" ? getForbiddenReason(room.board, row, col) : null;
+    if (forbiddenReason) {
+      send(client.ws, { type: "error", message: forbiddenReason });
+      return;
+    }
+
+    room.board[row][col] = color;
+    room.moves.push({ row, col, color, number: room.moves.length + 1 });
+    const result = evaluateGomokuResult(room.board, row, col, color);
+    if (result) {
+      await finishRoom(room, { ...result, endReason: "normal" });
+      return;
+    }
+    room.turn = color === "black" ? "white" : "black";
+    scheduleTurnTimeout(room);
+    sendRoom(room);
+    return;
+  }
+
+  const from = typeof message.from === "string" ? message.from : "";
+  const to = typeof message.to === "string" ? message.to : "";
+  const promotion = typeof message.promotion === "string" ? message.promotion : undefined;
+  const piece = room.chess.get(from);
+  const chessTurn = room.chess.turn() === "w" ? "white" : "black";
+
+  if (!piece || chessTurn !== color || piece.color !== (color === "white" ? "w" : "b")) {
+    send(client.ws, { type: "error", message: "움직일 수 없는 기물입니다." });
+    return;
+  }
+
+  try {
+    room.chess.move({ from, to, promotion });
+  } catch {
+    send(client.ws, { type: "error", message: "체스 규칙상 불가능한 수입니다." });
+    return;
+  }
+
+  const result = evaluateChessResult(room.chess);
+  if (result) {
+    await finishRoom(room, { ...result, endReason: "normal" });
+    return;
+  }
+
+  room.turn = room.chess.turn() === "w" ? "white" : "black";
+  scheduleTurnTimeout(room);
+  sendRoom(room);
+}
+
+async function handleResign(client) {
+  const room = rooms.get(client.roomId);
+  if (!room || room.finished) {
+    return;
+  }
+
+  const color = room.colorsById[client.id];
+  const winner = color === "black" ? "white" : "black";
+  await finishRoom(room, {
+    winner,
+    title: `${formatPlayer(winner)} 기권승`,
+    detail: `${formatPlayer(color)}이 기권했습니다.`,
+    endReason: "resign",
+  });
+}
+
+async function resolveDisconnect(client) {
+  const room = rooms.get(client.roomId);
+  if (!room || room.finished) {
+    return;
+  }
+
+  const color = room.colorsById[client.id];
+  const winner = color === "black" ? "white" : "black";
+  await finishRoom(room, {
+    winner,
+    title: `${formatPlayer(winner)} 연결승`,
+    detail: `${formatPlayer(color)}의 연결이 끊어졌습니다.`,
+    endReason: "disconnect",
+  });
+}
+
+async function finishRoom(room, result) {
+  if (room.finished) {
+    return;
+  }
+  clearTurnTimeout(room);
+  room.result = result;
+  room.finished = true;
+  room.turn = null;
+
+  if (room.mode === "ranked") {
+    await applyRankedResult(room, result);
+  }
+
+  await recordFinishedMatch(room, result);
+
+  sendRoom(room);
+  for (const client of Object.values(room.players)) {
+    client.roomId = null;
+  }
+  rooms.delete(room.id);
+  broadcastLobby();
+}
+
+function sendRoom(room) {
+  for (const [color, client] of Object.entries(room.players)) {
+    send(client.ws, {
+      type: "room",
+      room: serializeRoom(room, color),
+      rankings: getRankingsFor(client.id),
+    });
+  }
+}
+
+function serializeRoom(room, yourColor) {
+  return {
+    id: room.id,
+    category: room.category,
+    mode: room.mode,
+    yourColor,
+    turn: room.turn,
+    turnExpiresAt: room.turnExpiresAt,
+    players: {
+      black: serializePlayer(room.players.black),
+      white: serializePlayer(room.players.white),
+    },
+    board: room.category === "gomoku" ? room.board : undefined,
+    moves: room.category === "gomoku" ? room.moves : undefined,
+    fen: room.category === "chess" ? room.chess.fen() : undefined,
+    history: room.category === "chess" ? room.chess.history({ verbose: true }) : undefined,
+    result: room.result,
+  };
+}
+
+function serializePlayer(client) {
+  return client ? { id: client.id, name: client.name } : null;
+}
+
+async function applyRankedResult(room, result) {
+  for (const [color, client] of Object.entries(room.players)) {
+    const record = await store.ensureRankRecord(client.id, room.category, client.name);
+    const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
+    const delta = outcome === "win" ? 17 : outcome === "draw" ? 6 : -24;
+    record.lp = Math.max(0, record.lp + delta);
+    record.wins += outcome === "win" ? 1 : 0;
+    record.draws += outcome === "draw" ? 1 : 0;
+    record.losses += outcome === "loss" ? 1 : 0;
+    record.updatedAt = new Date().toISOString();
+    await store.saveRankRecord(room.category, record);
+  }
+}
+
+async function recordFinishedMatch(room, result) {
+  await store.recordMatch({
+    id: room.id,
+    category: room.category,
+    mode: room.mode,
+    blackUserId: room.players.black?.id ?? null,
+    whiteUserId: room.players.white?.id ?? null,
+    winner: result.winner,
+    endReason: result.endReason ?? "normal",
+    createdAt: room.createdAt,
+    finishedAt: new Date().toISOString(),
+  });
+}
+
+function broadcastLobby() {
+  for (const client of clients.values()) {
+    if (client.id && client.ws.readyState === WebSocket.OPEN) {
+      send(client.ws, {
+        type: "lobby",
+        rankings: getRankingsFor(client.id),
+        casualRooms: getCasualRoomSnapshot(),
+        onlineCount: clients.size,
+      });
+    }
+  }
+}
+
+function send(ws, payload) {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function allowMessage(client) {
+  const now = Date.now();
+  client.messageTimes = client.messageTimes.filter((time) => now - time < 10_000);
+  client.messageTimes.push(now);
+  return client.messageTimes.length <= 45;
+}
+
+function getRankingsFor(playerId) {
+  return {
+    gomoku: getRankingSnapshot("gomoku", playerId),
+    chess: getRankingSnapshot("chess", playerId),
+  };
+}
+
+function getRankingSnapshot(category, playerId) {
+  const leaderboard = getFullLeaderboard(category);
+  const current = leaderboard.find((entry) => entry.id === playerId) ?? makeUnrankedCurrent(category, playerId);
+  return {
+    leaderboard: leaderboard.slice(0, 100),
+    current,
+    cutlines: getCutlines(leaderboard),
+    distribution: getDistribution(leaderboard),
+    pointLabel: POINT_LABEL,
+  };
+}
+
+function getCasualRoomSnapshot() {
+  const snapshot = { gomoku: [], chess: [] };
+  for (const room of casualRooms.values()) {
+    const host = findClientById(room.hostId);
+    if (!host || host.ws.readyState !== WebSocket.OPEN || host.roomId) {
+      casualRooms.delete(room.id);
+      continue;
+    }
+    snapshot[room.category].push({
+      id: room.id,
+      category: room.category,
+      hostId: room.hostId,
+      hostName: room.hostName,
+      ageSeconds: Math.max(0, Math.floor((Date.now() - room.createdAt) / 1000)),
+    });
+  }
+  return snapshot;
+}
+
+function findClientById(playerId) {
+  for (const client of clients.values()) {
+    if (client.id === playerId) {
+      return client;
+    }
+  }
+  return null;
+}
+
+function canRankedMatch(a, b, category) {
+  const aEntry = getFullLeaderboard(category).find((entry) => entry.id === a.id) ?? makeUnrankedCurrent(category, a.id);
+  const bEntry = getFullLeaderboard(category).find((entry) => entry.id === b.id) ?? makeUnrankedCurrent(category, b.id);
+  const tierGap = Math.abs(getTierIndex(aEntry.tier.name) - getTierIndex(bEntry.tier.name));
+  const lpGap = Math.abs(aEntry.lp - bEntry.lp);
+
+  if (aEntry.lp >= 600 || bEntry.lp >= 600) {
+    return tierGap <= 1 && lpGap <= 150;
+  }
+
+  return tierGap <= 1;
+}
+
+function getTierIndex(name) {
+  return Math.max(0, TIERS.findIndex((tier) => tier.name === name));
+}
+
+function getFullLeaderboard(category) {
+  const humans = Object.values(data.players[category] ?? {});
+  const rows = [...botRankings[category], ...humans]
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      lp: entry.lp,
+      wins: entry.wins,
+      draws: entry.draws,
+      losses: entry.losses,
+      isBot: Boolean(entry.isBot),
+    }))
+    .sort((a, b) => {
+      if (b.lp !== a.lp) {
+        return b.lp - a.lp;
+      }
+      if (b.wins !== a.wins) {
+        return b.wins - a.wins;
+      }
+      return a.losses - b.losses;
+    });
+
+  return rows.map((entry, index) => ({
+    ...entry,
+    rank: index + 1,
+    tier: getTier(entry.lp, index + 1),
+  }));
+}
+
+function makeUnrankedCurrent(category, playerId) {
+  const user = data.users[playerId];
+  const record = data.players[category]?.[playerId] ?? {
+    id: playerId,
+    name: user?.nickname ?? "You",
+    lp: 0,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+  };
+  return {
+    ...record,
+    rank: getFullLeaderboard(category).length,
+    tier: getTier(record.lp),
+  };
+}
+
+function getCutlines(leaderboard) {
+  const byName = new Map(TIERS.map((tier) => [tier.name, tier.min]));
+  const gmEntry = leaderboard[GRANDMASTER_LIMIT - 1];
+  const challengerEntry = leaderboard[CHALLENGER_LIMIT - 1];
+  byName.set("Grandmaster", Math.max(700, gmEntry?.lp ?? 700));
+  byName.set("Challenger", Math.max(800, challengerEntry?.lp ?? 800));
+  return TIERS.map((tier) => ({
+    name: tier.name,
+    lp: byName.get(tier.name) ?? tier.min,
+    accent: tier.accent,
+  }));
+}
+
+function getDistribution(leaderboard) {
+  const counts = new Map(TIERS.map((tier) => [tier.name, 0]));
+  for (const entry of leaderboard) {
+    counts.set(entry.tier.name, (counts.get(entry.tier.name) ?? 0) + 1);
+  }
+  return TIERS.map((tier) => ({
+    name: tier.name,
+    count: counts.get(tier.name) ?? 0,
+    accent: tier.accent,
+  }));
+}
+
+function getTier(lp, rank = Number.POSITIVE_INFINITY) {
+  if (lp >= 800 && rank <= CHALLENGER_LIMIT) {
+    return getTierByName("Challenger");
+  }
+  if (lp >= 700 && rank <= GRANDMASTER_LIMIT) {
+    return getTierByName("Grandmaster");
+  }
+  if (lp >= 600) {
+    return getTierByName("Master");
+  }
+  return TIERS.reduce((current, tier) => (lp >= tier.min ? tier : current), TIERS[0]);
+}
+
+function getTierByName(name) {
+  return TIERS.find((tier) => tier.name === name) ?? TIERS[0];
+}
+
+function createBotRankings(category) {
+  const bases =
+    category === "gomoku"
+      ? ["NoirLine", "Aster", "YulStone", "Nari", "Orchid", "MokuPrime", "Haneul", "Vanta", "Sente", "RenCore"]
+      : ["RookVale", "Castella", "Nimzo", "Echelon", "Tempo", "BishopSix", "Lucena", "Endfile", "ForkLab", "Skewer"];
+
+  return Array.from({ length: 128 }, (_, index) => {
+    const topBonus = index < 3 ? 40 - index * 12 : 0;
+    const lp = Math.max(0, 955 + topBonus - index * 7 - (index % 5) * 3);
+    const wins = Math.max(8, 92 - Math.floor(index * 0.62));
+    const draws = 6 + (index % 13);
+    const losses = 18 + Math.floor(index * 0.48);
+    return {
+      id: `bot-${category}-${index + 1}`,
+      name: index < bases.length ? bases[index] : `${bases[index % bases.length]} ${String(index + 1).padStart(2, "0")}`,
+      lp,
+      wins,
+      draws,
+      losses,
+      isBot: true,
+    };
+  });
+}
+
+function sanitizeId(value) {
+  const raw = typeof value === "string" ? value : "";
+  const clean = raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  return clean || `player-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function coerceUserId(value) {
+  const raw = typeof value === "string" ? value : "";
+  return raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80) || null;
+}
+
+function sanitizeName(value) {
+  const raw = typeof value === "string" ? value.trim() : "";
+  return raw.replace(/[<>]/g, "").slice(0, 20) || "Player";
+}
+
+function isCategory(value) {
+  return value === "gomoku" || value === "chess";
+}
+
+function isMode(value) {
+  return value === "casual" || value === "ranked";
+}
+
+function createEmptyGomokuBoard() {
+  return Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill(null));
+}
+
+function cloneGomokuBoard(board) {
+  return board.map((row) => [...row]);
+}
+
+function isInside(row, col) {
+  return row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE;
+}
+
+function countDirection(board, row, col, dr, dc, color) {
+  let count = 0;
+  let nextRow = row + dr;
+  let nextCol = col + dc;
+  while (isInside(nextRow, nextCol) && board[nextRow][nextCol] === color) {
+    count += 1;
+    nextRow += dr;
+    nextCol += dc;
+  }
+  return count;
+}
+
+function lineLength(board, row, col, dr, dc, color) {
+  return (
+    1 +
+    countDirection(board, row, col, dr, dc, color) +
+    countDirection(board, row, col, -dr, -dc, color)
+  );
+}
+
+function hasExactFive(board, row, col, color) {
+  return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) === 5);
+}
+
+function hasOverline(board, row, col, color) {
+  return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) > 5);
+}
+
+function hasFiveOrMore(board, row, col, color) {
+  return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) >= 5);
+}
+
+function evaluateGomokuResult(board, row, col, color) {
+  const won = color === "black" ? hasExactFive(board, row, col, color) : hasFiveOrMore(board, row, col, color);
+  if (won) {
+    return {
+      winner: color,
+      title: `${formatPlayer(color)} 승리`,
+      detail: color === "black" ? "정확한 5목을 완성했습니다." : "5목 이상을 완성했습니다.",
+    };
+  }
+
+  if (board.every((boardRow) => boardRow.every(Boolean))) {
+    return {
+      winner: "draw",
+      title: "무승부",
+      detail: "보드가 모두 채워졌습니다.",
+    };
+  }
+
+  return null;
+}
+
+function getForbiddenReason(board, row, col) {
+  if (board[row][col]) {
+    return null;
+  }
+
+  const nextBoard = cloneGomokuBoard(board);
+  nextBoard[row][col] = "black";
+
+  if (hasExactFive(nextBoard, row, col, "black")) {
+    return null;
+  }
+
+  if (hasOverline(nextBoard, row, col, "black")) {
+    return "흑 장목 금수: 6목 이상은 둘 수 없습니다.";
+  }
+
+  if (countFourThreats(nextBoard, row, col) >= 2) {
+    return "흑 4-4 금수: 두 개 이상의 4를 동시에 만들 수 없습니다.";
+  }
+
+  if (countOpenThrees(nextBoard, row, col) >= 2) {
+    return "흑 3-3 금수: 두 개 이상의 열린 3을 동시에 만들 수 없습니다.";
+  }
+
+  return null;
+}
+
+function countFourThreats(board, row, col) {
+  return DIRECTIONS.filter(([dr, dc]) => hasFourThreatInDirection(board, row, col, dr, dc)).length;
+}
+
+function hasFourThreatInDirection(board, row, col, dr, dc) {
+  for (let offset = -4; offset <= 4; offset += 1) {
+    const testRow = row + dr * offset;
+    const testCol = col + dc * offset;
+    if (!isInside(testRow, testCol) || board[testRow][testCol]) {
+      continue;
+    }
+
+    const testBoard = cloneGomokuBoard(board);
+    testBoard[testRow][testCol] = "black";
+    if (
+      lineLength(testBoard, testRow, testCol, dr, dc, "black") === 5 &&
+      isInSameRun(testBoard, row, col, testRow, testCol, dr, dc)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function countOpenThrees(board, row, col) {
+  return DIRECTIONS.filter(([dr, dc]) => hasOpenThreeInDirection(board, row, col, dr, dc)).length;
+}
+
+function hasOpenThreeInDirection(board, row, col, dr, dc) {
+  for (let offset = -4; offset <= 4; offset += 1) {
+    const testRow = row + dr * offset;
+    const testCol = col + dc * offset;
+    if (!isInside(testRow, testCol) || board[testRow][testCol]) {
+      continue;
+    }
+
+    const testBoard = cloneGomokuBoard(board);
+    testBoard[testRow][testCol] = "black";
+    if (createsStraightOpenFour(testBoard, row, col, testRow, testCol, dr, dc)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function createsStraightOpenFour(board, originRow, originCol, testRow, testCol, dr, dc) {
+  const startBack = countDirection(board, testRow, testCol, -dr, -dc, "black");
+  const runStartRow = testRow - dr * startBack;
+  const runStartCol = testCol - dc * startBack;
+  const runLength = lineLength(board, testRow, testCol, dr, dc, "black");
+
+  if (runLength !== 4) {
+    return false;
+  }
+
+  const runEndRow = runStartRow + dr * (runLength - 1);
+  const runEndCol = runStartCol + dc * (runLength - 1);
+  const beforeRow = runStartRow - dr;
+  const beforeCol = runStartCol - dc;
+  const afterRow = runEndRow + dr;
+  const afterCol = runEndCol + dc;
+  const beforeOpen = isInside(beforeRow, beforeCol) && board[beforeRow][beforeCol] === null;
+  const afterOpen = isInside(afterRow, afterCol) && board[afterRow][afterCol] === null;
+
+  return (
+    beforeOpen &&
+    afterOpen &&
+    isPointOnSegment(originRow, originCol, runStartRow, runStartCol, runEndRow, runEndCol, dr, dc)
+  );
+}
+
+function isInSameRun(board, originRow, originCol, testRow, testCol, dr, dc) {
+  const back = countDirection(board, testRow, testCol, -dr, -dc, "black");
+  const startRow = testRow - dr * back;
+  const startCol = testCol - dc * back;
+  const length = lineLength(board, testRow, testCol, dr, dc, "black");
+  const endRow = startRow + dr * (length - 1);
+  const endCol = startCol + dc * (length - 1);
+  return isPointOnSegment(originRow, originCol, startRow, startCol, endRow, endCol, dr, dc);
+}
+
+function isPointOnSegment(row, col, startRow, startCol, endRow, endCol, dr, dc) {
+  for (let cursorRow = startRow, cursorCol = startCol; ; cursorRow += dr, cursorCol += dc) {
+    if (cursorRow === row && cursorCol === col) {
+      return true;
+    }
+    if (cursorRow === endRow && cursorCol === endCol) {
+      return false;
+    }
+  }
+}
+
+function evaluateChessResult(game) {
+  if (game.isCheckmate()) {
+    const winner = game.turn() === "w" ? "black" : "white";
+    return {
+      winner,
+      title: `${formatPlayer(winner)} 체크메이트`,
+      detail: "킹이 합법적으로 벗어날 수 없습니다.",
+    };
+  }
+
+  if (game.isStalemate()) {
+    return { winner: "draw", title: "스테일메이트", detail: "둘 수 있는 합법수가 없습니다." };
+  }
+
+  if (game.isThreefoldRepetition()) {
+    return { winner: "draw", title: "3회 반복 무승부", detail: "동일 포지션이 세 번 반복되었습니다." };
+  }
+
+  if (game.isInsufficientMaterial()) {
+    return { winner: "draw", title: "기물 부족 무승부", detail: "체크메이트를 만들 수 없습니다." };
+  }
+
+  if (game.isDrawByFiftyMoves()) {
+    return { winner: "draw", title: "50수 규칙 무승부", detail: "폰 이동이나 포획 없이 50수가 진행되었습니다." };
+  }
+
+  if (game.isDraw()) {
+    return { winner: "draw", title: "무승부", detail: "체스 규정상 무승부 포지션입니다." };
+  }
+
+  return null;
+}
+
+function formatPlayer(color) {
+  return color === "black" ? "흑" : "백";
+}
