@@ -95,6 +95,7 @@ async function handleHttpRequest(req, res) {
       rooms: rooms.size,
       casualRooms: casualRooms.size,
       storage: store.mode,
+      databaseError: store.databaseError,
       authConfigured: Boolean(kakaoClientId),
     });
     return;

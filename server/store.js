@@ -20,15 +20,23 @@ export async function createStore({ dataDir, rankingPath }) {
   const data = await loadJsonData(dataDir, rankingPath);
   const databaseUrl = process.env.DATABASE_URL;
   let pool = null;
+  let databaseError = null;
 
   if (databaseUrl) {
-    const { Pool } = await import("pg");
-    pool = new Pool({
-      connectionString: databaseUrl,
-      ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false },
-    });
-    await initPostgres(pool);
-    await loadPostgresData(pool, data);
+    try {
+      const { Pool } = await import("pg");
+      pool = new Pool({
+        connectionString: databaseUrl,
+        ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false },
+      });
+      await initPostgres(pool);
+      await loadPostgresData(pool, data);
+    } catch (error) {
+      databaseError = error instanceof Error ? error.message : "Unknown database connection error";
+      await pool?.end().catch(() => {});
+      pool = null;
+      console.warn(`Postgres unavailable, falling back to JSON storage: ${databaseError}`);
+    }
   }
 
   async function persistJson() {
@@ -310,6 +318,7 @@ export async function createStore({ dataDir, rankingPath }) {
   return {
     data,
     mode: pool ? "postgres" : "json",
+    databaseError,
     upsertOAuthUser,
     updateNickname,
     createSession,
