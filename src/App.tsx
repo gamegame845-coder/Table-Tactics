@@ -7,6 +7,7 @@ import {
   type Square,
 } from "chess.js";
 import {
+  ArrowLeft,
   ChevronRight,
   Clock,
   Crown,
@@ -19,7 +20,9 @@ import {
   LogIn,
   LogOut,
   Medal,
+  MessageCircle,
   Search,
+  Send,
   Shield,
   ShieldAlert,
   Swords,
@@ -108,6 +111,38 @@ type RankingSnapshot = {
 
 type OnlineRankings = Record<GameCategory, RankingSnapshot>;
 
+type ChatMessage = {
+  id: string;
+  userId: string;
+  nickname: string;
+  body: string;
+  createdAt: string;
+};
+
+type PublicRank = {
+  category: GameCategory;
+  rank: number;
+  tier: Tier;
+  lp: number;
+  wins: number;
+  draws: number;
+  losses: number;
+};
+
+type PublicProfile = {
+  id: string;
+  nickname: string;
+  joinedAt: string;
+  ranks: Record<GameCategory, PublicRank>;
+  totals: {
+    lp: number;
+    wins: number;
+    draws: number;
+    losses: number;
+  };
+  primaryTier: Tier;
+};
+
 type AuthUser = {
   id: string;
   nickname: string;
@@ -139,6 +174,7 @@ type OnlineRoom = {
   moves?: GomokuMove[];
   fen?: string;
   history?: ChessHistoryMove[];
+  chat?: ChatMessage[];
   result?: MatchResult | null;
 };
 
@@ -154,6 +190,7 @@ type OnlineClient = {
   room: OnlineRoom | null;
   casualRooms: CasualRooms;
   rankings: OnlineRankings | null;
+  lobbyChat: ChatMessage[];
   error: string | null;
   login: () => void;
   logout: () => void;
@@ -164,6 +201,10 @@ type OnlineClient = {
   joinCasualRoom: (roomId: string) => void;
   reportUser: (reportedUserId: string, matchId?: string) => Promise<void>;
   blockUser: (blockedUserId: string) => Promise<void>;
+  searchProfiles: (query: string) => Promise<PublicProfile[]>;
+  loadProfile: (profileId: string) => Promise<PublicProfile>;
+  sendLobbyChat: (body: string) => boolean;
+  sendRoomChat: (body: string) => boolean;
   cancelQueue: () => void;
   leaveRoom: () => void;
   sendGomokuMove: (row: number, col: number) => void;
@@ -251,6 +292,7 @@ const PIECE_NAMES: Record<PieceSymbol, string> = {
 function App() {
   const [category, setCategory] = useState<GameCategory>("gomoku");
   const [mode, setMode] = useState<MatchMode>("casual");
+  const [profileId, setProfileId] = useState<string | null>(null);
   const online = useOnlineClient();
 
   const serverSnapshot = online.rankings?.[category] ?? null;
@@ -291,8 +333,13 @@ function App() {
     if (online.room) {
       setCategory(online.room.category);
       setMode(online.room.mode);
+      setProfileId(null);
     }
   }, [online.room]);
+
+  function openProfile(nextProfileId: string) {
+    setProfileId(nextProfileId);
+  }
 
   function applyRankedResult(_winner: MatchWinner) {
     // Ranked results are applied by the server after online matches finish.
@@ -354,13 +401,17 @@ function App() {
           </span>
           {online.authenticated ? (
             <>
-              <div className="nav-profile" style={{ "--tier": currentTier.accent } as React.CSSProperties}>
+              <button
+                className="nav-profile"
+                onClick={() => online.user && openProfile(online.user.id)}
+                style={{ "--tier": currentTier.accent } as React.CSSProperties}
+              >
                 <UserRound size={17} />
                 <div>
                   <strong>{online.user?.nickname ?? "Player"}</strong>
                   <span>{currentTier.name} · {currentEntry.rp} {POINT_LABEL}</span>
                 </div>
-              </div>
+              </button>
               <button className="auth-button secondary" onClick={online.logout}>
                 <LogOut size={16} />
                 로그아웃
@@ -415,6 +466,12 @@ function App() {
               />
             )}
           </>
+        ) : profileId ? (
+          <ProfileDetailPage
+            profileId={profileId}
+            online={online}
+            onBack={() => setProfileId(null)}
+          />
         ) : (
           <>
             <section className="lobby-hero">
@@ -462,7 +519,13 @@ function App() {
                   progress={progress}
                   rankTarget={rankTarget}
                   nicknameDirty={nicknameDirty}
+                  onOpenProfile={openProfile}
                 />
+                <ProfileSearchPanel
+                  online={online}
+                  onOpenProfile={openProfile}
+                />
+                <LobbyChatPanel online={online} />
                 <LeaderboardPanel
                   category={category}
                   leaderboard={leaderboard}
@@ -470,6 +533,7 @@ function App() {
                   cutlines={cutlines}
                   distribution={distribution}
                   hasServerRanking={Boolean(serverSnapshot)}
+                  onOpenProfile={openProfile}
                 />
               </aside>
             </div>
@@ -644,6 +708,7 @@ function ProfilePanel({
   progress,
   rankTarget,
   nicknameDirty,
+  onOpenProfile,
 }: {
   online: OnlineClient;
   currentEntry: LeaderboardEntry;
@@ -653,6 +718,7 @@ function ProfilePanel({
   progress: number;
   rankTarget: string;
   nicknameDirty: boolean;
+  onOpenProfile: (profileId: string) => void;
 }) {
   return (
     <section className="profile-panel rank-panel" style={{ "--tier": currentTier.accent } as React.CSSProperties}>
@@ -682,9 +748,9 @@ function ProfilePanel({
               <UserPen size={15} />
               저장
             </button>
-            <button className="secondary" onClick={online.logout}>
-              <LogOut size={15} />
-              로그아웃
+            <button className="secondary" onClick={() => online.user && onOpenProfile(online.user.id)}>
+              <UserRound size={15} />
+              내 프로필
             </button>
           </div>
           {!online.user?.canChangeNickname && online.user?.nextNicknameChangeAt && (
@@ -718,6 +784,323 @@ function ProfilePanel({
   );
 }
 
+function ProfileSearchPanel({
+  online,
+  onOpenProfile,
+}: {
+  online: OnlineClient;
+  onOpenProfile: (profileId: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<PublicProfile[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const clean = query.trim();
+    if (!online.authenticated || clean.length < 2) {
+      setResults([]);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    const timer = window.setTimeout(() => {
+      online
+        .searchProfiles(clean)
+        .then((profiles) => {
+          if (!cancelled) {
+            setResults(profiles);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setResults([]);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setLoading(false);
+          }
+        });
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [online.authenticated, query]);
+
+  return (
+    <section className="profile-search-panel lobby-card">
+      <div className="panel-heading">
+        <div>
+          <span className="section-label">프로필 검색</span>
+          <strong>플레이어 찾기</strong>
+        </div>
+        <Search size={18} />
+      </div>
+      <label className="search-field">
+        <Search size={16} />
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="닉네임 2글자 이상"
+          disabled={!online.authenticated}
+        />
+      </label>
+      {!online.authenticated ? (
+        <div className="compact-empty">로그인 후 프로필을 검색할 수 있습니다.</div>
+      ) : loading ? (
+        <div className="compact-empty">검색 중입니다.</div>
+      ) : results.length > 0 ? (
+        <div className="profile-results">
+          {results.map((profile) => (
+            <button
+              key={profile.id}
+              onClick={() => onOpenProfile(profile.id)}
+              style={{ "--tier": profile.primaryTier.accent } as React.CSSProperties}
+            >
+              <UserRound size={16} />
+              <span>
+                <strong>{profile.nickname}</strong>
+                <em>{profile.primaryTier.name} · {Math.max(profile.ranks.gomoku.lp, profile.ranks.chess.lp)} {POINT_LABEL}</em>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="compact-empty">{query.trim().length >= 2 ? "검색 결과가 없습니다." : "닉네임을 입력하세요."}</div>
+      )}
+    </section>
+  );
+}
+
+function ProfileDetailPage({
+  profileId,
+  online,
+  onBack,
+}: {
+  profileId: string;
+  online: OnlineClient;
+  onBack: () => void;
+}) {
+  const [profile, setProfile] = useState<PublicProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    online
+      .loadProfile(profileId)
+      .then((nextProfile) => {
+        if (!cancelled) {
+          setProfile(nextProfile);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setProfile(null);
+          setError(err instanceof Error ? err.message : "프로필을 불러오지 못했습니다.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [profileId]);
+
+  return (
+    <section className="profile-detail-page">
+      <button className="back-button" onClick={onBack}>
+        <ArrowLeft size={17} />
+        로비
+      </button>
+      {loading ? (
+        <div className="profile-detail-card loading">프로필을 불러오는 중입니다.</div>
+      ) : error || !profile ? (
+        <div className="profile-detail-card loading">{error ?? "프로필을 찾을 수 없습니다."}</div>
+      ) : (
+        <div className="profile-detail-card" style={{ "--tier": profile.primaryTier.accent } as React.CSSProperties}>
+          <div className="profile-detail-hero">
+            <div className="profile-avatar">
+              <UserRound size={36} />
+            </div>
+            <div>
+              <span>Player Profile</span>
+              <h1>{profile.nickname}</h1>
+              <p>
+                가입일 {profile.joinedAt ? new Date(profile.joinedAt).toLocaleDateString("ko-KR") : "-"} ·
+                총 {profile.totals.wins + profile.totals.draws + profile.totals.losses}전
+              </p>
+            </div>
+            <TierBadge tier={profile.primaryTier} />
+          </div>
+
+          <div className="profile-total-grid">
+            <div>
+              <span>총 LP</span>
+              <strong>{profile.totals.lp}</strong>
+            </div>
+            <div>
+              <span>승</span>
+              <strong>{profile.totals.wins}</strong>
+            </div>
+            <div>
+              <span>무</span>
+              <strong>{profile.totals.draws}</strong>
+            </div>
+            <div>
+              <span>패</span>
+              <strong>{profile.totals.losses}</strong>
+            </div>
+          </div>
+
+          <div className="profile-rank-grid">
+            {(["gomoku", "chess"] as GameCategory[]).map((profileCategory) => {
+              const rank = profile.ranks[profileCategory];
+              return (
+                <div
+                  className="profile-rank-card"
+                  key={profileCategory}
+                  style={{ "--tier": rank.tier.accent } as React.CSSProperties}
+                >
+                  <span>{profileCategory === "gomoku" ? "오목" : "체스"}</span>
+                  <strong>{rank.tier.name}</strong>
+                  <p>#{rank.rank} · {rank.lp} {POINT_LABEL}</p>
+                  <div>
+                    {rank.wins + rank.draws + rank.losses}전 · {rank.wins}승 · {rank.draws}무 · {rank.losses}패
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function LobbyChatPanel({ online }: { online: OnlineClient }) {
+  const [draft, setDraft] = useState("");
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const body = draft.trim();
+    if (!body) {
+      return;
+    }
+    if (online.sendLobbyChat(body)) {
+      setDraft("");
+    }
+  }
+
+  return (
+    <section className="lobby-chat-panel lobby-card">
+      <div className="panel-heading">
+        <div>
+          <span className="section-label">공용 채팅</span>
+          <strong>Lobby Chat</strong>
+        </div>
+        <MessageCircle size={18} />
+      </div>
+      <ChatMessageList messages={online.lobbyChat} empty="아직 로비 메시지가 없습니다." />
+      <form className="chat-form" onSubmit={submit}>
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          maxLength={300}
+          placeholder={online.authenticated ? "로비에 메시지 보내기" : "로그인이 필요합니다"}
+          disabled={!online.authenticated}
+        />
+        <button disabled={!online.authenticated || !draft.trim()} aria-label="로비 채팅 보내기">
+          <Send size={16} />
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function MatchChatPanel({
+  online,
+  room,
+  disabled,
+}: {
+  online: OnlineClient;
+  room: OnlineRoom;
+  disabled: boolean;
+}) {
+  const [draft, setDraft] = useState("");
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const body = draft.trim();
+    if (!body) {
+      return;
+    }
+    if (online.sendRoomChat(body)) {
+      setDraft("");
+    }
+  }
+
+  return (
+    <div className="match-chat-panel">
+      <div className="panel-title">
+        <MessageCircle size={17} />
+        1대1 채팅
+      </div>
+      <ChatMessageList messages={room.chat ?? []} empty="상대와 첫 메시지를 나눠보세요." compact />
+      <form className="chat-form" onSubmit={submit}>
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          maxLength={300}
+          placeholder={disabled ? "대국 중에만 채팅 가능" : "상대에게 메시지 보내기"}
+          disabled={disabled}
+        />
+        <button disabled={disabled || !draft.trim()} aria-label="대국 채팅 보내기">
+          <Send size={16} />
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function ChatMessageList({
+  messages,
+  empty,
+  compact = false,
+}: {
+  messages: ChatMessage[];
+  empty: string;
+  compact?: boolean;
+}) {
+  return (
+    <div className={`chat-list ${compact ? "compact" : ""}`}>
+      {messages.length > 0 ? (
+        messages.slice(-80).map((message) => (
+          <div className="chat-message" key={message.id}>
+            <div>
+              <strong>{message.nickname}</strong>
+              <span>{formatChatTime(message.createdAt)}</span>
+            </div>
+            <p>{message.body}</p>
+          </div>
+        ))
+      ) : (
+        <div className="compact-empty">{empty}</div>
+      )}
+    </div>
+  );
+}
+
 function TierBadge({ tier }: { tier: Tier }) {
   return (
     <div className="tier-badge" style={{ "--tier": tier.accent } as React.CSSProperties}>
@@ -734,6 +1117,7 @@ function LeaderboardPanel({
   cutlines,
   distribution,
   hasServerRanking,
+  onOpenProfile,
 }: {
   category: GameCategory;
   leaderboard: LeaderboardEntry[];
@@ -741,6 +1125,7 @@ function LeaderboardPanel({
   cutlines: Cutline[];
   distribution: DistributionRow[];
   hasServerRanking: boolean;
+  onOpenProfile: (profileId: string) => void;
 }) {
   return (
     <section className="leaderboard-panel">
@@ -754,9 +1139,10 @@ function LeaderboardPanel({
       {hasServerRanking ? (
         <div className="leaderboard-list">
           {leaderboard.slice(0, 100).map((entry) => (
-            <div
+            <button
               className={`leaderboard-row ${entry.isCurrent ? "current" : ""}`}
               key={entry.id}
+              onClick={() => onOpenProfile(entry.id)}
               style={{ "--tier": entry.tier.accent } as React.CSSProperties}
             >
               <span className="rank-number">#{entry.rank}</span>
@@ -765,7 +1151,7 @@ function LeaderboardPanel({
                 <span>{entry.tier.name}</span>
               </div>
               <em>{entry.rp} {POINT_LABEL}</em>
-            </div>
+            </button>
           ))}
         </div>
       ) : (
@@ -1071,6 +1457,9 @@ function GomokuGame({
             )}
           </div>
         </div>
+        {isOnline && onlineRoom && (
+          <MatchChatPanel online={online} room={onlineRoom} disabled={Boolean(resultView)} />
+        )}
       </aside>
     </div>
   );
@@ -1350,6 +1739,9 @@ function ChessGame({
             )}
           </div>
         </div>
+        {isOnline && onlineRoom && (
+          <MatchChatPanel online={online} room={onlineRoom} disabled={Boolean(resultView)} />
+        )}
       </aside>
     </div>
   );
@@ -1389,6 +1781,7 @@ function useOnlineClient(): OnlineClient {
   const [room, setRoom] = useState<OnlineRoom | null>(null);
   const [casualRooms, setCasualRooms] = useState<CasualRooms>(EMPTY_CASUAL_ROOMS);
   const [rankings, setRankings] = useState<OnlineRankings | null>(null);
+  const [lobbyChat, setLobbyChat] = useState<ChatMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const sendJson = useCallback((payload: unknown) => {
@@ -1463,6 +1856,7 @@ function useOnlineClient(): OnlineClient {
         if (!message.authenticated) {
           setUser(null);
           setRankings(null);
+          setLobbyChat([]);
           setPlayerNameState("Guest");
         }
       }
@@ -1472,6 +1866,9 @@ function useOnlineClient(): OnlineClient {
       }
       if (message.rankings) {
         setRankings(message.rankings);
+      }
+      if (Array.isArray(message.lobbyChat)) {
+        setLobbyChat(normalizeChatMessages(message.lobbyChat));
       }
       if (typeof message.onlineCount === "number") {
         setOnlineCount(message.onlineCount);
@@ -1491,6 +1888,14 @@ function useOnlineClient(): OnlineClient {
         return;
       }
 
+      if (message.type === "lobbyChat" && message.message) {
+        const nextMessage = normalizeChatMessage(message.message);
+        if (nextMessage) {
+          setLobbyChat((current) => appendUniqueChatMessage(current, nextMessage));
+        }
+        return;
+      }
+
       if (message.type === "queue") {
         setQueueStatus(message.status === "waiting" ? "waiting" : "idle");
         setError(null);
@@ -1504,7 +1909,10 @@ function useOnlineClient(): OnlineClient {
       }
 
       if (message.type === "room") {
-        setRoom(message.room);
+        setRoom({
+          ...message.room,
+          chat: normalizeChatMessages(message.room?.chat),
+        });
         setQueueStatus("idle");
         setError(null);
         return;
@@ -1523,6 +1931,7 @@ function useOnlineClient(): OnlineClient {
       setQueueStatus("idle");
       setRoom(null);
       setCasualRooms(EMPTY_CASUAL_ROOMS);
+      setLobbyChat([]);
       if (shouldReconnectRef.current) {
         reconnectRef.current = window.setTimeout(connect, 2500);
       }
@@ -1575,6 +1984,7 @@ function useOnlineClient(): OnlineClient {
     room,
     casualRooms,
     rankings,
+    lobbyChat,
     error,
     login: () => {
       window.location.href = "/auth/kakao/start";
@@ -1647,6 +2057,40 @@ function useOnlineClient(): OnlineClient {
         setError(err instanceof Error ? err.message : "차단하지 못했습니다.");
       }
     },
+    searchProfiles: async (query) => {
+      const response = await fetch(`/api/profiles/search?q=${encodeURIComponent(query)}`, {
+        credentials: "include",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.message ?? "프로필을 검색하지 못했습니다.");
+      }
+      return Array.isArray(payload.profiles) ? payload.profiles : [];
+    },
+    loadProfile: async (profileId) => {
+      const response = await fetch(`/api/profiles/${encodeURIComponent(profileId)}`, {
+        credentials: "include",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.message ?? "프로필을 불러오지 못했습니다.");
+      }
+      return payload.profile;
+    },
+    sendLobbyChat: (body) => {
+      if (!authenticated) {
+        setError("로그인 후 이용할 수 있습니다.");
+        return false;
+      }
+      return sendJson({ type: "lobbyChat", body });
+    },
+    sendRoomChat: (body) => {
+      if (!room) {
+        setError("진행 중인 대국에서만 채팅할 수 있습니다.");
+        return false;
+      }
+      return sendJson({ type: "roomChat", body });
+    },
     cancelQueue: () => {
       sendJson({ type: "cancelQueue" });
       setQueueStatus("idle");
@@ -1681,6 +2125,45 @@ function normalizeCasualRooms(value: unknown): CasualRooms {
     gomoku: normalizeCasualRoomList(source?.gomoku, "gomoku"),
     chess: normalizeCasualRoomList(source?.chess, "chess"),
   };
+}
+
+function normalizeChatMessages(value: unknown): ChatMessage[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.flatMap((item) => {
+    const message = normalizeChatMessage(item);
+    return message ? [message] : [];
+  });
+}
+
+function normalizeChatMessage(value: unknown): ChatMessage | null {
+  const message = value as Partial<ChatMessage> | null;
+  if (
+    !message ||
+    typeof message.id !== "string" ||
+    typeof message.userId !== "string" ||
+    typeof message.nickname !== "string" ||
+    typeof message.body !== "string" ||
+    typeof message.createdAt !== "string"
+  ) {
+    return null;
+  }
+
+  return {
+    id: message.id,
+    userId: message.userId,
+    nickname: message.nickname,
+    body: message.body,
+    createdAt: message.createdAt,
+  };
+}
+
+function appendUniqueChatMessage(current: ChatMessage[], message: ChatMessage) {
+  if (current.some((item) => item.id === message.id)) {
+    return current;
+  }
+  return [...current, message].slice(-80);
 }
 
 function normalizeCasualRoomList(value: unknown, category: GameCategory): CasualRoomSummary[] {
@@ -1801,6 +2284,17 @@ function getRankTarget(entry: LeaderboardEntry) {
   }
 
   return "최상위권 유지 중";
+}
+
+function formatChatTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return date.toLocaleTimeString("ko-KR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function getTierProgress(entry: LeaderboardEntry) {

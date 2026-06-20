@@ -11,6 +11,7 @@ const DEFAULT_DATA = {
   matches: {},
   reports: {},
   blocks: {},
+  lobbyChat: [],
 };
 
 const CATEGORIES = ["gomoku", "chess"];
@@ -386,6 +387,42 @@ export async function createStore({ dataDir, rankingPath }) {
     return block;
   }
 
+  async function createLobbyChatMessage({ userId, nickname, body }) {
+    const message = {
+      id: `chat-${randomUUID()}`,
+      scope: "lobby",
+      roomId: null,
+      userId,
+      nickname,
+      body,
+      createdAt: new Date().toISOString(),
+    };
+    data.lobbyChat.push(message);
+    data.lobbyChat = data.lobbyChat.slice(-80);
+
+    if (pool) {
+      await pool.query(
+        `insert into chat_messages (id, scope, room_id, user_id, nickname, body, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [message.id, message.scope, message.roomId, message.userId, message.nickname, message.body, message.createdAt],
+      );
+      await pool.query(`
+        delete from chat_messages
+        where scope = 'lobby'
+          and id not in (
+            select id from chat_messages
+            where scope = 'lobby'
+            order by created_at desc
+            limit 80
+          )
+      `);
+    } else {
+      await persistJson();
+    }
+
+    return message;
+  }
+
   function hasBlockBetween(a, b) {
     return Boolean(data.blocks[`${a}:${b}`] || data.blocks[`${b}:${a}`]);
   }
@@ -405,6 +442,7 @@ export async function createStore({ dataDir, rankingPath }) {
     recordMatch,
     createReport,
     createBlock,
+    createLobbyChatMessage,
     hasBlockBetween,
     persist: persistJson,
     close: async () => {
@@ -449,6 +487,7 @@ async function loadJsonData(dataDir, rankingPath) {
     data.matches = parsed.matches ?? {};
     data.reports = parsed.reports ?? {};
     data.blocks = parsed.blocks ?? {};
+    data.lobbyChat = Array.isArray(parsed.lobbyChat) ? parsed.lobbyChat.slice(-80) : [];
   } catch {
     return data;
   }
@@ -521,6 +560,16 @@ async function initPostgres(pool) {
       created_at timestamptz not null default now(),
       primary key (blocker_user_id, blocked_user_id)
     );
+
+    create table if not exists chat_messages (
+      id text primary key,
+      scope text not null,
+      room_id text,
+      user_id text not null references users(id) on delete cascade,
+      nickname text not null,
+      body text not null,
+      created_at timestamptz not null default now()
+    );
   `);
   try {
     await pool.query(`
@@ -543,6 +592,7 @@ async function loadPostgresData(pool, data) {
   data.matches = {};
   data.reports = {};
   data.blocks = {};
+  data.lobbyChat = [];
 
   const users = await pool.query(`select * from users`);
   for (const row of users.rows) {
@@ -624,6 +674,24 @@ async function loadPostgresData(pool, data) {
       createdAt: row.created_at?.toISOString?.() ?? row.created_at,
     };
   }
+
+  const lobbyChat = await pool.query(`
+    select * from chat_messages
+    where scope = 'lobby'
+    order by created_at desc
+    limit 80
+  `);
+  data.lobbyChat = lobbyChat.rows
+    .reverse()
+    .map((row) => ({
+      id: row.id,
+      scope: row.scope,
+      roomId: row.room_id,
+      userId: row.user_id,
+      nickname: row.nickname,
+      body: row.body,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+    }));
 }
 
 function sanitizeNickname(value) {

@@ -26,6 +26,9 @@ const sessionCookieName = "tt_session";
 const oauthStateCookieName = "tt_oauth_state";
 const sessionMaxAgeSeconds = 30 * 24 * 60 * 60;
 const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 90_000);
+const CHAT_HISTORY_LIMIT = 80;
+const CHAT_BODY_LIMIT = 300;
+const PROFILE_SEARCH_LIMIT = 12;
 const appOrigin = new URL(appBaseUrl).origin;
 const allowedOrigins = new Set(
   [appOrigin, ...(process.env.ALLOWED_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean)],
@@ -153,6 +156,24 @@ async function handleHttpRequest(req, res) {
       user: user ? serializeUser(user) : null,
       rankings: user ? getRankingsFor(user.id) : null,
     });
+    return;
+  }
+
+  if (url.pathname === "/api/profiles/search" && req.method === "GET") {
+    const user = requireRequestUser(req);
+    const query = url.searchParams.get("q") ?? "";
+    sendJsonResponse(res, 200, {
+      ok: true,
+      profiles: searchProfiles(query, user.id),
+    });
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/profiles/") && req.method === "GET") {
+    const user = requireRequestUser(req);
+    const profileId = coerceUserId(safeDecodeURIComponent(url.pathname.replace("/api/profiles/", "")));
+    const profile = getPublicProfile(profileId, user.id);
+    sendJsonResponse(res, 200, { ok: true, profile });
     return;
   }
 
@@ -351,6 +372,7 @@ wss.on("connection", (ws, req) => {
     queueKey: null,
     waitingRoomId: null,
     messageTimes: [],
+    chatTimes: [],
     isAlive: true,
   };
   clients.set(ws, client);
@@ -664,6 +686,85 @@ function serializeUser(user) {
   };
 }
 
+function searchProfiles(query, viewerId) {
+  const normalized = String(query ?? "").trim().toLowerCase();
+  if (normalized.length < 2) {
+    return [];
+  }
+
+  return Object.values(data.users)
+    .filter((user) => user?.status === "active")
+    .filter((user) => !store.hasBlockBetween(viewerId, user.id))
+    .filter((user) => user.nickname.toLowerCase().includes(normalized))
+    .sort((a, b) => {
+      const aExact = a.nickname.toLowerCase() === normalized ? 0 : 1;
+      const bExact = b.nickname.toLowerCase() === normalized ? 0 : 1;
+      if (aExact !== bExact) {
+        return aExact - bExact;
+      }
+      return a.nickname.localeCompare(b.nickname);
+    })
+    .slice(0, PROFILE_SEARCH_LIMIT)
+    .map((user) => buildPublicProfile(user, { compact: true }));
+}
+
+function getPublicProfile(profileId, viewerId) {
+  if (!profileId) {
+    throw Object.assign(new Error("프로필을 찾을 수 없습니다."), { status: 404 });
+  }
+
+  const user = data.users[profileId];
+  if (!user || user.status !== "active") {
+    throw Object.assign(new Error("프로필을 찾을 수 없습니다."), { status: 404 });
+  }
+
+  if (store.hasBlockBetween(viewerId, profileId)) {
+    throw Object.assign(new Error("차단 관계가 있는 유저의 프로필은 볼 수 없습니다."), { status: 403 });
+  }
+
+  return buildPublicProfile(user, { compact: false });
+}
+
+function buildPublicProfile(user, { compact }) {
+  const ranks = {
+    gomoku: getPublicRank("gomoku", user.id),
+    chess: getPublicRank("chess", user.id),
+  };
+  const totals = Object.values(ranks).reduce(
+    (sum, rank) => ({
+      lp: sum.lp + rank.lp,
+      wins: sum.wins + rank.wins,
+      draws: sum.draws + rank.draws,
+      losses: sum.losses + rank.losses,
+    }),
+    { lp: 0, wins: 0, draws: 0, losses: 0 },
+  );
+
+  return {
+    id: user.id,
+    nickname: user.nickname,
+    joinedAt: user.createdAt,
+    ranks,
+    totals,
+    primaryTier: ranks.gomoku.lp >= ranks.chess.lp ? ranks.gomoku.tier : ranks.chess.tier,
+    compact,
+  };
+}
+
+function getPublicRank(category, userId) {
+  const leaderboard = getFullLeaderboard(category);
+  const entry = leaderboard.find((row) => row.id === userId) ?? makeUnrankedCurrent(category, userId);
+  return {
+    category,
+    rank: entry.rank,
+    tier: entry.tier,
+    lp: entry.lp,
+    wins: entry.wins,
+    draws: entry.draws,
+    losses: entry.losses,
+  };
+}
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;",
@@ -695,6 +796,7 @@ async function handleMessage(client, message) {
       name: client.name,
       user: client.user ? serializeUser(client.user) : null,
       rankings: client.user ? getRankingsFor(client.id) : null,
+      lobbyChat: client.user ? getLobbyChatSnapshot(client.id) : [],
       casualRooms: getCasualRoomSnapshot(),
       onlineCount: getOnlineUserCount(),
     });
@@ -742,6 +844,16 @@ async function handleMessage(client, message) {
     return;
   }
 
+  if (message.type === "lobbyChat") {
+    await handleLobbyChat(client, message);
+    return;
+  }
+
+  if (message.type === "roomChat") {
+    handleRoomChat(client, message);
+    return;
+  }
+
   if (message.type === "move") {
     await handleMove(client, message);
     return;
@@ -753,6 +865,61 @@ async function handleMessage(client, message) {
   }
 
   send(client.ws, { type: "error", message: "지원하지 않는 요청입니다." });
+}
+
+async function handleLobbyChat(client, message) {
+  if (!allowChat(client)) {
+    send(client.ws, { type: "error", message: "채팅이 너무 빠릅니다. 잠시 후 다시 입력하세요." });
+    return;
+  }
+
+  const body = sanitizeChatBody(message.body);
+  if (!body) {
+    send(client.ws, { type: "error", message: "채팅 내용을 입력하세요." });
+    return;
+  }
+
+  const chatMessage = await store.createLobbyChatMessage({
+    userId: client.id,
+    nickname: client.name,
+    body,
+  });
+  broadcastLobbyChat(chatMessage);
+}
+
+function handleRoomChat(client, message) {
+  if (!allowChat(client)) {
+    send(client.ws, { type: "error", message: "채팅이 너무 빠릅니다. 잠시 후 다시 입력하세요." });
+    return;
+  }
+
+  const room = rooms.get(client.roomId);
+  if (!room || room.finished) {
+    send(client.ws, { type: "error", message: "진행 중인 대국에서만 채팅할 수 있습니다." });
+    return;
+  }
+
+  const color = room.colorsById[client.id];
+  if (!color) {
+    send(client.ws, { type: "error", message: "대국 참가자만 채팅할 수 있습니다." });
+    return;
+  }
+
+  const body = sanitizeChatBody(message.body);
+  if (!body) {
+    send(client.ws, { type: "error", message: "채팅 내용을 입력하세요." });
+    return;
+  }
+
+  room.chat.push({
+    id: `room-chat-${randomUUID()}`,
+    userId: client.id,
+    nickname: client.name,
+    body,
+    createdAt: new Date().toISOString(),
+  });
+  room.chat = room.chat.slice(-CHAT_HISTORY_LIMIT);
+  sendRoom(room);
 }
 
 function joinQueue(client, category, mode) {
@@ -958,6 +1125,7 @@ function createRoom(category, mode, a, b) {
     board: createEmptyGomokuBoard(),
     moves: [],
     chess: new Chess(),
+    chat: [],
     result: null,
     finished: false,
     createdAt: new Date().toISOString(),
@@ -1169,6 +1337,7 @@ function serializeRoom(room, yourColor) {
     moves: room.category === "gomoku" ? room.moves : undefined,
     fen: room.category === "chess" ? room.chess.fen() : undefined,
     history: room.category === "chess" ? room.chess.history({ verbose: true }) : undefined,
+    chat: room.chat,
     result: room.result,
   };
 }
@@ -1213,11 +1382,33 @@ function broadcastLobby() {
       send(client.ws, {
         type: "lobby",
         rankings: getRankingsFor(client.id),
+        lobbyChat: getLobbyChatSnapshot(client.id),
         casualRooms: getCasualRoomSnapshot(),
         onlineCount: getOnlineUserCount(),
       });
     }
   }
+}
+
+function broadcastLobbyChat(chatMessage) {
+  for (const client of clients.values()) {
+    if (!client.id || client.ws.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+    if (client.id !== chatMessage.userId && store.hasBlockBetween(client.id, chatMessage.userId)) {
+      continue;
+    }
+    send(client.ws, {
+      type: "lobbyChat",
+      message: chatMessage,
+    });
+  }
+}
+
+function getLobbyChatSnapshot(viewerId) {
+  return (data.lobbyChat ?? []).filter(
+    (message) => message.userId === viewerId || !store.hasBlockBetween(viewerId, message.userId),
+  );
 }
 
 function getOnlineUserCount() {
@@ -1241,6 +1432,22 @@ function allowMessage(client) {
   client.messageTimes = client.messageTimes.filter((time) => now - time < 10_000);
   client.messageTimes.push(now);
   return client.messageTimes.length <= 45;
+}
+
+function allowChat(client) {
+  const now = Date.now();
+  client.chatTimes = client.chatTimes.filter((time) => now - time < 10_000);
+  client.chatTimes.push(now);
+  return client.chatTimes.length <= 8;
+}
+
+function sanitizeChatBody(value) {
+  const raw = typeof value === "string" ? value : "";
+  return raw
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CHAT_BODY_LIMIT);
 }
 
 function getRankingsFor(playerId) {
@@ -1397,6 +1604,14 @@ function getTierByName(name) {
 function coerceUserId(value) {
   const raw = typeof value === "string" ? value : "";
   return raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80) || null;
+}
+
+function safeDecodeURIComponent(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return "";
+  }
 }
 
 function isCategory(value) {
