@@ -40,6 +40,7 @@ import {
 
 type GameCategory = "gomoku" | "chess";
 type MatchMode = "casual" | "ranked";
+type ProfileRecordScope = "total" | "casual" | "ranked";
 type PlayerColor = "black" | "white";
 type MatchWinner = PlayerColor | "draw";
 type Stone = PlayerColor | null;
@@ -184,11 +185,23 @@ type PublicRank = {
   winStreak: number;
 };
 
+type MatchRecordStats = {
+  wins: number;
+  draws: number;
+  losses: number;
+  winStreak: number;
+};
+
+type ProfileRecordSummary = MatchRecordStats & {
+  categories: Record<GameCategory, MatchRecordStats>;
+};
+
 type PublicProfile = {
   id: string;
   nickname: string;
   joinedAt: string;
   ranks: Record<GameCategory, PublicRank>;
+  records?: Record<ProfileRecordScope, ProfileRecordSummary>;
   totals: {
     lp: number;
     wins: number;
@@ -338,6 +351,11 @@ const EMPTY_CASUAL_ROOMS: CasualRooms = {
   chess: [],
 };
 const PRIVACY_POLICY_PATH = "/privacy";
+const PROFILE_RECORD_SCOPE_OPTIONS: Array<{ id: ProfileRecordScope; label: string }> = [
+  { id: "total", label: "전체 전적" },
+  { id: "casual", label: "일반전 전적" },
+  { id: "ranked", label: "랭크 전적" },
+];
 
 const CHESS_GLYPHS: Record<Color, Record<PieceSymbol, string>> = {
   w: {
@@ -1148,6 +1166,77 @@ function RecordStrip({
   );
 }
 
+function getProfileRecordSummary(profile: PublicProfile, scope: ProfileRecordScope) {
+  return profile.records?.[scope] ?? getFallbackProfileRecords(profile)[scope];
+}
+
+function getFallbackProfileRecords(profile: PublicProfile): Record<ProfileRecordScope, ProfileRecordSummary> {
+  const rankedCategories = {
+    gomoku: getRecordStatsFromRank(profile.ranks.gomoku),
+    chess: getRecordStatsFromRank(profile.ranks.chess),
+  };
+  const casualCategories = {
+    gomoku: createEmptyRecordStats(),
+    chess: createEmptyRecordStats(),
+  };
+  const totalCategories = {
+    gomoku: rankedCategories.gomoku,
+    chess: rankedCategories.chess,
+  };
+  return {
+    total: createRecordSummary(totalCategories),
+    casual: createRecordSummary(casualCategories),
+    ranked: createRecordSummary(rankedCategories),
+  };
+}
+
+function createRecordSummary(categories: Record<GameCategory, MatchRecordStats>): ProfileRecordSummary {
+  const summary = mergeRecordStats(categories.gomoku, categories.chess);
+  return {
+    ...summary,
+    categories,
+  };
+}
+
+function mergeRecordStats(...records: MatchRecordStats[]): MatchRecordStats {
+  return records.reduce(
+    (sum, record) => ({
+      wins: sum.wins + record.wins,
+      draws: sum.draws + record.draws,
+      losses: sum.losses + record.losses,
+      winStreak: Math.max(sum.winStreak, record.winStreak ?? 0),
+    }),
+    createEmptyRecordStats(),
+  );
+}
+
+function getRecordStatsFromRank(rank: PublicRank): MatchRecordStats {
+  return {
+    wins: rank.wins,
+    draws: rank.draws,
+    losses: rank.losses,
+    winStreak: rank.winStreak,
+  };
+}
+
+function createEmptyRecordStats(): MatchRecordStats {
+  return { wins: 0, draws: 0, losses: 0, winStreak: 0 };
+}
+
+function getRecordTotal(record: MatchRecordStats) {
+  return record.wins + record.draws + record.losses;
+}
+
+function getRecordStats(record: MatchRecordStats) {
+  return [
+    { label: "전", value: getRecordTotal(record) },
+    { label: "승", value: record.wins },
+    { label: "무", value: record.draws },
+    { label: "패", value: record.losses },
+    { label: "연승", value: record.winStreak },
+  ];
+}
+
 function ProfileSearchPanel({
   online,
   onOpenProfile,
@@ -1296,12 +1385,16 @@ function ProfileDetailPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [recordScope, setRecordScope] = useState<ProfileRecordScope>("total");
+  const selectedRecords = profile ? getProfileRecordSummary(profile, recordScope) : null;
+  const selectedRecordLabel = PROFILE_RECORD_SCOPE_OPTIONS.find((option) => option.id === recordScope)?.label ?? "전체 전적";
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
     setActionMessage(null);
+    setRecordScope("total");
     online
       .loadProfile(profileId)
       .then((nextProfile) => {
@@ -1347,8 +1440,8 @@ function ProfileDetailPage({
               <h1>{profile.nickname}</h1>
               <p>
                 가입일 {profile.joinedAt ? new Date(profile.joinedAt).toLocaleDateString("ko-KR") : "-"} ·
-                총 {profile.totals.wins + profile.totals.draws + profile.totals.losses}전 ·
-                현재 최고 {profile.totals.winStreak}연승
+                {selectedRecordLabel} {selectedRecords ? getRecordTotal(selectedRecords) : 0}전 ·
+                현재 최고 {selectedRecords?.winStreak ?? 0}연승
               </p>
             </div>
             <TierBadge tier={profile.primaryTier} />
@@ -1448,44 +1541,56 @@ function ProfileDetailPage({
             </div>
           )}
 
-          <div className="profile-total-summary">
-            <div className="profile-total-lp">
-              <span>총 LP</span>
-              <strong>{profile.totals.lp}</strong>
-            </div>
-            <RecordStrip
-              className="profile-total-record"
-              stats={[
-                { label: "전", value: profile.totals.wins + profile.totals.draws + profile.totals.losses },
-                { label: "승", value: profile.totals.wins },
-                { label: "무", value: profile.totals.draws },
-                { label: "패", value: profile.totals.losses },
-                { label: "연승", value: profile.totals.winStreak },
-              ]}
-            />
-          </div>
+          {selectedRecords && (
+            <>
+              <div className="profile-record-tabs" aria-label="전적 범위 선택">
+                {PROFILE_RECORD_SCOPE_OPTIONS.map((option) => (
+                  <button
+                    type="button"
+                    className={recordScope === option.id ? "active" : ""}
+                    key={option.id}
+                    onClick={() => setRecordScope(option.id)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="profile-total-summary">
+                <div className="profile-total-lp">
+                  <span>{recordScope === "ranked" ? "총 LP" : selectedRecordLabel}</span>
+                  <strong>{recordScope === "ranked" ? profile.totals.lp : `${getRecordTotal(selectedRecords)}전`}</strong>
+                  <em>{recordScope === "ranked" ? `${getRecordTotal(selectedRecords)}전` : `${profile.totals.lp} LP`}</em>
+                </div>
+                <RecordStrip
+                  className="profile-total-record"
+                  stats={getRecordStats(selectedRecords)}
+                />
+              </div>
+            </>
+          )}
 
           <div className="profile-rank-grid">
             {(["gomoku", "chess"] as GameCategory[]).map((profileCategory) => {
               const rank = profile.ranks[profileCategory];
+              const categoryRecord = selectedRecords?.categories[profileCategory] ?? getRecordStatsFromRank(rank);
+              const categoryLabel = profileCategory === "gomoku" ? "오목" : "체스";
               return (
                 <div
                   className="profile-rank-card"
                   key={profileCategory}
                   style={{ "--tier": rank.tier.accent } as React.CSSProperties}
                 >
-                  <span>{profileCategory === "gomoku" ? "오목" : "체스"}</span>
-                  <strong>{rank.tier.name}</strong>
-                  <p>#{rank.rank} · {rank.lp} {POINT_LABEL}</p>
+                  <span>{categoryLabel} · {selectedRecordLabel}</span>
+                  <strong>{recordScope === "ranked" ? rank.tier.name : `${getRecordTotal(categoryRecord)}전`}</strong>
+                  <p>
+                    {recordScope === "ranked"
+                      ? `#${rank.rank} · ${rank.lp} ${POINT_LABEL}`
+                      : `${rank.tier.name} · ${rank.lp} ${POINT_LABEL}`}
+                  </p>
                   <RecordStrip
                     className="profile-rank-record"
-                    stats={[
-                      { label: "전", value: rank.wins + rank.draws + rank.losses },
-                      { label: "승", value: rank.wins },
-                      { label: "무", value: rank.draws },
-                      { label: "패", value: rank.losses },
-                      { label: "연승", value: rank.winStreak },
-                    ]}
+                    stats={getRecordStats(categoryRecord)}
                   />
                 </div>
               );

@@ -1008,27 +1008,112 @@ function buildPublicProfile(user, { compact, viewerId = null }) {
     gomoku: getPublicRank("gomoku", user.id),
     chess: getPublicRank("chess", user.id),
   };
-  const totals = Object.values(ranks).reduce(
-    (sum, rank) => ({
-      lp: sum.lp + rank.lp,
-      wins: sum.wins + rank.wins,
-      draws: sum.draws + rank.draws,
-      losses: sum.losses + rank.losses,
-      winStreak: Math.max(sum.winStreak, rank.winStreak),
-    }),
-    { lp: 0, wins: 0, draws: 0, losses: 0, winStreak: 0 },
-  );
+  const records = getProfileRecords(user.id, ranks);
+  const totals = {
+    lp: ranks.gomoku.lp + ranks.chess.lp,
+    wins: records.total.wins,
+    draws: records.total.draws,
+    losses: records.total.losses,
+    winStreak: records.total.winStreak,
+  };
 
   return {
     id: user.id,
     nickname: user.nickname,
     joinedAt: user.createdAt,
     ranks,
+    records,
     totals,
     primaryTier: ranks.gomoku.lp >= ranks.chess.lp ? ranks.gomoku.tier : ranks.chess.tier,
     relationship: viewerId ? buildRelationship(viewerId, user.id) : null,
     compact,
   };
+}
+
+function getProfileRecords(userId, ranks) {
+  const casualCategories = getMatchRecordCategories(userId, "casual");
+  const rankedCategories = {
+    gomoku: getRecordStatsFromRank(ranks.gomoku),
+    chess: getRecordStatsFromRank(ranks.chess),
+  };
+  const totalCategories = {
+    gomoku: mergeRecordStats(casualCategories.gomoku, rankedCategories.gomoku),
+    chess: mergeRecordStats(casualCategories.chess, rankedCategories.chess),
+  };
+
+  return {
+    total: makeRecordSummary(totalCategories),
+    casual: makeRecordSummary(casualCategories),
+    ranked: makeRecordSummary(rankedCategories),
+  };
+}
+
+function getMatchRecordCategories(userId, mode) {
+  const categories = {
+    gomoku: makeEmptyRecordStats(),
+    chess: makeEmptyRecordStats(),
+  };
+  const matches = Object.values(data.matches)
+    .filter((match) => match?.mode === mode && isCategory(match.category))
+    .sort((a, b) => new Date(a.finishedAt ?? a.createdAt ?? 0).getTime() - new Date(b.finishedAt ?? b.createdAt ?? 0).getTime());
+
+  for (const match of matches) {
+    const color = match.blackUserId === userId ? "black" : match.whiteUserId === userId ? "white" : null;
+    if (!color) {
+      continue;
+    }
+    applyMatchToRecord(categories[match.category], color, match.winner);
+  }
+
+  return categories;
+}
+
+function applyMatchToRecord(record, color, winner) {
+  if (winner === "draw") {
+    record.draws += 1;
+    record.winStreak = 0;
+    return;
+  }
+  if (winner === color) {
+    record.wins += 1;
+    record.winStreak += 1;
+    return;
+  }
+  record.losses += 1;
+  record.winStreak = 0;
+}
+
+function getRecordStatsFromRank(rank) {
+  return {
+    wins: rank.wins,
+    draws: rank.draws,
+    losses: rank.losses,
+    winStreak: rank.winStreak ?? 0,
+  };
+}
+
+function makeRecordSummary(categories) {
+  const merged = mergeRecordStats(categories.gomoku, categories.chess);
+  return {
+    ...merged,
+    categories,
+  };
+}
+
+function mergeRecordStats(...records) {
+  return records.reduce(
+    (sum, record) => ({
+      wins: sum.wins + record.wins,
+      draws: sum.draws + record.draws,
+      losses: sum.losses + record.losses,
+      winStreak: Math.max(sum.winStreak, record.winStreak ?? 0),
+    }),
+    makeEmptyRecordStats(),
+  );
+}
+
+function makeEmptyRecordStats() {
+  return { wins: 0, draws: 0, losses: 0, winStreak: 0 };
 }
 
 function buildRelationship(viewerId, targetUserId) {

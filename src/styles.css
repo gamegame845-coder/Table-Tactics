@@ -2570,6 +2570,44 @@ body {
   font-weight: 800;
 }
 
+.profile-record-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid rgba(244, 239, 228, 0.09);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.profile-record-tabs button {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: rgba(244, 239, 228, 0.58);
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 900;
+  transition:
+    border-color 180ms ease,
+    color 180ms ease,
+    background 180ms ease,
+    transform 180ms ease;
+}
+
+.profile-record-tabs button:hover,
+.profile-record-tabs button.active {
+  border-color: color-mix(in srgb, var(--tier) 34%, rgba(255, 255, 255, 0.1));
+  color: #fff4d8;
+  background: color-mix(in srgb, var(--tier) 12%, rgba(255, 255, 255, 0.055));
+}
+
+.profile-record-tabs button:hover {
+  transform: translateY(-1px);
+}
+
 .profile-total-summary,
 .profile-rank-grid {
   display: grid;
@@ -2606,6 +2644,13 @@ body {
 .profile-total-lp strong {
   color: #fff4d8;
   font-size: 1.45rem;
+}
+
+.profile-total-lp em {
+  color: rgba(215, 180, 106, 0.72);
+  font-size: 0.74rem;
+  font-style: normal;
+  font-weight: 900;
 }
 
 .profile-total-record {
@@ -3636,6 +3681,10 @@ body {
 
   .privacy-body {
     padding: 16px 18px 20px;
+  }
+
+  .profile-record-tabs {
+    grid-template-columns: 1fr;
   }
 
   .lobby-hero {
