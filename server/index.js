@@ -116,6 +116,8 @@ const TIERS = [
   { name: "Challenger", min: 800, accent: "#f8f1b8" },
 ];
 
+const UNRANKED_TIER = { name: "Unranked", min: 0, accent: "#9b9286" };
+
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -1052,10 +1054,16 @@ function buildPublicProfile(user, { compact, viewerId = null }) {
     ranks,
     records,
     totals,
-    primaryTier: ranks.gomoku.lp >= ranks.chess.lp ? ranks.gomoku.tier : ranks.chess.tier,
+    primaryTier: getPrimaryTier(ranks),
     relationship: viewerId ? buildRelationship(viewerId, user.id) : null,
     compact,
   };
+}
+
+function getPrimaryTier(ranks) {
+  const entries = [ranks.gomoku, ranks.chess];
+  const rankedEntries = entries.filter((entry) => entry.tier.name !== UNRANKED_TIER.name);
+  return (rankedEntries.length ? rankedEntries : entries).reduce((best, entry) => (entry.lp > best.lp ? entry : best)).tier;
 }
 
 function getProfileRecords(userId, ranks) {
@@ -2239,8 +2247,8 @@ function findWaitingCasualRoomHost(playerId, roomId) {
 function canRankedMatch(a, b, category) {
   const aEntry = getFullLeaderboard(category).find((entry) => entry.id === a.id) ?? makeUnrankedCurrent(category, a.id);
   const bEntry = getFullLeaderboard(category).find((entry) => entry.id === b.id) ?? makeUnrankedCurrent(category, b.id);
-  const aTierIndex = getTierIndex(aEntry.tier.name);
-  const bTierIndex = getTierIndex(bEntry.tier.name);
+  const aTierIndex = getMatchTierIndex(aEntry);
+  const bTierIndex = getMatchTierIndex(bEntry);
   const tierGap = Math.abs(aTierIndex - bTierIndex);
   const lowerEntry =
     aTierIndex < bTierIndex
@@ -2260,6 +2268,17 @@ function canRankedMatch(a, b, category) {
 
 function getTierIndex(name) {
   return Math.max(0, TIERS.findIndex((tier) => tier.name === name));
+}
+
+function getDisplayTier(entry, rank = Number.POSITIVE_INFINITY) {
+  if (entry?.placement && !entry.placement.complete) {
+    return UNRANKED_TIER;
+  }
+  return getTier(entry?.lp ?? 0, rank);
+}
+
+function getMatchTierIndex(entry) {
+  return getTierIndex(getTier(entry?.lp ?? 0, entry?.rank ?? Number.POSITIVE_INFINITY).name);
 }
 
 function getFullLeaderboard(category) {
@@ -2289,7 +2308,7 @@ function getFullLeaderboard(category) {
   return rows.map((entry, index) => ({
     ...entry,
     rank: index + 1,
-    tier: getTier(entry.lp, index + 1),
+    tier: getDisplayTier(entry, index + 1),
   }));
 }
 
@@ -2305,11 +2324,13 @@ function makeUnrankedCurrent(category, playerId) {
     winStreak: 0,
     lossStreak: 0,
   };
+  const placement = getPlacementSummary(record);
+  const rank = getFullLeaderboard(category).length + 1;
   return {
     ...record,
-    rank: getFullLeaderboard(category).length + 1,
-    tier: getTier(record.lp),
-    placement: getPlacementSummary(record),
+    rank,
+    tier: getDisplayTier({ ...record, placement }, rank),
+    placement,
   };
 }
 

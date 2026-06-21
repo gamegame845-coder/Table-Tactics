@@ -401,6 +401,8 @@ const TIERS: Tier[] = [
   { name: "Challenger", min: 800, accent: "#f8f1b8" },
 ];
 
+const UNRANKED_TIER: Tier = { name: "Unranked", min: 0, accent: "#9b9286" };
+
 const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
 const POINT_LABEL = "LP";
@@ -4695,7 +4697,7 @@ function makeGuestEntry(name: string): LeaderboardEntry {
     losses: 0,
     winStreak: 0,
     rank: 0,
-    tier: TIERS[0],
+    tier: UNRANKED_TIER,
     isCurrent: true,
   };
 }
@@ -4733,6 +4735,9 @@ function getTier(rp: number, rank = Number.POSITIVE_INFINITY) {
 }
 
 function getTierByName(name: string) {
+  if (name === UNRANKED_TIER.name) {
+    return UNRANKED_TIER;
+  }
   return TIERS.find((tier) => tier.name === name) ?? TIERS[0];
 }
 
