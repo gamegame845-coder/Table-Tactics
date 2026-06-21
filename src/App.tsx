@@ -80,6 +80,7 @@ type LeaderboardEntry = LeaderboardSeed & {
   rank: number;
   tier: Tier;
   isCurrent?: boolean;
+  placement?: PlacementSummary;
 };
 
 type ChessHistoryMove = {
@@ -103,6 +104,7 @@ type ServerLeaderboardEntry = {
   winStreak?: number;
   rank: number;
   tier: Tier;
+  placement?: PlacementSummary;
 };
 
 type Cutline = {
@@ -122,6 +124,21 @@ type RankSeason = {
   seasonNumber?: number;
   label: string;
   nextResetAt: string;
+};
+
+type PlacementSummary = {
+  games: number;
+  required: number;
+  remaining: number;
+  complete: boolean;
+  wins: number;
+  draws: number;
+  losses: number;
+  moveScore: number;
+  totalMoves: number;
+  baseLp: number;
+  previousLp: number;
+  maxLp: number;
 };
 
 type RankingSnapshot = {
@@ -151,6 +168,8 @@ type RankResultNotice = {
   lp: number;
   rank: number;
   tier: Tier;
+  placement?: PlacementSummary | null;
+  placementCompleted?: boolean;
 };
 
 type OnlineRankings = Record<GameCategory, RankingSnapshot>;
@@ -1222,27 +1241,39 @@ function RankedMatchPanel({
   rankTarget: string;
   season?: RankSeason;
 }) {
+  const placement = currentEntry.placement;
+  const isPlacement = Boolean(placement && !placement.complete);
   return (
     <section className="ranked-lobby lobby-card" style={{ "--tier": currentEntry.tier.accent } as React.CSSProperties}>
       <div className="panel-heading">
         <div>
           <span className="section-label">Ranked Queue</span>
-          <strong>{currentEntry.tier.name} 매칭</strong>
+          <strong>{isPlacement ? "Placement Match" : `${currentEntry.tier.name} 매칭`}</strong>
           {season && <em>{season.label}</em>}
         </div>
         <Trophy size={26} />
       </div>
       <div className="ranked-lobby-body">
         <div>
-          <span>현재 LP</span>
+          <span>{isPlacement ? "배치 기준 LP" : "현재 LP"}</span>
           <strong>{currentEntry.rp} {POINT_LABEL}</strong>
         </div>
         <div>
-          <span>승급 조건</span>
+          <span>{isPlacement ? "배치 진행" : "승급 조건"}</span>
           <strong>{rankTarget}</strong>
         </div>
       </div>
-      <p>브론즈부터 다이아몬드까지는 100 LP 단위로 승급하며, 마스터 이상은 상위권 상대평가로 그랜드마스터와 챌린저가 결정됩니다. 진영은 시작 시 서버가 랜덤 배정합니다.</p>
+      {placement && !placement.complete ? (
+        <div className="placement-summary-card">
+          <div>
+            <span>배치 평가</span>
+            <strong>{placement.games}/{placement.required}</strong>
+          </div>
+          <p>6게임 후 승률과 빠른 정상 승리 기록을 반영해 최대 Emerald까지 배치됩니다.</p>
+        </div>
+      ) : (
+        <p>브론즈부터 다이아몬드까지는 100 LP 단위로 승급하며, 마스터 이상은 상위권 상대평가로 그랜드마스터와 챌린저가 결정됩니다. 진영은 시작 시 서버가 랜덤 배정합니다.</p>
+      )}
       {online.queueStatus === "waiting" && (
         <div className="queue-banner">
           <Clock size={16} />
@@ -1274,6 +1305,8 @@ function ProfilePanel({
   nicknameDirty: boolean;
   onOpenProfile: (profileId: string) => void;
 }) {
+  const placement = currentEntry.placement;
+  const isPlacement = Boolean(placement && !placement.complete);
   return (
     <section className="profile-panel rank-panel" style={{ "--tier": currentTier.accent } as React.CSSProperties}>
       <div className="rank-heading">
@@ -1322,12 +1355,18 @@ function ProfilePanel({
       )}
 
       <div className="rp-row">
-        <span>{currentEntry.rp} {POINT_LABEL}</span>
+        <span>{isPlacement ? `Placement ${placement?.games ?? 0}/${placement?.required ?? 6}` : `${currentEntry.rp} ${POINT_LABEL}`}</span>
         <span>{rankTarget}</span>
       </div>
       <div className="rank-meter" aria-label="티어 진행도">
         <div style={{ width: `${progress}%` }} />
       </div>
+      {placement && !placement.complete && (
+        <div className="placement-note">
+          <Trophy size={15} />
+          <span>배치 완료까지 {placement.remaining}게임 · 최대 Emerald 배치</span>
+        </div>
+      )}
       <RecordStrip
         className="rank-stats"
         stats={[
@@ -3283,6 +3322,7 @@ function MatchEndNotice({
         </div>
         {rankResult && (
           <em>
+            {rankResult.placementCompleted ? "배치 완료 · " : ""}
             {rankResult.previousLp} → {rankResult.lp} {POINT_LABEL}
           </em>
         )}
@@ -3316,6 +3356,12 @@ function getMatchPointText(mode: MatchMode, rankResult?: RankResultNotice | null
   }
   if (!rankResult) {
     return "LP 정산 정보를 확인 중입니다.";
+  }
+  if (rankResult.placement && !rankResult.placement.complete) {
+    return `배치 평가 ${rankResult.placement.games}/${rankResult.placement.required} · ${rankResult.placement.remaining}게임 남음`;
+  }
+  if (rankResult.placementCompleted) {
+    return `배치 완료 · ${rankResult.lp} ${POINT_LABEL} 확정`;
   }
   if (rankResult.lpDelta > 0) {
     return `${rankResult.lpDelta} ${POINT_LABEL} 획득`;
@@ -4026,6 +4072,37 @@ function normalizeRankResultNotice(value: unknown): RankResultNotice | null {
     lp: notice.lp,
     rank: notice.rank,
     tier: notice.tier,
+    placement: normalizePlacementSummary(notice.placement),
+    placementCompleted: notice.placementCompleted === true,
+  };
+}
+
+function normalizePlacementSummary(value: unknown): PlacementSummary | null {
+  const placement = value as Partial<PlacementSummary> | null;
+  if (
+    !placement ||
+    typeof placement.games !== "number" ||
+    typeof placement.required !== "number" ||
+    typeof placement.complete !== "boolean"
+  ) {
+    return null;
+  }
+
+  const required = Math.max(1, Math.floor(placement.required));
+  const games = Math.min(required, Math.max(0, Math.floor(placement.games)));
+  return {
+    games,
+    required,
+    remaining: typeof placement.remaining === "number" ? Math.max(0, Math.floor(placement.remaining)) : Math.max(0, required - games),
+    complete: placement.complete,
+    wins: typeof placement.wins === "number" ? Math.max(0, Math.floor(placement.wins)) : 0,
+    draws: typeof placement.draws === "number" ? Math.max(0, Math.floor(placement.draws)) : 0,
+    losses: typeof placement.losses === "number" ? Math.max(0, Math.floor(placement.losses)) : 0,
+    moveScore: typeof placement.moveScore === "number" ? Math.floor(placement.moveScore) : 0,
+    totalMoves: typeof placement.totalMoves === "number" ? Math.max(0, Math.floor(placement.totalMoves)) : 0,
+    baseLp: typeof placement.baseLp === "number" ? Math.max(0, Math.floor(placement.baseLp)) : 0,
+    previousLp: typeof placement.previousLp === "number" ? Math.max(0, Math.floor(placement.previousLp)) : 0,
+    maxLp: typeof placement.maxLp === "number" ? Math.max(0, Math.floor(placement.maxLp)) : 499,
   };
 }
 
@@ -4303,6 +4380,7 @@ function toLeaderboardEntry(entry: ServerLeaderboardEntry, isCurrent = false): L
     rank: entry.rank,
     tier: entry.tier,
     isCurrent,
+    placement: normalizePlacementSummary(entry.placement) ?? undefined,
   };
 }
 
@@ -4358,6 +4436,10 @@ function getTierByName(name: string) {
 }
 
 function getRankTarget(entry: LeaderboardEntry) {
+  if (entry.placement && !entry.placement.complete) {
+    return `배치 ${entry.placement.games}/${entry.placement.required}`;
+  }
+
   if (entry.tier.name === "Challenger") {
     return `Top ${CHALLENGER_LIMIT} 유지 중`;
   }
@@ -4398,6 +4480,10 @@ function formatChatTime(value: string) {
 }
 
 function getTierProgress(entry: LeaderboardEntry) {
+  if (entry.placement && !entry.placement.complete) {
+    return Math.round((entry.placement.games / entry.placement.required) * 100);
+  }
+
   if (entry.tier.name === "Challenger") {
     return 100;
   }

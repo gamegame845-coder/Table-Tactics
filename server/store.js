@@ -10,6 +10,7 @@ const DEFAULT_DATA = {
   rankSeason: null,
   rankSeasonBase: null,
   rankSeasonArchive: {},
+  rankPlacementVersion: null,
   players: { gomoku: {}, chess: {} },
   matches: {},
   reports: {},
@@ -23,9 +24,15 @@ const CATEGORIES = ["gomoku", "chess"];
 const NICKNAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 const KOREA_TIME_OFFSET_MS = 9 * 60 * 60 * 1000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
+const RANK_PLACEMENT_SCHEMA_KEY = "rank_placement_schema";
+const RANK_PLACEMENT_SCHEMA_VERSION = "v1";
+const PLACEMENT_MATCHES = 6;
+const PLACEMENT_MAX_LP = 499;
+const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
 
 export async function createStore({ dataDir, rankingPath }) {
   const data = await loadJsonData(dataDir, rankingPath);
+  data.rankPlacementVersion ??= RANK_PLACEMENT_SCHEMA_VERSION;
   const databaseUrl = process.env.DATABASE_URL;
   const requireDatabase = shouldRequireDatabase();
   let pool = null;
@@ -266,33 +273,79 @@ export async function createStore({ dataDir, rankingPath }) {
     }
   }
 
-  async function ensureRankRecord(userId, category, nickname) {
-    data.players[category] ??= {};
-    data.players[category][userId] ??= {
+  async function createInitialRankRecord(userId, category, nickname) {
+    const previousRecord = await getPreviousRankRecord(userId, category);
+    const previousLp = clampPlacementNumber(previousRecord?.lp ?? 0, 0, Number.MAX_SAFE_INTEGER);
+    const placementBaseLp = getPlacementBaseLp(previousLp);
+    const now = new Date().toISOString();
+    return {
       id: userId,
       name: nickname,
-      lp: 0,
+      lp: placementBaseLp,
       wins: 0,
       draws: 0,
       losses: 0,
       winStreak: 0,
       lossStreak: 0,
       seasonId: data.rankSeason ?? getCurrentRankSeasonId(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      placementGames: 0,
+      placementWins: 0,
+      placementDraws: 0,
+      placementLosses: 0,
+      placementMoveScore: 0,
+      placementTotalMoves: 0,
+      placementComplete: false,
+      placementBaseLp,
+      placementPreviousLp: previousLp,
+      createdAt: now,
+      updatedAt: now,
     };
-    data.players[category][userId].lossStreak ??= 0;
-    data.players[category][userId].seasonId = data.rankSeason ?? getCurrentRankSeasonId();
-    data.players[category][userId].name = nickname;
-    return data.players[category][userId];
+  }
+
+  async function getPreviousRankRecord(userId, category) {
+    if (pool) {
+      const result = await pool.query(
+        `select lp, wins, draws, losses, win_streak, loss_streak
+         from rank_record_snapshots
+         where user_id = $1 and category = $2
+         order by season_id desc
+         limit 1`,
+        [userId, category],
+      );
+      return result.rows[0] ?? null;
+    }
+
+    const archive = Object.values(data.rankSeasonArchive ?? {})
+      .filter((season) => season?.players?.[category]?.[userId])
+      .sort((a, b) => String(b.seasonId).localeCompare(String(a.seasonId)));
+    return archive[0]?.players?.[category]?.[userId] ?? null;
+  }
+
+  async function ensureRankRecord(userId, category, nickname) {
+    data.players[category] ??= {};
+    if (!data.players[category][userId]) {
+      data.players[category][userId] = await createInitialRankRecord(userId, category, nickname);
+    }
+    const record = data.players[category][userId];
+    normalizeRankPlacementFields(record);
+    record.lossStreak ??= 0;
+    record.seasonId = data.rankSeason ?? getCurrentRankSeasonId();
+    record.name = nickname;
+    return record;
   }
 
   async function saveRankRecord(category, record) {
     data.players[category] ??= {};
+    normalizeRankPlacementFields(record);
     if (pool) {
       await pool.query(
-        `insert into rank_records (user_id, category, season_id, lp, wins, draws, losses, win_streak, loss_streak, created_at, updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        `insert into rank_records (
+           user_id, category, season_id, lp, wins, draws, losses, win_streak, loss_streak,
+           placement_games, placement_wins, placement_draws, placement_losses, placement_move_score,
+           placement_total_moves, placement_complete, placement_base_lp, placement_previous_lp,
+           created_at, updated_at
+         )
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
          on conflict (user_id, category) do update set
            season_id = excluded.season_id,
            lp = excluded.lp,
@@ -301,6 +354,15 @@ export async function createStore({ dataDir, rankingPath }) {
            losses = excluded.losses,
            win_streak = excluded.win_streak,
            loss_streak = excluded.loss_streak,
+           placement_games = excluded.placement_games,
+           placement_wins = excluded.placement_wins,
+           placement_draws = excluded.placement_draws,
+           placement_losses = excluded.placement_losses,
+           placement_move_score = excluded.placement_move_score,
+           placement_total_moves = excluded.placement_total_moves,
+           placement_complete = excluded.placement_complete,
+           placement_base_lp = excluded.placement_base_lp,
+           placement_previous_lp = excluded.placement_previous_lp,
            updated_at = excluded.updated_at`,
         [
           record.id,
@@ -312,6 +374,15 @@ export async function createStore({ dataDir, rankingPath }) {
           record.losses,
           record.winStreak ?? 0,
           record.lossStreak ?? 0,
+          record.placementGames ?? 0,
+          record.placementWins ?? 0,
+          record.placementDraws ?? 0,
+          record.placementLosses ?? 0,
+          record.placementMoveScore ?? 0,
+          record.placementTotalMoves ?? 0,
+          Boolean(record.placementComplete),
+          record.placementBaseLp ?? 0,
+          record.placementPreviousLp ?? 0,
           record.createdAt ?? new Date().toISOString(),
           record.updatedAt ?? new Date().toISOString(),
         ],
@@ -750,6 +821,69 @@ function formatRankSeasonLabel(seasonId, baseSeasonId = seasonId) {
   return `Season ${getRankSeasonNumber(baseSeasonId, seasonId)}`;
 }
 
+function getPlacementBaseLp(previousLp) {
+  return clampPlacementNumber(
+    Math.round(clampPlacementNumber(previousLp, 0, Number.MAX_SAFE_INTEGER) * PLACEMENT_PREVIOUS_SEASON_FACTOR),
+    0,
+    PLACEMENT_MAX_LP,
+  );
+}
+
+function normalizeRankPlacementFields(record) {
+  const hadPlacementState =
+    record.placementGames != null ||
+    record.placementWins != null ||
+    record.placementDraws != null ||
+    record.placementLosses != null ||
+    record.placementMoveScore != null ||
+    record.placementTotalMoves != null ||
+    record.placementComplete != null ||
+    record.placementBaseLp != null ||
+    record.placementPreviousLp != null;
+  const played = clampPlacementNumber((record.wins ?? 0) + (record.draws ?? 0) + (record.losses ?? 0), 0, Number.MAX_SAFE_INTEGER);
+
+  if (!hadPlacementState) {
+    record.placementComplete = played > 0 || (record.lp ?? 0) > 0;
+  }
+
+  record.placementGames = clampPlacementNumber(
+    record.placementGames ?? (record.placementComplete ? Math.min(PLACEMENT_MATCHES, Math.max(played, PLACEMENT_MATCHES)) : 0),
+    0,
+    PLACEMENT_MATCHES,
+  );
+  record.placementWins = clampPlacementNumber(record.placementWins ?? Math.min(record.wins ?? 0, record.placementGames), 0, PLACEMENT_MATCHES);
+  record.placementDraws = clampPlacementNumber(record.placementDraws ?? 0, 0, PLACEMENT_MATCHES);
+  record.placementLosses = clampPlacementNumber(record.placementLosses ?? 0, 0, PLACEMENT_MATCHES);
+  record.placementMoveScore = clampPlacementNumber(record.placementMoveScore ?? 0, -PLACEMENT_MATCHES * 6, PLACEMENT_MATCHES * 18);
+  record.placementTotalMoves = clampPlacementNumber(record.placementTotalMoves ?? 0, 0, Number.MAX_SAFE_INTEGER);
+  record.placementComplete = Boolean(record.placementComplete);
+  record.placementBaseLp = clampPlacementNumber(record.placementBaseLp ?? 0, 0, PLACEMENT_MAX_LP);
+  record.placementPreviousLp = clampPlacementNumber(record.placementPreviousLp ?? 0, 0, Number.MAX_SAFE_INTEGER);
+}
+
+function migrateLegacyRankPlacementRecords(players) {
+  for (const category of CATEGORIES) {
+    for (const record of Object.values(players[category] ?? {})) {
+      if (!record) {
+        continue;
+      }
+      const played = clampPlacementNumber((record.wins ?? 0) + (record.draws ?? 0) + (record.losses ?? 0), 0, Number.MAX_SAFE_INTEGER);
+      if (record.placementComplete == null) {
+        record.placementComplete = played > 0 || (record.lp ?? 0) > 0;
+      }
+      normalizeRankPlacementFields(record);
+    }
+  }
+}
+
+function clampPlacementNumber(value, min, max) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return min;
+  }
+  return Math.min(max, Math.max(min, Math.floor(number)));
+}
+
 function stampRankRecordsWithSeason(players, seasonId) {
   for (const category of CATEGORIES) {
     for (const record of Object.values(players[category] ?? {})) {
@@ -806,6 +940,7 @@ async function loadJsonData(dataDir, rankingPath) {
     data.rankSeason = parsed.rankSeason ?? null;
     data.rankSeasonBase = parsed.rankSeasonBase ?? data.rankSeason ?? null;
     data.rankSeasonArchive = parsed.rankSeasonArchive ?? {};
+    data.rankPlacementVersion = parsed.rankPlacementVersion ?? null;
     data.users = parsed.users ?? {};
     data.identities = parsed.identities ?? {};
     data.sessions = parsed.sessions ?? {};
@@ -819,6 +954,10 @@ async function loadJsonData(dataDir, rankingPath) {
     data.friends = parsed.friends ?? {};
     data.directMessages = Array.isArray(parsed.directMessages) ? parsed.directMessages.slice(-500) : [];
     data.lobbyChat = Array.isArray(parsed.lobbyChat) ? parsed.lobbyChat.slice(-80) : [];
+    if (data.rankPlacementVersion !== RANK_PLACEMENT_SCHEMA_VERSION) {
+      migrateLegacyRankPlacementRecords(data.players);
+      data.rankPlacementVersion = RANK_PLACEMENT_SCHEMA_VERSION;
+    }
   } catch {
     return data;
   }
@@ -859,6 +998,15 @@ async function initPostgres(pool) {
       losses integer not null default 0,
       win_streak integer not null default 0,
       loss_streak integer not null default 0,
+      placement_games integer not null default 0,
+      placement_wins integer not null default 0,
+      placement_draws integer not null default 0,
+      placement_losses integer not null default 0,
+      placement_move_score integer not null default 0,
+      placement_total_moves integer not null default 0,
+      placement_complete boolean not null default false,
+      placement_base_lp integer not null default 0,
+      placement_previous_lp integer not null default 0,
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now(),
       primary key (user_id, category)
@@ -949,6 +1097,16 @@ async function initPostgres(pool) {
   await pool.query(`alter table rank_records add column if not exists win_streak integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists loss_streak integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists season_id text`);
+  await pool.query(`alter table rank_records add column if not exists placement_games integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists placement_wins integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists placement_draws integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists placement_losses integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists placement_move_score integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists placement_total_moves integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists placement_complete boolean not null default false`);
+  await pool.query(`alter table rank_records add column if not exists placement_base_lp integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists placement_previous_lp integer not null default 0`);
+  await migratePostgresRankPlacementRecords(pool);
   try {
     await pool.query(`
       create unique index if not exists users_nickname_active_unique
@@ -995,6 +1153,27 @@ async function upsertPostgresAppState(pool, key, value) {
      on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at`,
     [key, value],
   );
+}
+
+async function migratePostgresRankPlacementRecords(pool) {
+  const state = await pool.query(`select value from app_state where key = $1 limit 1`, [RANK_PLACEMENT_SCHEMA_KEY]);
+  if (state.rows[0]?.value === RANK_PLACEMENT_SCHEMA_VERSION) {
+    return;
+  }
+
+  await pool.query(
+    `update rank_records
+     set placement_complete = true,
+         placement_games = $1,
+         placement_wins = least(wins, $1),
+         placement_draws = least(draws, greatest(0, $1 - least(wins, $1))),
+         placement_losses = least(losses, greatest(0, $1 - least(wins, $1) - least(draws, greatest(0, $1 - least(wins, $1))))),
+         placement_previous_lp = lp
+     where placement_complete = false
+       and (lp > 0 or wins + draws + losses > 0)`,
+    [PLACEMENT_MATCHES],
+  );
+  await upsertPostgresAppState(pool, RANK_PLACEMENT_SCHEMA_KEY, RANK_PLACEMENT_SCHEMA_VERSION);
 }
 
 async function archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt) {
@@ -1071,12 +1250,13 @@ async function loadPostgresData(pool, data) {
   const rankStateValues = Object.fromEntries(rankState.rows.map((row) => [row.key, row.value]));
   data.rankSeason = rankStateValues.rank_season ?? getCurrentRankSeasonId();
   data.rankSeasonBase = rankStateValues.rank_season_base ?? data.rankSeason;
+  data.rankPlacementVersion = RANK_PLACEMENT_SCHEMA_VERSION;
 
   const ranks = await pool.query(`select * from rank_records`);
   for (const row of ranks.rows) {
     const user = data.users[row.user_id];
     data.players[row.category] ??= {};
-    data.players[row.category][row.user_id] = {
+    const record = {
       id: row.user_id,
       name: user?.nickname ?? "Player",
       lp: row.lp,
@@ -1085,10 +1265,21 @@ async function loadPostgresData(pool, data) {
       losses: row.losses,
       winStreak: row.win_streak ?? 0,
       lossStreak: row.loss_streak ?? 0,
+      placementGames: row.placement_games ?? 0,
+      placementWins: row.placement_wins ?? 0,
+      placementDraws: row.placement_draws ?? 0,
+      placementLosses: row.placement_losses ?? 0,
+      placementMoveScore: row.placement_move_score ?? 0,
+      placementTotalMoves: row.placement_total_moves ?? 0,
+      placementComplete: row.placement_complete ?? false,
+      placementBaseLp: row.placement_base_lp ?? 0,
+      placementPreviousLp: row.placement_previous_lp ?? 0,
       seasonId: row.season_id ?? data.rankSeason,
       createdAt: row.created_at?.toISOString?.() ?? row.created_at,
       updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
     };
+    normalizeRankPlacementFields(record);
+    data.players[row.category][row.user_id] = record;
   }
 
   const matches = await pool.query(`select * from matches`);

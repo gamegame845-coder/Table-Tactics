@@ -94,6 +94,9 @@ const LOSS_STREAK_COMEBACK_CAP = 10;
 const RANKED_BASE_TIER_GAP = 2;
 const RANKED_STREAK_TIER_GAP = 3;
 const RANKED_STREAK_WIDE_MATCH_THRESHOLD = 3;
+const PLACEMENT_MATCHES = 6;
+const PLACEMENT_MAX_LP = 499;
+const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
 const DIRECTIONS = [
   [1, 0],
   [0, 1],
@@ -1738,6 +1741,7 @@ function serializePlayer(client) {
 
 async function applyRankedResult(room, result) {
   const participants = [];
+  const moveCount = getRankedMoveCount(room);
   for (const [color, client] of Object.entries(room.players)) {
     const record = await store.ensureRankRecord(client.id, room.category, client.name);
     participants.push({ color, client, record });
@@ -1753,37 +1757,14 @@ async function applyRankedResult(room, result) {
 
   for (const { color, client, record } of participants) {
     const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
-    const previousLossStreak = record.lossStreak ?? 0;
-    const nextWinStreak = outcome === "win" ? (record.winStreak ?? 0) + 1 : 0;
-    const nextLossStreak = outcome === "loss" ? previousLossStreak + 1 : 0;
-    const streakBonus =
-      outcome === "win" && nextWinStreak >= 2
-        ? Math.min(WIN_STREAK_BONUS_CAP, (nextWinStreak - 1) * WIN_STREAK_BONUS_STEP)
-        : 0;
-    const comebackBonus =
-      outcome === "win" && previousLossStreak >= LOSS_STREAK_COMEBACK_THRESHOLD
-        ? Math.min(
-            LOSS_STREAK_COMEBACK_CAP,
-            LOSS_STREAK_COMEBACK_BASE +
-              (previousLossStreak - LOSS_STREAK_COMEBACK_THRESHOLD) * LOSS_STREAK_COMEBACK_STEP,
-          )
-        : 0;
-    const delta =
-      outcome === "win"
-        ? RANK_WIN_LP + streakBonus + comebackBonus
-        : outcome === "draw"
-          ? RANK_DRAW_LP
-          : RANK_LOSS_LP;
-    await store.saveRankRecord(room.category, {
-      ...record,
-      lp: Math.max(0, record.lp + delta),
-      wins: record.wins + (outcome === "win" ? 1 : 0),
-      draws: record.draws + (outcome === "draw" ? 1 : 0),
-      losses: record.losses + (outcome === "loss" ? 1 : 0),
-      winStreak: nextWinStreak,
-      lossStreak: nextLossStreak,
-      updatedAt: new Date().toISOString(),
-    });
+    await store.saveRankRecord(
+      room.category,
+      getNextRankRecord(record, {
+        outcome,
+        moveCount,
+        endReason: result.endReason ?? "normal",
+      }),
+    );
   }
 
   const afterLeaderboard = getFullLeaderboard(room.category);
@@ -1801,6 +1782,8 @@ async function applyRankedResult(room, result) {
       lp: afterEntry.lp,
       rank: afterEntry.rank,
       tier: afterEntry.tier,
+      placement: afterEntry.placement,
+      placementCompleted: !beforeEntry.placement?.complete && Boolean(afterEntry.placement?.complete),
     };
     const beforeTierIndex = getTierIndex(beforeEntry.tier.name);
     const afterTierIndex = getTierIndex(afterEntry.tier.name);
@@ -1817,6 +1800,164 @@ async function applyRankedResult(room, result) {
     }
   }
   return { promotions, rankResults };
+}
+
+function getNextRankRecord(record, { outcome, moveCount, endReason }) {
+  const previousLossStreak = record.lossStreak ?? 0;
+  const nextWinStreak = outcome === "win" ? (record.winStreak ?? 0) + 1 : 0;
+  const nextLossStreak = outcome === "loss" ? previousLossStreak + 1 : 0;
+  const baseRecord = {
+    ...record,
+    wins: record.wins + (outcome === "win" ? 1 : 0),
+    draws: record.draws + (outcome === "draw" ? 1 : 0),
+    losses: record.losses + (outcome === "loss" ? 1 : 0),
+    winStreak: nextWinStreak,
+    lossStreak: nextLossStreak,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (!isPlacementComplete(record)) {
+    const placementBaseLp = getPlacementBaseLpFromRecord(record);
+    const placementRecord = {
+      ...baseRecord,
+      lp: placementBaseLp,
+      placementGames: Math.min(PLACEMENT_MATCHES, (record.placementGames ?? 0) + 1),
+      placementWins: (record.placementWins ?? 0) + (outcome === "win" ? 1 : 0),
+      placementDraws: (record.placementDraws ?? 0) + (outcome === "draw" ? 1 : 0),
+      placementLosses: (record.placementLosses ?? 0) + (outcome === "loss" ? 1 : 0),
+      placementMoveScore:
+        (record.placementMoveScore ?? 0) + getPlacementMoveScore({ outcome, moveCount, endReason }),
+      placementTotalMoves: (record.placementTotalMoves ?? 0) + Math.max(0, moveCount),
+      placementComplete: false,
+      placementBaseLp,
+      placementPreviousLp: Math.max(0, record.placementPreviousLp ?? 0),
+    };
+
+    if (placementRecord.placementGames >= PLACEMENT_MATCHES) {
+      placementRecord.placementComplete = true;
+      placementRecord.lp = calculatePlacementLp(placementRecord);
+    }
+
+    return placementRecord;
+  }
+
+  const streakBonus =
+    outcome === "win" && nextWinStreak >= 2
+      ? Math.min(WIN_STREAK_BONUS_CAP, (nextWinStreak - 1) * WIN_STREAK_BONUS_STEP)
+      : 0;
+  const comebackBonus =
+    outcome === "win" && previousLossStreak >= LOSS_STREAK_COMEBACK_THRESHOLD
+      ? Math.min(
+          LOSS_STREAK_COMEBACK_CAP,
+          LOSS_STREAK_COMEBACK_BASE +
+            (previousLossStreak - LOSS_STREAK_COMEBACK_THRESHOLD) * LOSS_STREAK_COMEBACK_STEP,
+        )
+      : 0;
+  const delta =
+    outcome === "win"
+      ? RANK_WIN_LP + streakBonus + comebackBonus
+      : outcome === "draw"
+        ? RANK_DRAW_LP
+        : RANK_LOSS_LP;
+
+  return {
+    ...baseRecord,
+    lp: Math.max(0, record.lp + delta),
+    placementComplete: true,
+  };
+}
+
+function isPlacementComplete(record) {
+  return Boolean(record.placementComplete);
+}
+
+function getPlacementBaseLp(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return 0;
+  }
+  return Math.min(PLACEMENT_MAX_LP, Math.max(0, Math.floor(number)));
+}
+
+function getPlacementBaseLpFromRecord(record) {
+  if (record.placementBaseLp != null) {
+    return getPlacementBaseLp(record.placementBaseLp);
+  }
+  if (record.placementPreviousLp != null) {
+    return getPlacementBaseLp(Math.round(record.placementPreviousLp * PLACEMENT_PREVIOUS_SEASON_FACTOR));
+  }
+  return getPlacementBaseLp(record.lp ?? 0);
+}
+
+function calculatePlacementLp(record) {
+  const games = Math.max(1, record.placementGames ?? PLACEMENT_MATCHES);
+  const wins = Math.max(0, record.placementWins ?? 0);
+  const draws = Math.max(0, record.placementDraws ?? 0);
+  const losses = Math.max(0, record.placementLosses ?? 0);
+  const winRate = wins / games;
+  const outcomeScore = wins * 55 + draws * 22 - losses * 18;
+  const rawLp =
+    (record.placementBaseLp ?? 0) +
+    outcomeScore +
+    (record.placementMoveScore ?? 0) +
+    getPlacementWinRateBonus(winRate);
+  return Math.min(PLACEMENT_MAX_LP, Math.max(0, Math.round(rawLp)));
+}
+
+function getPlacementWinRateBonus(winRate) {
+  if (winRate >= 1) {
+    return 65;
+  }
+  if (winRate >= 5 / 6) {
+    return 60;
+  }
+  if (winRate >= 4 / 6) {
+    return 30;
+  }
+  if (winRate >= 0.5) {
+    return 10;
+  }
+  return 0;
+}
+
+function getPlacementMoveScore({ outcome, moveCount, endReason }) {
+  const moves = Math.max(0, moveCount);
+  if (outcome === "draw") {
+    return 2;
+  }
+  if (outcome === "loss") {
+    if (moves <= 20) {
+      return -6;
+    }
+    if (moves <= 30) {
+      return -3;
+    }
+    return 0;
+  }
+
+  if (endReason !== "normal" && moves < 20) {
+    return 0;
+  }
+  if (moves <= 20) {
+    return 18;
+  }
+  if (moves <= 30) {
+    return 14;
+  }
+  if (moves <= 45) {
+    return 9;
+  }
+  if (moves <= 65) {
+    return 5;
+  }
+  return 2;
+}
+
+function getRankedMoveCount(room) {
+  if (room.category === "gomoku") {
+    return room.moves.length;
+  }
+  return room.chess.history().length;
 }
 
 async function recordFinishedMatch(room, result) {
@@ -2108,6 +2249,7 @@ function getFullLeaderboard(category) {
       losses: entry.losses,
       winStreak: entry.winStreak ?? 0,
       lossStreak: entry.lossStreak ?? 0,
+      placement: getPlacementSummary(entry),
     }))
     .sort((a, b) => {
       if (b.lp !== a.lp) {
@@ -2142,6 +2284,26 @@ function makeUnrankedCurrent(category, playerId) {
     ...record,
     rank: getFullLeaderboard(category).length + 1,
     tier: getTier(record.lp),
+    placement: getPlacementSummary(record),
+  };
+}
+
+function getPlacementSummary(record) {
+  const games = Math.min(PLACEMENT_MATCHES, Math.max(0, record.placementGames ?? 0));
+  const complete = Boolean(record.placementComplete);
+  return {
+    games,
+    required: PLACEMENT_MATCHES,
+    remaining: complete ? 0 : Math.max(0, PLACEMENT_MATCHES - games),
+    complete,
+    wins: Math.max(0, record.placementWins ?? 0),
+    draws: Math.max(0, record.placementDraws ?? 0),
+    losses: Math.max(0, record.placementLosses ?? 0),
+    moveScore: record.placementMoveScore ?? 0,
+    totalMoves: record.placementTotalMoves ?? 0,
+    baseLp: record.placementBaseLp ?? 0,
+    previousLp: record.placementPreviousLp ?? 0,
+    maxLp: PLACEMENT_MAX_LP,
   };
 }
 
