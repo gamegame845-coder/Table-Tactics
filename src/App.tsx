@@ -117,7 +117,14 @@ type DistributionRow = {
   accent: string;
 };
 
+type RankSeason = {
+  id: string;
+  label: string;
+  nextResetAt: string;
+};
+
 type RankingSnapshot = {
+  season?: RankSeason;
   leaderboard: ServerLeaderboardEntry[];
   current: ServerLeaderboardEntry;
   cutlines: Cutline[];
@@ -667,6 +674,7 @@ function App() {
                     online={online}
                     currentEntry={currentEntry}
                     rankTarget={rankTarget}
+                    season={serverSnapshot?.season}
                   />
                 )}
                 <RulePanel category={category} />
@@ -1023,10 +1031,12 @@ function RankedMatchPanel({
   online,
   currentEntry,
   rankTarget,
+  season,
 }: {
   online: OnlineClient;
   currentEntry: LeaderboardEntry;
   rankTarget: string;
+  season?: RankSeason;
 }) {
   return (
     <section className="ranked-lobby lobby-card" style={{ "--tier": currentEntry.tier.accent } as React.CSSProperties}>
@@ -1034,6 +1044,7 @@ function RankedMatchPanel({
         <div>
           <span className="section-label">Ranked Queue</span>
           <strong>{currentEntry.tier.name} 매칭</strong>
+          {season && <em>{season.label}</em>}
         </div>
         <Trophy size={26} />
       </div>

@@ -7,6 +7,8 @@ const DEFAULT_DATA = {
   users: {},
   identities: {},
   sessions: {},
+  rankSeason: null,
+  rankSeasonArchive: {},
   players: { gomoku: {}, chess: {} },
   matches: {},
   reports: {},
@@ -18,6 +20,8 @@ const DEFAULT_DATA = {
 
 const CATEGORIES = ["gomoku", "chess"];
 const NICKNAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+const KOREA_TIME_OFFSET_MS = 9 * 60 * 60 * 1000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export async function createStore({ dataDir, rankingPath }) {
   const data = await loadJsonData(dataDir, rankingPath);
@@ -30,6 +34,8 @@ export async function createStore({ dataDir, rankingPath }) {
     throw new Error("DATABASE_URL is required in production. Refusing to start with JSON storage.");
   }
 
+  let rankSeasonTimer = null;
+
   if (databaseUrl) {
     try {
       const { Pool } = await import("pg");
@@ -38,6 +44,7 @@ export async function createStore({ dataDir, rankingPath }) {
         ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false },
       });
       await initPostgres(pool);
+      await ensurePostgresRankSeason(pool, data, getCurrentRankSeasonId());
       await loadPostgresData(pool, data);
     } catch (error) {
       databaseError = error instanceof Error ? error.message : "Unknown database connection error";
@@ -49,6 +56,9 @@ export async function createStore({ dataDir, rankingPath }) {
       console.warn(`Postgres unavailable, falling back to JSON storage: ${databaseError}`);
     }
   }
+
+  await rotateRankSeasonIfNeeded();
+  scheduleRankSeasonRotation();
 
   async function persistJson() {
     if (pool) {
@@ -266,10 +276,12 @@ export async function createStore({ dataDir, rankingPath }) {
       losses: 0,
       winStreak: 0,
       lossStreak: 0,
+      seasonId: data.rankSeason ?? getCurrentRankSeasonId(),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
     data.players[category][userId].lossStreak ??= 0;
+    data.players[category][userId].seasonId = data.rankSeason ?? getCurrentRankSeasonId();
     data.players[category][userId].name = nickname;
     return data.players[category][userId];
   }
@@ -278,9 +290,10 @@ export async function createStore({ dataDir, rankingPath }) {
     data.players[category] ??= {};
     if (pool) {
       await pool.query(
-        `insert into rank_records (user_id, category, lp, wins, draws, losses, win_streak, loss_streak, created_at, updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        `insert into rank_records (user_id, category, season_id, lp, wins, draws, losses, win_streak, loss_streak, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          on conflict (user_id, category) do update set
+           season_id = excluded.season_id,
            lp = excluded.lp,
            wins = excluded.wins,
            draws = excluded.draws,
@@ -291,6 +304,7 @@ export async function createStore({ dataDir, rankingPath }) {
         [
           record.id,
           category,
+          record.seasonId ?? data.rankSeason ?? getCurrentRankSeasonId(),
           record.lp,
           record.wins,
           record.draws,
@@ -549,6 +563,62 @@ export async function createStore({ dataDir, rankingPath }) {
     return message;
   }
 
+  async function rotateRankSeasonIfNeeded() {
+    const currentSeason = getCurrentRankSeasonId();
+    if (!data.rankSeason) {
+      data.rankSeason = currentSeason;
+      stampRankRecordsWithSeason(data.players, currentSeason);
+      if (!pool) {
+        await persistJson();
+      }
+      return false;
+    }
+
+    if (data.rankSeason === currentSeason) {
+      stampRankRecordsWithSeason(data.players, currentSeason);
+      return false;
+    }
+
+    const previousSeason = data.rankSeason;
+    const archivedAt = new Date().toISOString();
+    archiveJsonRankSeason(data, previousSeason, archivedAt);
+
+    if (pool) {
+      await archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt);
+    }
+
+    data.players = { gomoku: {}, chess: {} };
+    data.rankSeason = currentSeason;
+
+    if (!pool) {
+      await persistJson();
+    }
+
+    return true;
+  }
+
+  function getRankSeason() {
+    const id = data.rankSeason ?? getCurrentRankSeasonId();
+    return {
+      id,
+      label: formatRankSeasonLabel(id),
+      nextResetAt: getNextRankSeasonStart().toISOString(),
+    };
+  }
+
+  function scheduleRankSeasonRotation() {
+    clearTimeout(rankSeasonTimer);
+    const delay = Math.max(1_000, getNextRankSeasonStart().getTime() - Date.now() + 1_000);
+    rankSeasonTimer = setTimeout(() => {
+      rotateRankSeasonIfNeeded()
+        .catch((error) => {
+          const message = error instanceof Error ? error.message : "unknown error";
+          console.warn(`Rank season rotation failed: ${message}`);
+        })
+        .finally(scheduleRankSeasonRotation);
+    }, Math.min(delay, MAX_TIMEOUT_MS));
+  }
+
   function getDirectMessagesForUser(userId, limit = 60) {
     return (data.directMessages ?? [])
       .filter((message) => message.senderUserId === userId || message.receiverUserId === userId)
@@ -614,6 +684,8 @@ export async function createStore({ dataDir, rankingPath }) {
     ensureRankRecord,
     saveRankRecord,
     recordMatch,
+    rotateRankSeasonIfNeeded,
+    getRankSeason,
     createReport,
     createBlock,
     deleteBlock,
@@ -627,8 +699,58 @@ export async function createStore({ dataDir, rankingPath }) {
     hasBlocked,
     persist: persistJson,
     close: async () => {
+      clearTimeout(rankSeasonTimer);
       await pool?.end();
     },
+  };
+}
+
+function getCurrentRankSeasonId(date = new Date()) {
+  const koreaDate = new Date(date.getTime() + KOREA_TIME_OFFSET_MS);
+  const year = koreaDate.getUTCFullYear();
+  const month = String(koreaDate.getUTCMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+function getNextRankSeasonStart(date = new Date()) {
+  const koreaDate = new Date(date.getTime() + KOREA_TIME_OFFSET_MS);
+  const year = koreaDate.getUTCFullYear();
+  const month = koreaDate.getUTCMonth();
+  return new Date(Date.UTC(year, month + 1, 1, 0, 0, 0, 0) - KOREA_TIME_OFFSET_MS);
+}
+
+function formatRankSeasonLabel(seasonId) {
+  const [year, month] = String(seasonId).split("-");
+  if (!year || !month) {
+    return "Rank Season";
+  }
+  return `${year}.${month} Season`;
+}
+
+function stampRankRecordsWithSeason(players, seasonId) {
+  for (const category of CATEGORIES) {
+    for (const record of Object.values(players[category] ?? {})) {
+      if (record) {
+        record.seasonId = seasonId;
+      }
+    }
+  }
+}
+
+function archiveJsonRankSeason(data, previousSeason, archivedAt) {
+  if (!previousSeason) {
+    return;
+  }
+  const hasRecords = CATEGORIES.some((category) => Object.keys(data.players[category] ?? {}).length > 0);
+  if (!hasRecords) {
+    return;
+  }
+  data.rankSeasonArchive ??= {};
+  data.rankSeasonArchive[previousSeason] = {
+    seasonId: previousSeason,
+    label: formatRankSeasonLabel(previousSeason),
+    archivedAt,
+    players: JSON.parse(JSON.stringify(data.players)),
   };
 }
 
@@ -658,6 +780,8 @@ async function loadJsonData(dataDir, rankingPath) {
 
   try {
     const parsed = JSON.parse(await readFile(rankingPath, "utf8"));
+    data.rankSeason = parsed.rankSeason ?? null;
+    data.rankSeasonArchive = parsed.rankSeasonArchive ?? {};
     data.users = parsed.users ?? {};
     data.identities = parsed.identities ?? {};
     data.sessions = parsed.sessions ?? {};
@@ -679,6 +803,12 @@ async function loadJsonData(dataDir, rankingPath) {
 
 async function initPostgres(pool) {
   await pool.query(`
+    create table if not exists app_state (
+      key text primary key,
+      value text not null,
+      updated_at timestamptz not null default now()
+    );
+
     create table if not exists users (
       id text primary key,
       nickname text not null,
@@ -698,6 +828,7 @@ async function initPostgres(pool) {
     create table if not exists rank_records (
       user_id text not null references users(id) on delete cascade,
       category text not null,
+      season_id text,
       lp integer not null default 0,
       wins integer not null default 0,
       draws integer not null default 0,
@@ -707,6 +838,22 @@ async function initPostgres(pool) {
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now(),
       primary key (user_id, category)
+    );
+
+    create table if not exists rank_record_snapshots (
+      season_id text not null,
+      user_id text not null references users(id) on delete cascade,
+      category text not null,
+      lp integer not null default 0,
+      wins integer not null default 0,
+      draws integer not null default 0,
+      losses integer not null default 0,
+      win_streak integer not null default 0,
+      loss_streak integer not null default 0,
+      created_at timestamptz not null,
+      updated_at timestamptz not null,
+      archived_at timestamptz not null default now(),
+      primary key (season_id, user_id, category)
     );
 
     create table if not exists sessions (
@@ -777,6 +924,7 @@ async function initPostgres(pool) {
   `);
   await pool.query(`alter table rank_records add column if not exists win_streak integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists loss_streak integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists season_id text`);
   try {
     await pool.query(`
       create unique index if not exists users_nickname_active_unique
@@ -790,10 +938,70 @@ async function initPostgres(pool) {
   await pool.query(`delete from sessions where expires_at <= now()`);
 }
 
+async function ensurePostgresRankSeason(pool, data, currentSeason) {
+  const state = await pool.query(`select value from app_state where key = 'rank_season'`);
+  const storedSeason = state.rows[0]?.value ?? null;
+  if (!storedSeason) {
+    await pool.query(`update rank_records set season_id = $1 where season_id is null`, [currentSeason]);
+    await pool.query(
+      `insert into app_state (key, value, updated_at)
+       values ('rank_season', $1, now())
+       on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at`,
+      [currentSeason],
+    );
+    data.rankSeason = currentSeason;
+    return;
+  }
+
+  if (storedSeason !== currentSeason) {
+    await archivePostgresRankSeason(pool, storedSeason, currentSeason, new Date().toISOString());
+    data.rankSeason = currentSeason;
+    return;
+  }
+
+  await pool.query(`update rank_records set season_id = $1 where season_id is null`, [currentSeason]);
+  data.rankSeason = currentSeason;
+}
+
+async function archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt) {
+  await pool.query("begin");
+  try {
+    await pool.query(
+      `insert into rank_record_snapshots
+         (season_id, user_id, category, lp, wins, draws, losses, win_streak, loss_streak, created_at, updated_at, archived_at)
+       select coalesce(season_id, $1), user_id, category, lp, wins, draws, losses, win_streak, loss_streak, created_at, updated_at, $2::timestamptz
+       from rank_records
+       on conflict (season_id, user_id, category) do update set
+         lp = excluded.lp,
+         wins = excluded.wins,
+         draws = excluded.draws,
+         losses = excluded.losses,
+         win_streak = excluded.win_streak,
+         loss_streak = excluded.loss_streak,
+         updated_at = excluded.updated_at,
+         archived_at = excluded.archived_at`,
+      [previousSeason, archivedAt],
+    );
+    await pool.query(`delete from rank_records`);
+    await pool.query(
+      `insert into app_state (key, value, updated_at)
+       values ('rank_season', $1, now())
+       on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at`,
+      [currentSeason],
+    );
+    await pool.query("commit");
+  } catch (error) {
+    await pool.query("rollback");
+    throw error;
+  }
+}
+
 async function loadPostgresData(pool, data) {
   data.users = {};
   data.identities = {};
   data.sessions = {};
+  data.rankSeason = getCurrentRankSeasonId();
+  data.rankSeasonArchive = {};
   data.players = { gomoku: {}, chess: {} };
   data.matches = {};
   data.reports = {};
@@ -829,6 +1037,9 @@ async function loadPostgresData(pool, data) {
     };
   }
 
+  const rankState = await pool.query(`select value from app_state where key = 'rank_season'`);
+  data.rankSeason = rankState.rows[0]?.value ?? getCurrentRankSeasonId();
+
   const ranks = await pool.query(`select * from rank_records`);
   for (const row of ranks.rows) {
     const user = data.users[row.user_id];
@@ -842,6 +1053,7 @@ async function loadPostgresData(pool, data) {
       losses: row.losses,
       winStreak: row.win_streak ?? 0,
       lossStreak: row.loss_streak ?? 0,
+      seasonId: row.season_id ?? data.rankSeason,
       createdAt: row.created_at?.toISOString?.() ?? row.created_at,
       updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
     };

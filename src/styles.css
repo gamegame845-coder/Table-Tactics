@@ -985,7 +985,8 @@ body {
 }
 
 .room-list.expanded {
-  max-height: min(52vh, 560px);
+  min-height: clamp(360px, 47vh, 520px);
+  max-height: min(68vh, 720px);
   gap: 10px;
 }
 
@@ -999,7 +1000,7 @@ body {
 }
 
 .room-empty.large {
-  min-height: 260px;
+  min-height: clamp(330px, 44vh, 500px);
   gap: 8px;
   text-align: center;
 }
@@ -1038,6 +1039,15 @@ body {
 .ranked-lobby .panel-heading svg {
   color: var(--tier);
   filter: drop-shadow(0 0 18px color-mix(in srgb, var(--tier) 42%, transparent));
+}
+
+.ranked-lobby .panel-heading em {
+  display: block;
+  margin-top: 5px;
+  color: rgba(244, 239, 228, 0.46);
+  font-size: 0.72rem;
+  font-style: normal;
+  font-weight: 850;
 }
 
 .ranked-lobby-body {

@@ -1972,6 +1972,7 @@ function getRankingSnapshot(category, playerId) {
   const leaderboard = getFullLeaderboard(category);
   const current = leaderboard.find((entry) => entry.id === playerId) ?? makeUnrankedCurrent(category, playerId);
   return {
+    season: store.getRankSeason(),
     leaderboard: leaderboard.slice(0, 100),
     current,
     cutlines: getCutlines(leaderboard),
