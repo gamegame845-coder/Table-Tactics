@@ -137,6 +137,19 @@ const mimeTypes = {
 assertRuntimeConfig();
 const store = await createStore({ dataDir, rankingPath });
 const data = store.data;
+const leaderboardCache = new Map();
+const EMPTY_ONLINE_USER_IDS = new Set();
+let leaderboardCacheVersion = 0;
+let lobbyBroadcastScheduled = false;
+
+function invalidateRankingCache(category = null) {
+  leaderboardCacheVersion += 1;
+  if (category) {
+    leaderboardCache.delete(category);
+    return;
+  }
+  leaderboardCache.clear();
+}
 
 function loadLocalEnv(filePath) {
   if (!existsSync(filePath)) {
@@ -272,6 +285,7 @@ async function handleHttpRequest(req, res) {
     const user = requireRequestUser(req);
     const body = await readJsonBody(req);
     const updated = await store.updateNickname(user.id, body.nickname);
+    invalidateRankingCache();
     broadcastLobby();
     sendJsonResponse(res, 200, {
       ok: true,
@@ -760,6 +774,7 @@ async function finishOAuthLogin(providerId, req, res, url) {
     providerUserId: profile.providerUserId,
     nickname: profile.nickname,
   });
+  invalidateRankingCache();
   await issueSession(res, user.id);
   redirect(res, "/");
 }
@@ -1166,8 +1181,7 @@ function buildRelationship(viewerId, targetUserId) {
 }
 
 function getPublicRank(category, userId) {
-  const leaderboard = getFullLeaderboard(category);
-  const entry = leaderboard.find((row) => row.id === userId) ?? makeUnrankedCurrent(category, userId);
+  const entry = getLeaderboardEntryBase(category, userId);
   return {
     category,
     rank: entry.rank,
@@ -1202,7 +1216,11 @@ async function handleMessage(client, message) {
     client.id = client.user?.id ?? "";
     client.name = client.user?.nickname ?? "Guest";
     if (client.user) {
+      const hadRankRecords = ["gomoku", "chess"].every((category) => data.players[category]?.[client.id]);
       await store.ensureAllRankRecords(client.id, client.name);
+      if (!hadRankRecords) {
+        invalidateRankingCache();
+      }
     }
     send(client.ws, {
       type: "hello",
@@ -1741,11 +1759,16 @@ async function finishRoom(room, result) {
 }
 
 function sendRoom(room) {
+  const onlineUserIds = getOnlineUserIds();
+  const rankingsByUserId = new Map();
   for (const [color, client] of Object.entries(room.players)) {
+    if (!rankingsByUserId.has(client.id)) {
+      rankingsByUserId.set(client.id, getRankingsFor(client.id, onlineUserIds));
+    }
     send(client.ws, {
       type: "room",
       room: serializeRoom(room, color),
-      rankings: getRankingsFor(client.id),
+      rankings: rankingsByUserId.get(client.id),
     });
   }
 }
@@ -1784,21 +1807,21 @@ async function applyRankedResult(room, result) {
     const record = await store.ensureRankRecord(client.id, room.category, client.name);
     participants.push({ color, client, record });
   }
+  invalidateRankingCache(room.category);
 
-  const beforeLeaderboard = getFullLeaderboard(room.category);
   const beforeEntries = new Map(
     participants.map(({ client }) => [
       client.id,
-      beforeLeaderboard.find((entry) => entry.id === client.id) ?? makeUnrankedCurrent(room.category, client.id),
+      getLeaderboardEntryBase(room.category, client.id),
     ]),
   );
 
   for (const { color, client, record } of participants) {
     const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
-    const playerEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id);
+    const playerEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id, EMPTY_ONLINE_USER_IDS);
     const opponent = participants.find((participant) => participant.client.id !== client.id);
     const opponentEntry = opponent
-      ? beforeEntries.get(opponent.client.id) ?? makeUnrankedCurrent(room.category, opponent.client.id)
+      ? beforeEntries.get(opponent.client.id) ?? makeUnrankedCurrent(room.category, opponent.client.id, EMPTY_ONLINE_USER_IDS)
       : null;
     await store.saveRankRecord(
       room.category,
@@ -1810,13 +1833,13 @@ async function applyRankedResult(room, result) {
       }),
     );
   }
+  invalidateRankingCache(room.category);
 
-  const afterLeaderboard = getFullLeaderboard(room.category);
   const promotions = {};
   const rankResults = {};
   for (const { client } of participants) {
-    const beforeEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id);
-    const afterEntry = afterLeaderboard.find((entry) => entry.id === client.id) ?? makeUnrankedCurrent(room.category, client.id);
+    const beforeEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id, EMPTY_ONLINE_USER_IDS);
+    const afterEntry = getLeaderboardEntryBase(room.category, client.id);
     const outcome = result.winner === "draw" ? "draw" : result.winner === room.colorsById[client.id] ? "win" : "loss";
     const placementCompleted = !beforeEntry.placement?.complete && Boolean(afterEntry.placement?.complete);
     rankResults[client.id] = {
@@ -2058,14 +2081,37 @@ async function recordFinishedMatch(room, result) {
 }
 
 function broadcastLobby() {
+  if (lobbyBroadcastScheduled) {
+    return;
+  }
+  lobbyBroadcastScheduled = true;
+  setImmediate(() => {
+    lobbyBroadcastScheduled = false;
+    flushLobbyBroadcast();
+  });
+}
+
+function flushLobbyBroadcast() {
+  const onlineUserIds = getOnlineUserIds();
+  const casualRooms = getCasualRoomSnapshot(onlineUserIds);
+  const onlineCount = onlineUserIds.size;
+  const rankingsByUserId = new Map();
+  const lobbyChatByUserId = new Map();
+
   for (const client of clients.values()) {
     if (client.id && client.ws.readyState === WebSocket.OPEN) {
+      if (!rankingsByUserId.has(client.id)) {
+        rankingsByUserId.set(client.id, getRankingsFor(client.id, onlineUserIds));
+      }
+      if (!lobbyChatByUserId.has(client.id)) {
+        lobbyChatByUserId.set(client.id, getLobbyChatSnapshot(client.id));
+      }
       send(client.ws, {
         type: "lobby",
-        rankings: getRankingsFor(client.id),
-        lobbyChat: getLobbyChatSnapshot(client.id),
-        casualRooms: getCasualRoomSnapshot(),
-        onlineCount: getOnlineUserCount(),
+        rankings: rankingsByUserId.get(client.id),
+        lobbyChat: lobbyChatByUserId.get(client.id),
+        casualRooms,
+        onlineCount,
       });
     }
   }
@@ -2191,27 +2237,27 @@ function sanitizeChatBody(value) {
     .slice(0, CHAT_BODY_LIMIT);
 }
 
-function getRankingsFor(playerId) {
+function getRankingsFor(playerId, onlineUserIds = getOnlineUserIds()) {
   return {
-    gomoku: getRankingSnapshot("gomoku", playerId),
-    chess: getRankingSnapshot("chess", playerId),
+    gomoku: getRankingSnapshot("gomoku", playerId, onlineUserIds),
+    chess: getRankingSnapshot("chess", playerId, onlineUserIds),
   };
 }
 
-function getRankingSnapshot(category, playerId) {
-  const leaderboard = getFullLeaderboard(category);
-  const current = leaderboard.find((entry) => entry.id === playerId) ?? makeUnrankedCurrent(category, playerId);
+function getRankingSnapshot(category, playerId, onlineUserIds = getOnlineUserIds()) {
+  const leaderboardData = getLeaderboardData(category);
+  const current = getLeaderboardEntry(category, playerId, onlineUserIds);
   return {
     season: store.getRankSeason(),
-    leaderboard: leaderboard.slice(0, 100),
+    leaderboard: leaderboardData.top100.map((entry) => withOnlineStatus(entry, onlineUserIds)),
     current,
-    cutlines: getCutlines(leaderboard),
-    distribution: getDistribution(leaderboard),
+    cutlines: leaderboardData.cutlines,
+    distribution: leaderboardData.distribution,
     pointLabel: POINT_LABEL,
   };
 }
 
-function getCasualRoomSnapshot() {
+function getCasualRoomSnapshot(onlineUserIds = getOnlineUserIds()) {
   const snapshot = { gomoku: [], chess: [] };
   const now = Date.now();
   for (const room of casualRooms.values()) {
@@ -2220,7 +2266,7 @@ function getCasualRoomSnapshot() {
       casualRooms.delete(room.id);
       continue;
     }
-    const participants = [serializeCasualRoomParticipant(host, room.category)];
+    const participants = [serializeCasualRoomParticipant(host, room.category, onlineUserIds)];
     snapshot[room.category].push({
       id: room.id,
       category: room.category,
@@ -2239,7 +2285,7 @@ function getCasualRoomSnapshot() {
     }
     const participants = Object.values(room.players)
       .filter((client) => client?.ws.readyState === WebSocket.OPEN)
-      .map((client) => serializeCasualRoomParticipant(client, room.category));
+      .map((client) => serializeCasualRoomParticipant(client, room.category, onlineUserIds));
     const primaryPlayer = room.players.black ?? room.players.white;
     const primaryParticipant = participants[0];
     snapshot[room.category].push({
@@ -2265,8 +2311,8 @@ function getCasualRoomSnapshot() {
   return snapshot;
 }
 
-function serializeCasualRoomParticipant(client, category) {
-  const entry = getFullLeaderboard(category).find((row) => row.id === client.id) ?? makeUnrankedCurrent(category, client.id);
+function serializeCasualRoomParticipant(client, category, onlineUserIds = getOnlineUserIds()) {
+  const entry = getLeaderboardEntry(category, client.id, onlineUserIds);
   return {
     id: client.id,
     name: client.name,
@@ -2299,8 +2345,8 @@ function findWaitingCasualRoomHost(playerId, roomId) {
 }
 
 function canRankedMatch(a, b, category) {
-  const aEntry = getFullLeaderboard(category).find((entry) => entry.id === a.id) ?? makeUnrankedCurrent(category, a.id);
-  const bEntry = getFullLeaderboard(category).find((entry) => entry.id === b.id) ?? makeUnrankedCurrent(category, b.id);
+  const aEntry = getLeaderboardEntryBase(category, a.id);
+  const bEntry = getLeaderboardEntryBase(category, b.id);
   const aTierIndex = getMatchTierIndex(aEntry);
   const bTierIndex = getMatchTierIndex(bEntry);
   const tierGap = Math.abs(aTierIndex - bTierIndex);
@@ -2335,9 +2381,14 @@ function getMatchTierIndex(entry) {
   return getTierIndex(getTier(entry?.lp ?? 0, entry?.rank ?? Number.POSITIVE_INFINITY).name);
 }
 
-function getFullLeaderboard(category) {
+function getLeaderboardData(category) {
+  const seasonId = store.getRankSeason().id;
+  const cached = leaderboardCache.get(category);
+  if (cached && cached.version === leaderboardCacheVersion && cached.seasonId === seasonId) {
+    return cached;
+  }
+
   const humans = Object.values(data.players[category] ?? {});
-  const onlineUserIds = getOnlineUserIds();
   const rows = humans
     .map((entry) => ({
       id: entry.id,
@@ -2349,7 +2400,6 @@ function getFullLeaderboard(category) {
       winStreak: entry.winStreak ?? 0,
       lossStreak: entry.lossStreak ?? 0,
       placement: getPlacementSummary(entry),
-      online: onlineUserIds.has(entry.id),
     }))
     .sort((a, b) => {
       const aUnranked = !a.placement.complete;
@@ -2366,14 +2416,47 @@ function getFullLeaderboard(category) {
       return a.losses - b.losses;
     });
 
-  return rows.map((entry, index) => ({
+  const rankedRows = rows.map((entry, index) => ({
     ...entry,
     rank: index + 1,
     tier: getDisplayTier(entry, index + 1),
   }));
+  const leaderboardData = {
+    version: leaderboardCacheVersion,
+    seasonId,
+    rows: rankedRows,
+    top100: rankedRows.slice(0, 100),
+    byId: new Map(rankedRows.map((entry) => [entry.id, entry])),
+    cutlines: getCutlines(rankedRows),
+    distribution: getDistribution(rankedRows),
+  };
+  leaderboardCache.set(category, leaderboardData);
+  return leaderboardData;
 }
 
-function makeUnrankedCurrent(category, playerId) {
+function getLeaderboardEntryBase(category, playerId) {
+  const leaderboardData = getLeaderboardData(category);
+  return leaderboardData.byId.get(playerId) ?? makeUnrankedCurrent(category, playerId, EMPTY_ONLINE_USER_IDS);
+}
+
+function getLeaderboardEntry(category, playerId, onlineUserIds = getOnlineUserIds()) {
+  const entry = getLeaderboardEntryBase(category, playerId);
+  return withOnlineStatus(entry, onlineUserIds);
+}
+
+function getFullLeaderboard(category) {
+  const onlineUserIds = getOnlineUserIds();
+  return getLeaderboardData(category).rows.map((entry) => withOnlineStatus(entry, onlineUserIds));
+}
+
+function withOnlineStatus(entry, onlineUserIds = getOnlineUserIds()) {
+  return {
+    ...entry,
+    online: onlineUserIds.has(entry.id),
+  };
+}
+
+function makeUnrankedCurrent(category, playerId, onlineUserIds = getOnlineUserIds()) {
   const user = data.users[playerId];
   const record = data.players[category]?.[playerId] ?? {
     id: playerId,
@@ -2386,13 +2469,13 @@ function makeUnrankedCurrent(category, playerId) {
     lossStreak: 0,
   };
   const placement = getPlacementSummary(record);
-  const rank = getFullLeaderboard(category).length + 1;
+  const rank = getLeaderboardData(category).rows.length + 1;
   return {
     ...record,
     rank,
     tier: getDisplayTier({ ...record, placement }, rank),
     placement,
-    online: getOnlineUserIds().has(playerId),
+    online: onlineUserIds.has(playerId),
   };
 }
 
