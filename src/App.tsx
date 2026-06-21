@@ -1227,6 +1227,14 @@ function getRecordTotal(record: MatchRecordStats) {
   return record.wins + record.draws + record.losses;
 }
 
+function getRecordWinRate(record: MatchRecordStats) {
+  const total = getRecordTotal(record);
+  if (total === 0) {
+    return "-";
+  }
+  return `${Math.round((record.wins / total) * 100)}%`;
+}
+
 function getRecordStats(record: MatchRecordStats) {
   return [
     { label: "전", value: getRecordTotal(record) },
@@ -1560,7 +1568,11 @@ function ProfileDetailPage({
                 <div className="profile-total-lp">
                   <span>{recordScope === "ranked" ? "총 LP" : selectedRecordLabel}</span>
                   <strong>{recordScope === "ranked" ? profile.totals.lp : `${getRecordTotal(selectedRecords)}전`}</strong>
-                  <em>{recordScope === "ranked" ? `${getRecordTotal(selectedRecords)}전` : `${profile.totals.lp} LP`}</em>
+                  <em>
+                    {recordScope === "ranked"
+                      ? `${getRecordTotal(selectedRecords)}전`
+                      : `승률 ${getRecordWinRate(selectedRecords)}`}
+                  </em>
                 </div>
                 <RecordStrip
                   className="profile-total-record"
@@ -1586,7 +1598,7 @@ function ProfileDetailPage({
                   <p>
                     {recordScope === "ranked"
                       ? `#${rank.rank} · ${rank.lp} ${POINT_LABEL}`
-                      : `${rank.tier.name} · ${rank.lp} ${POINT_LABEL}`}
+                      : `${selectedRecordLabel} · 승률 ${getRecordWinRate(categoryRecord)}`}
                   </p>
                   <RecordStrip
                     className="profile-rank-record"

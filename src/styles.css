@@ -1376,17 +1376,18 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.052), rgba(255, 255, 255, 0.025)),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.046), rgba(255, 255, 255, 0.02)),
     rgba(255, 255, 255, 0.035);
 }
 
 .record-strip-item {
   position: relative;
-  display: grid;
-  min-height: 42px;
-  place-items: center;
-  gap: 2px;
-  padding: 7px 5px;
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px;
 }
 
 .record-strip-item + .record-strip-item::before {
@@ -1401,14 +1402,14 @@ body {
 
 .record-strip-item strong {
   color: #fff4d8;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 950;
   line-height: 1;
 }
 
 .record-strip-item span {
   color: rgba(244, 239, 228, 0.5);
-  font-size: 0.65rem;
+  font-size: 0.64rem;
   font-weight: 900;
   line-height: 1;
 }
@@ -2693,7 +2694,7 @@ body {
 }
 
 .profile-rank-record .record-strip-item {
-  min-height: 46px;
+  min-height: 36px;
   padding: 6px 4px;
 }
 
