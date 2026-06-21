@@ -2335,8 +2335,8 @@ body {
   grid-template-columns: 38px 1fr auto;
   align-items: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 7px 9px;
+  min-height: 46px;
+  padding: 8px 10px;
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 8px;
   color: inherit;
@@ -2420,7 +2420,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 32px;
+  min-height: 34px;
   padding: 6px 8px;
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 8px;
@@ -2436,7 +2436,7 @@ body {
   overflow: hidden;
   color: rgba(244, 239, 228, 0.68);
   font-family: var(--profile-tier-font);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 900;
   letter-spacing: 0;
   text-overflow: ellipsis;
@@ -2460,7 +2460,7 @@ body {
 .distribution-row {
   --tier: #d7b46a;
   display: grid;
-  grid-template-columns: 86px 1fr 28px;
+  grid-template-columns: 92px 1fr 28px;
   align-items: center;
   gap: 8px;
 }
@@ -2476,6 +2476,7 @@ body {
 .distribution-row span {
   overflow: hidden;
   color: rgba(244, 239, 228, 0.64);
+  font-size: 0.75rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
