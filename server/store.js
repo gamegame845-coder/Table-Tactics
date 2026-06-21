@@ -25,7 +25,7 @@ const NICKNAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 const KOREA_TIME_OFFSET_MS = 9 * 60 * 60 * 1000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const RANK_PLACEMENT_SCHEMA_KEY = "rank_placement_schema";
-const RANK_PLACEMENT_SCHEMA_VERSION = "v1";
+const RANK_PLACEMENT_SCHEMA_VERSION = "v2";
 const PLACEMENT_MATCHES = 6;
 const PLACEMENT_MAX_LP = 499;
 const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
@@ -848,21 +848,29 @@ function normalizeRankPlacementFields(record) {
   const played = clampPlacementNumber((record.wins ?? 0) + (record.draws ?? 0) + (record.losses ?? 0), 0, Number.MAX_SAFE_INTEGER);
 
   if (!hadPlacementState) {
-    record.placementComplete = played > 0 || (record.lp ?? 0) > 0;
+    record.placementComplete = played >= PLACEMENT_MATCHES;
   }
 
   record.placementGames = clampPlacementNumber(
-    record.placementGames ?? (record.placementComplete ? Math.min(PLACEMENT_MATCHES, Math.max(played, PLACEMENT_MATCHES)) : 0),
+    record.placementGames ?? Math.min(PLACEMENT_MATCHES, played),
     0,
     PLACEMENT_MATCHES,
   );
-  record.placementWins = clampPlacementNumber(record.placementWins ?? Math.min(record.wins ?? 0, record.placementGames), 0, PLACEMENT_MATCHES);
-  record.placementDraws = clampPlacementNumber(record.placementDraws ?? 0, 0, PLACEMENT_MATCHES);
-  record.placementLosses = clampPlacementNumber(record.placementLosses ?? 0, 0, PLACEMENT_MATCHES);
+  if (played < PLACEMENT_MATCHES) {
+    record.placementGames = Math.min(record.placementGames, played);
+    record.placementComplete = false;
+  }
+  record.placementWins = clampPlacementNumber(record.placementWins ?? Math.min(record.wins ?? 0, record.placementGames), 0, record.placementGames);
+  record.placementDraws = clampPlacementNumber(record.placementDraws ?? 0, 0, Math.max(0, record.placementGames - record.placementWins));
+  record.placementLosses = clampPlacementNumber(
+    record.placementLosses ?? 0,
+    0,
+    Math.max(0, record.placementGames - record.placementWins - record.placementDraws),
+  );
   record.placementMoveScore = clampPlacementNumber(record.placementMoveScore ?? 0, -PLACEMENT_MATCHES * 6, PLACEMENT_MATCHES * 18);
   record.placementOpponentScore = clampPlacementNumber(record.placementOpponentScore ?? 0, 0, PLACEMENT_OPPONENT_SCORE_CAP);
   record.placementTotalMoves = clampPlacementNumber(record.placementTotalMoves ?? 0, 0, Number.MAX_SAFE_INTEGER);
-  record.placementComplete = Boolean(record.placementComplete);
+  record.placementComplete = Boolean(record.placementComplete) && record.placementGames >= PLACEMENT_MATCHES;
   record.placementBaseLp = clampPlacementNumber(record.placementBaseLp ?? 0, 0, PLACEMENT_MAX_LP);
   record.placementPreviousLp = clampPlacementNumber(record.placementPreviousLp ?? 0, 0, Number.MAX_SAFE_INTEGER);
 }
@@ -875,7 +883,7 @@ function migrateLegacyRankPlacementRecords(players) {
       }
       const played = clampPlacementNumber((record.wins ?? 0) + (record.draws ?? 0) + (record.losses ?? 0), 0, Number.MAX_SAFE_INTEGER);
       if (record.placementComplete == null) {
-        record.placementComplete = played > 0 || (record.lp ?? 0) > 0;
+        record.placementComplete = played >= PLACEMENT_MATCHES;
       }
       normalizeRankPlacementFields(record);
     }
@@ -1170,15 +1178,40 @@ async function migratePostgresRankPlacementRecords(pool) {
   }
 
   await pool.query(
+    `with placement_totals as (
+       select
+         user_id,
+         category,
+         least(greatest(wins + draws + losses, 0), $1) as games,
+         least(wins, least(greatest(wins + draws + losses, 0), $1)) as wins
+       from rank_records
+       where wins + draws + losses < $1
+     )
+     update rank_records
+     set placement_complete = false,
+         placement_games = placement_totals.games,
+         placement_wins = placement_totals.wins,
+         placement_draws = least(rank_records.draws, greatest(0, placement_totals.games - placement_totals.wins)),
+         placement_losses = least(
+           rank_records.losses,
+           greatest(0, placement_totals.games - placement_totals.wins - least(rank_records.draws, greatest(0, placement_totals.games - placement_totals.wins)))
+         ),
+         placement_previous_lp = greatest(placement_previous_lp, lp)
+     from placement_totals
+     where rank_records.user_id = placement_totals.user_id
+       and rank_records.category = placement_totals.category`,
+    [PLACEMENT_MATCHES],
+  );
+
+  await pool.query(
     `update rank_records
      set placement_complete = true,
          placement_games = $1,
          placement_wins = least(wins, $1),
          placement_draws = least(draws, greatest(0, $1 - least(wins, $1))),
          placement_losses = least(losses, greatest(0, $1 - least(wins, $1) - least(draws, greatest(0, $1 - least(wins, $1))))),
-         placement_previous_lp = lp
-     where placement_complete = false
-       and (lp > 0 or wins + draws + losses > 0)`,
+         placement_previous_lp = greatest(placement_previous_lp, lp)
+     where wins + draws + losses >= $1`,
     [PLACEMENT_MATCHES],
   );
   await upsertPostgresAppState(pool, RANK_PLACEMENT_SCHEMA_KEY, RANK_PLACEMENT_SCHEMA_VERSION);
