@@ -172,6 +172,14 @@ type RankResultNotice = {
   placementCompleted?: boolean;
 };
 
+type PlacementNotice = {
+  category: GameCategory;
+  tier: Tier;
+  lp: number;
+  rank: number;
+  placement: PlacementSummary;
+};
+
 type OnlineRankings = Record<GameCategory, RankingSnapshot>;
 
 type ChatMessage = {
@@ -326,6 +334,7 @@ type OnlineClient = {
   directMessages: DirectMessage[];
   friendRequests: PublicProfile[];
   promotionNotice: RankPromotionNotice | null;
+  placementNotice: PlacementNotice | null;
   error: string | null;
   login: (provider: AuthProviderId) => void;
   logout: () => void;
@@ -346,6 +355,7 @@ type OnlineClient = {
   cancelQueue: () => void;
   leaveRoom: () => void;
   dismissPromotionNotice: () => void;
+  dismissPlacementNotice: () => void;
   sendGomokuMove: (row: number, col: number) => void;
   sendChessMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
   resign: () => void;
@@ -754,6 +764,12 @@ function App() {
           />
         ) : (
           <>
+            {online.placementNotice && (
+              <PlacementNoticeModal
+                notice={online.placementNotice}
+                onDismiss={online.dismissPlacementNotice}
+              />
+            )}
             {online.promotionNotice && (
               <PromotionNotice
                 notice={online.promotionNotice}
@@ -1108,6 +1124,64 @@ function PromotionNotice({
   );
 }
 
+function PlacementNoticeModal({
+  notice,
+  onDismiss,
+}: {
+  notice: PlacementNotice;
+  onDismiss: () => void;
+}) {
+  const soundPlayedRef = useRef(false);
+
+  useEffect(() => {
+    if (soundPlayedRef.current) {
+      return;
+    }
+    soundPlayedRef.current = true;
+    playPlacementCompleteSound();
+  }, []);
+
+  const winRate = getPlacementWinRate(notice.placement);
+  return (
+    <div className="notice-modal-backdrop rank-change-backdrop" role="dialog" aria-modal="true">
+      <section
+        className="promotion-notice-card placement-result-card"
+        style={{ "--tier": notice.tier.accent } as React.CSSProperties}
+      >
+        <div className="promotion-medal placement-medal">
+          <Trophy size={27} />
+        </div>
+        <div>
+          <span>{notice.category === "gomoku" ? "Gomoku Placement" : "Chess Placement"}</span>
+          <strong>{notice.tier.name} 배치 완료</strong>
+          <p>
+            6게임 배치 평가 결과 {notice.lp} {POINT_LABEL}로 {notice.tier.name} 티어에 배치되었습니다.
+            {notice.rank ? ` 현재 #${notice.rank}` : ""}
+          </p>
+        </div>
+        <div className="placement-result-grid">
+          <div>
+            <span>전적</span>
+            <strong>{formatPlacementRecord(notice.placement)}</strong>
+          </div>
+          <div>
+            <span>승률</span>
+            <strong>{winRate}%</strong>
+          </div>
+          <div>
+            <span>빠른 승리 보정</span>
+            <strong>{notice.placement.moveScore >= 0 ? "+" : ""}{notice.placement.moveScore}</strong>
+          </div>
+        </div>
+        <button className="rank-change-confirm" onClick={onDismiss}>
+          <Check size={16} />
+          확인
+        </button>
+      </section>
+    </div>
+  );
+}
+
 function getLiveRoomAgeSeconds(room: CasualRoomSummary, now: number) {
   return Math.max(0, Math.floor(room.ageSeconds + (now - room.snapshotAt) / 1000));
 }
@@ -1243,6 +1317,7 @@ function RankedMatchPanel({
 }) {
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
+  const projectedTier = placement ? getPlacementProjectedTier(placement) : null;
   return (
     <section className="ranked-lobby lobby-card" style={{ "--tier": currentEntry.tier.accent } as React.CSSProperties}>
       <div className="panel-heading">
@@ -1253,26 +1328,49 @@ function RankedMatchPanel({
         </div>
         <Trophy size={26} />
       </div>
-      <div className="ranked-lobby-body">
-        <div>
-          <span>{isPlacement ? "배치 기준 LP" : "현재 LP"}</span>
-          <strong>{currentEntry.rp} {POINT_LABEL}</strong>
-        </div>
-        <div>
-          <span>{isPlacement ? "배치 진행" : "승급 조건"}</span>
-          <strong>{rankTarget}</strong>
-        </div>
-      </div>
       {placement && !placement.complete ? (
-        <div className="placement-summary-card">
-          <div>
-            <span>배치 평가</span>
-            <strong>{placement.games}/{placement.required}</strong>
+        <>
+          <div className="placement-lobby-intro">
+            <span>Placement Evaluation</span>
+            <strong>배치 평가 진행 중</strong>
+            <p>6게임 동안 전적, 승률, 빠른 정상 승리 기록을 반영해 최대 Emerald까지 배치됩니다.</p>
           </div>
-          <p>6게임 후 승률과 빠른 정상 승리 기록을 반영해 최대 Emerald까지 배치됩니다.</p>
-        </div>
+          <div className="placement-lobby-stats">
+            <div>
+              <span>전적</span>
+              <strong>{formatPlacementRecord(placement)}</strong>
+            </div>
+            <div>
+              <span>승률</span>
+              <strong>{getPlacementWinRate(placement)}%</strong>
+            </div>
+            <div>
+              <span>예상 티어</span>
+              <strong>{projectedTier?.name ?? "Bronze"}</strong>
+            </div>
+          </div>
+          <div className="placement-summary-card">
+            <div>
+              <span>배치 진행</span>
+              <strong>{placement.games}/{placement.required}</strong>
+            </div>
+            <p>현재 성과 기준 예상이며, 남은 경기 결과에 따라 배치 티어가 달라질 수 있습니다.</p>
+          </div>
+        </>
       ) : (
-        <p>브론즈부터 다이아몬드까지는 100 LP 단위로 승급하며, 마스터 이상은 상위권 상대평가로 그랜드마스터와 챌린저가 결정됩니다. 진영은 시작 시 서버가 랜덤 배정합니다.</p>
+        <>
+          <div className="ranked-lobby-body">
+            <div>
+              <span>현재 LP</span>
+              <strong>{currentEntry.rp} {POINT_LABEL}</strong>
+            </div>
+            <div>
+              <span>승급 조건</span>
+              <strong>{rankTarget}</strong>
+            </div>
+          </div>
+          <p>브론즈부터 다이아몬드까지는 100 LP 단위로 승급하며, 마스터 이상은 상위권 상대평가로 그랜드마스터와 챌린저가 결정됩니다. 진영은 시작 시 서버가 랜덤 배정합니다.</p>
+        </>
       )}
       {online.queueStatus === "waiting" && (
         <div className="queue-banner">
@@ -3409,6 +3507,7 @@ function useOnlineClient(): OnlineClient {
   const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
   const [friendRequests, setFriendRequests] = useState<PublicProfile[]>([]);
   const [promotionNotice, setPromotionNotice] = useState<RankPromotionNotice | null>(null);
+  const [placementNotice, setPlacementNotice] = useState<PlacementNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const sendJson = useCallback((payload: unknown) => {
@@ -3450,6 +3549,7 @@ function useOnlineClient(): OnlineClient {
       setRankings(null);
       setFriendRequests([]);
       setPromotionNotice(null);
+      setPlacementNotice(null);
     } finally {
       setAuthLoading(false);
     }
@@ -3491,6 +3591,7 @@ function useOnlineClient(): OnlineClient {
           setDirectMessages([]);
           setFriendRequests([]);
           setPromotionNotice(null);
+          setPlacementNotice(null);
           setPlayerNameState("Guest");
         }
       }
@@ -3694,6 +3795,7 @@ function useOnlineClient(): OnlineClient {
     directMessages,
     friendRequests,
     promotionNotice,
+    placementNotice,
     error,
     login: (provider) => {
       window.location.href = `/auth/${provider}/start`;
@@ -3728,6 +3830,7 @@ function useOnlineClient(): OnlineClient {
       }
       setRoom(null);
       setPromotionNotice(null);
+      setPlacementNotice(null);
       if (sendJson({ type: "queue", category, mode })) {
         setQueueStatus("waiting");
       }
@@ -3739,6 +3842,7 @@ function useOnlineClient(): OnlineClient {
       }
       setRoom(null);
       setPromotionNotice(null);
+      setPlacementNotice(null);
       if (sendJson({ type: "createCasualRoom", category })) {
         setQueueStatus("room");
       }
@@ -3750,6 +3854,7 @@ function useOnlineClient(): OnlineClient {
       }
       setRoom(null);
       setPromotionNotice(null);
+      setPlacementNotice(null);
       sendJson({ type: "joinCasualRoom", roomId });
     },
     reportUser: async (reportedUserId, matchId, reasons = ["cheating"], detail) => {
@@ -3860,7 +3965,15 @@ function useOnlineClient(): OnlineClient {
       setQueueStatus("idle");
     },
     leaveRoom: () => {
-      if (room?.promotion) {
+      if (room?.rankResult?.placementCompleted && room.rankResult.placement) {
+        setPlacementNotice({
+          category: room.rankResult.category,
+          tier: room.rankResult.tier,
+          lp: room.rankResult.lp,
+          rank: room.rankResult.rank,
+          placement: room.rankResult.placement,
+        });
+      } else if (room?.promotion) {
         setPromotionNotice(room.promotion);
       }
       setRoom(null);
@@ -3868,6 +3981,9 @@ function useOnlineClient(): OnlineClient {
     },
     dismissPromotionNotice: () => {
       setPromotionNotice(null);
+    },
+    dismissPlacementNotice: () => {
+      setPlacementNotice(null);
     },
     sendGomokuMove: (row, col) => {
       sendJson({ type: "move", row, col });
@@ -4274,6 +4390,53 @@ function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
   }
 }
 
+function playPlacementCompleteSound() {
+  const AudioContextClass =
+    window.AudioContext ??
+    (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextClass) {
+    return;
+  }
+
+  try {
+    const context = new AudioContextClass();
+    const now = context.currentTime;
+    const master = context.createGain();
+    const filter = context.createBiquadFilter();
+    const compressor = context.createDynamicsCompressor();
+    const frequencies = [196, 246.94, 329.63, 392, 523.25];
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1480, now);
+    filter.frequency.exponentialRampToValueAtTime(760, now + 0.95);
+    master.gain.setValueAtTime(0.0001, now);
+    master.gain.exponentialRampToValueAtTime(SITE_EFFECT_VOLUME, now + 0.045);
+    master.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
+
+    frequencies.forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const voiceGain = context.createGain();
+      oscillator.type = index % 2 === 0 ? "triangle" : "sine";
+      oscillator.frequency.setValueAtTime(frequency, now + index * 0.055);
+      oscillator.frequency.exponentialRampToValueAtTime(frequency * 1.045, now + 0.72);
+      voiceGain.gain.setValueAtTime(0.0001, now);
+      voiceGain.gain.exponentialRampToValueAtTime(SITE_EFFECT_VOICE_VOLUME / frequencies.length, now + 0.06 + index * 0.045);
+      voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+      oscillator.connect(voiceGain);
+      voiceGain.connect(filter);
+      oscillator.start(now + index * 0.055);
+      oscillator.stop(now + 1.08);
+    });
+
+    filter.connect(master);
+    master.connect(compressor);
+    compressor.connect(context.destination);
+    window.setTimeout(() => void context.close().catch(() => {}), 1250);
+  } catch {
+    // Browsers can block audio until a user gesture; silently skip in that case.
+  }
+}
+
 function normalizeCasualRoomList(value: unknown, category: GameCategory): CasualRoomSummary[] {
   if (!Array.isArray(value)) {
     return [];
@@ -4466,6 +4629,50 @@ function getRankTarget(entry: LeaderboardEntry) {
   }
 
   return "최상위권 유지 중";
+}
+
+function formatPlacementRecord(placement: PlacementSummary) {
+  return `${placement.wins}승 ${placement.draws}무 ${placement.losses}패`;
+}
+
+function getPlacementWinRate(placement: PlacementSummary) {
+  const played = placement.wins + placement.draws + placement.losses;
+  if (!played) {
+    return 0;
+  }
+  return Math.round((placement.wins / played) * 100);
+}
+
+function getPlacementProjectedTier(placement: PlacementSummary) {
+  return getTier(getPlacementProjectedLp(placement));
+}
+
+function getPlacementProjectedLp(placement: PlacementSummary) {
+  const played = Math.max(1, placement.wins + placement.draws + placement.losses);
+  const winRate = placement.wins / played;
+  const outcomeScore = placement.wins * 55 + placement.draws * 22 - placement.losses * 18;
+  const rawLp =
+    placement.baseLp +
+    outcomeScore +
+    placement.moveScore +
+    getPlacementWinRateBonus(winRate);
+  return Math.min(placement.maxLp, Math.max(0, Math.round(rawLp)));
+}
+
+function getPlacementWinRateBonus(winRate: number) {
+  if (winRate >= 1) {
+    return 65;
+  }
+  if (winRate >= 5 / 6) {
+    return 60;
+  }
+  if (winRate >= 4 / 6) {
+    return 30;
+  }
+  if (winRate >= 0.5) {
+    return 10;
+  }
+  return 0;
 }
 
 function formatChatTime(value: string) {
