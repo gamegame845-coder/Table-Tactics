@@ -247,12 +247,27 @@ type AuthUser = {
   canChangeNickname: boolean;
 };
 
+type CasualRoomStatus = "waiting" | "playing";
+
+type CasualRoomParticipant = {
+  id: string;
+  name: string;
+  tier: string;
+  rank: number;
+  lp: number;
+};
+
 type CasualRoomSummary = {
   id: string;
   category: GameCategory;
+  status: CasualRoomStatus;
   hostId: string;
   hostName: string;
   ageSeconds: number;
+  snapshotAt: number;
+  playerCount: number;
+  capacity: number;
+  participants: CasualRoomParticipant[];
 };
 
 type CasualRooms = Record<GameCategory, CasualRoomSummary[]>;
@@ -1061,6 +1076,24 @@ function PromotionNotice({
   );
 }
 
+function getLiveRoomAgeSeconds(room: CasualRoomSummary, now: number) {
+  return Math.max(0, Math.floor(room.ageSeconds + (now - room.snapshotAt) / 1000));
+}
+
+function formatRoomElapsed(seconds: number) {
+  const safeSeconds = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(safeSeconds / 60);
+  const remainingSeconds = safeSeconds % 60;
+  return `${minutes}분 ${remainingSeconds}초`;
+}
+
+function formatWaitingRoomAge(seconds: number) {
+  if (seconds < 60) {
+    return "방금 생성";
+  }
+  return `${Math.floor(seconds / 60)}분 대기`;
+}
+
 function CasualRoomBrowser({
   rooms,
   online,
@@ -1070,6 +1103,14 @@ function CasualRoomBrowser({
   online: OnlineClient;
   category: GameCategory;
 }) {
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [profileRoomId, setProfileRoomId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   return (
     <section className="room-browser lobby-card">
       <div className="panel-heading">
@@ -1082,20 +1123,66 @@ function CasualRoomBrowser({
       <div className={`room-list expanded ${rooms.length > 0 ? "has-rooms" : "is-empty"}`}>
         {rooms.length > 0 ? (
           rooms.map((room) => {
-            const isOwnRoom = room.hostId === online.playerId;
+            const elapsedSeconds = getLiveRoomAgeSeconds(room, nowTick);
+            const isWaiting = room.status === "waiting";
+            const isOwnWaitingRoom = isWaiting && room.hostId === online.playerId;
+            const showProfiles = profileRoomId === room.id;
+            const participantNames = room.participants.map((participant) => participant.name).join(" vs ");
             return (
-              <div className={`room-row ${isOwnRoom ? "own" : ""}`} key={room.id}>
-                <div>
-                  <strong>{room.hostName}</strong>
-                  <span>{room.ageSeconds < 60 ? "방금 생성" : `${Math.floor(room.ageSeconds / 60)}분 대기`}</span>
+              <div
+                className={`room-row ${room.status === "playing" ? "playing" : ""} ${isOwnWaitingRoom ? "waiting-owned" : ""}`}
+                key={room.id}
+              >
+                <div className="room-main">
+                  <strong>{participantNames || room.hostName}</strong>
+                  <span className="room-subtitle">
+                    {room.status === "playing"
+                      ? `진행 중 · ${formatRoomElapsed(elapsedSeconds)}`
+                      : isOwnWaitingRoom
+                        ? `내가 만든 방 · ${formatWaitingRoomAge(elapsedSeconds)}`
+                        : formatWaitingRoomAge(elapsedSeconds)}
+                  </span>
                 </div>
-                <button
-                  onClick={() => online.joinCasualRoom(room.id)}
-                  disabled={isOwnRoom || !online.authenticated || !online.connected || online.queueStatus !== "idle"}
-                >
-                  {isOwnRoom ? <Clock size={15} /> : <DoorOpen size={15} />}
-                  입장
-                </button>
+                <div className="room-meta">
+                  <div
+                    className="room-occupancy"
+                    tabIndex={0}
+                    onFocus={() => setProfileRoomId(room.id)}
+                    onBlur={() => setProfileRoomId(null)}
+                    onMouseEnter={() => setProfileRoomId(room.id)}
+                    onMouseLeave={() => setProfileRoomId(null)}
+                    aria-label={`${room.playerCount}명 접속 중`}
+                  >
+                    <Users size={14} />
+                    <span>{room.playerCount}/{room.capacity}</span>
+                  </div>
+                  {isWaiting ? (
+                    <button
+                      onClick={() => online.joinCasualRoom(room.id)}
+                      disabled={isOwnWaitingRoom || !online.authenticated || !online.connected || online.queueStatus !== "idle"}
+                    >
+                      {isOwnWaitingRoom ? <Clock size={15} /> : <DoorOpen size={15} />}
+                      {isOwnWaitingRoom ? "대기 중" : "입장"}
+                    </button>
+                  ) : (
+                    <span className="room-status-pill">
+                      <Swords size={14} />
+                      대국 중
+                    </span>
+                  )}
+                </div>
+                {showProfiles && room.participants.length > 0 && (
+                  <div className="room-profile-strip">
+                    {room.participants.map((participant) => (
+                      <div className="room-profile-mini" key={participant.id}>
+                        <strong>{participant.name}</strong>
+                        <span>
+                          {participant.tier} · {participant.rank > 0 ? `#${participant.rank}` : "Unranked"} · {participant.lp} {POINT_LABEL}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })
@@ -4102,8 +4189,18 @@ function normalizeCasualRoomList(value: unknown, category: GameCategory): Casual
     return [];
   }
 
+  const snapshotAt = Date.now();
   return value.flatMap((item) => {
-    const room = item as Partial<CasualRoomSummary>;
+    const room = item as {
+      id?: unknown;
+      status?: unknown;
+      hostId?: unknown;
+      hostName?: unknown;
+      ageSeconds?: unknown;
+      playerCount?: unknown;
+      capacity?: unknown;
+      participants?: unknown;
+    };
     if (
       typeof room.id !== "string" ||
       typeof room.hostId !== "string" ||
@@ -4112,16 +4209,73 @@ function normalizeCasualRoomList(value: unknown, category: GameCategory): Casual
       return [];
     }
 
+    const status: CasualRoomStatus = room.status === "playing" ? "playing" : "waiting";
+    const capacity = normalizeRoomCount(room.capacity, 2, 1);
+    const participants = normalizeCasualRoomParticipants(room.participants);
+    const normalizedParticipants = participants.length > 0
+      ? participants
+      : [
+          {
+            id: room.hostId,
+            name: room.hostName,
+            tier: "Unranked",
+            rank: 0,
+            lp: 0,
+          },
+        ];
+    const fallbackPlayerCount = status === "waiting" ? 1 : normalizedParticipants.length;
+    const playerCount = Math.min(capacity, normalizeRoomCount(room.playerCount, fallbackPlayerCount, 0));
+
     return [
       {
         id: room.id,
         category,
+        status,
         hostId: room.hostId,
         hostName: room.hostName,
         ageSeconds: typeof room.ageSeconds === "number" ? Math.max(0, room.ageSeconds) : 0,
+        snapshotAt,
+        playerCount,
+        capacity,
+        participants: normalizedParticipants,
       },
     ];
   });
+}
+
+function normalizeCasualRoomParticipants(value: unknown): CasualRoomParticipant[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((item) => {
+    const participant = item as {
+      id?: unknown;
+      name?: unknown;
+      tier?: unknown;
+      rank?: unknown;
+      lp?: unknown;
+    };
+    if (typeof participant.id !== "string" || typeof participant.name !== "string") {
+      return [];
+    }
+    return [
+      {
+        id: participant.id,
+        name: participant.name,
+        tier: typeof participant.tier === "string" && participant.tier.trim() ? participant.tier : "Unranked",
+        rank: normalizeRoomCount(participant.rank, 0, 0),
+        lp: normalizeRoomCount(participant.lp, 0, 0),
+      },
+    ];
+  });
+}
+
+function normalizeRoomCount(value: unknown, fallback: number, min: number) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.max(min, Math.floor(value));
 }
 
 function toLeaderboardEntry(entry: ServerLeaderboardEntry, isCurrent = false): LeaderboardEntry {

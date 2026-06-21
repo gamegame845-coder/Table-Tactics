@@ -1333,7 +1333,7 @@ function joinQueue(client, category, mode) {
     opponent.queueKey = null;
     client.queueKey = null;
     createRoom(category, mode, opponent, client);
-    if (removedCasualRoom) {
+    if (removedCasualRoom && mode !== "casual") {
       broadcastLobby();
     }
     return;
@@ -1472,7 +1472,6 @@ function joinCasualRoom(client, roomId) {
   casualRooms.delete(roomId);
   host.waitingRoomId = null;
   createRoom(waitingRoom.category, "casual", host, client);
-  broadcastLobby();
 }
 
 function leaveCasualRoom(client) {
@@ -1522,6 +1521,9 @@ function createRoom(category, mode, a, b) {
   second.roomId = id;
   scheduleTurnTimeout(room);
   sendRoom(room);
+  if (mode === "casual") {
+    broadcastLobby();
+  }
 }
 
 function scheduleTurnTimeout(room) {
@@ -1983,21 +1985,75 @@ function getRankingSnapshot(category, playerId) {
 
 function getCasualRoomSnapshot() {
   const snapshot = { gomoku: [], chess: [] };
+  const now = Date.now();
   for (const room of casualRooms.values()) {
     const host = findWaitingCasualRoomHost(room.hostId, room.id);
     if (!host || host.ws.readyState !== WebSocket.OPEN || host.roomId) {
       casualRooms.delete(room.id);
       continue;
     }
+    const participants = [serializeCasualRoomParticipant(host, room.category)];
     snapshot[room.category].push({
       id: room.id,
       category: room.category,
+      status: "waiting",
       hostId: room.hostId,
       hostName: room.hostName,
-      ageSeconds: Math.max(0, Math.floor((Date.now() - room.createdAt) / 1000)),
+      ageSeconds: Math.max(0, Math.floor((now - room.createdAt) / 1000)),
+      playerCount: participants.length,
+      capacity: 2,
+      participants,
+    });
+  }
+  for (const room of rooms.values()) {
+    if (room.mode !== "casual" || room.finished) {
+      continue;
+    }
+    const participants = Object.values(room.players)
+      .filter((client) => client?.ws.readyState === WebSocket.OPEN)
+      .map((client) => serializeCasualRoomParticipant(client, room.category));
+    const primaryPlayer = room.players.black ?? room.players.white;
+    const primaryParticipant = participants[0];
+    snapshot[room.category].push({
+      id: room.id,
+      category: room.category,
+      status: "playing",
+      hostId: primaryPlayer?.id ?? primaryParticipant?.id ?? room.id,
+      hostName: primaryPlayer?.name ?? primaryParticipant?.name ?? "Player",
+      ageSeconds: getRoomAgeSeconds(room.createdAt, now),
+      playerCount: participants.length,
+      capacity: 2,
+      participants,
+    });
+  }
+  for (const category of Object.keys(snapshot)) {
+    snapshot[category].sort((a, b) => {
+      if (a.status !== b.status) {
+        return a.status === "waiting" ? -1 : 1;
+      }
+      return b.ageSeconds - a.ageSeconds;
     });
   }
   return snapshot;
+}
+
+function serializeCasualRoomParticipant(client, category) {
+  const entry = getFullLeaderboard(category).find((row) => row.id === client.id) ?? makeUnrankedCurrent(category, client.id);
+  return {
+    id: client.id,
+    name: client.name,
+    tier: entry.tier.name,
+    rank: entry.rank,
+    lp: entry.lp,
+  };
+}
+
+function getRoomAgeSeconds(createdAt, now = Date.now()) {
+  const createdTime = typeof createdAt === "number" ? createdAt : Date.parse(createdAt);
+  if (!Number.isFinite(createdTime)) {
+    return 0;
+  }
+  return Math.max(0, Math.floor((now - createdTime) / 1000));
 }
 
 function findWaitingCasualRoomHost(playerId, roomId) {
