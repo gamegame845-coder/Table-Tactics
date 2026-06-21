@@ -226,6 +226,18 @@ type SocialTarget = {
   nickname: string;
 };
 
+type ReportReasonId = "cheating" | "abuse" | "stalling" | "exploit" | "ranking";
+
+type ReportTarget = SocialTarget & {
+  matchId?: string;
+};
+
+type ModerationNotice = {
+  tone: "report" | "block";
+  title: string;
+  detail: string;
+};
+
 type AuthUser = {
   id: string;
   nickname: string;
@@ -288,7 +300,7 @@ type OnlineClient = {
   findMatch: (category: GameCategory, mode: MatchMode) => void;
   createCasualRoom: (category: GameCategory) => void;
   joinCasualRoom: (roomId: string) => void;
-  reportUser: (reportedUserId: string, matchId?: string) => Promise<void>;
+  reportUser: (reportedUserId: string, matchId?: string, reasons?: ReportReasonId[], detail?: string) => Promise<void>;
   blockUser: (blockedUserId: string) => Promise<void>;
   unblockUser: (blockedUserId: string) => Promise<void>;
   sendFriendRequest: (friendUserId: string) => Promise<ProfileRelationship>;
@@ -348,6 +360,8 @@ const TIERS: Tier[] = [
 const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
 const POINT_LABEL = "LP";
+const SITE_EFFECT_VOLUME = 0.3;
+const SITE_EFFECT_VOICE_VOLUME = 0.18;
 const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
   { id: "kakao", label: "Kakao", configured: true },
   { id: "discord", label: "Discord", configured: true },
@@ -363,6 +377,14 @@ const PROFILE_RECORD_SCOPE_OPTIONS: Array<{ id: ProfileRecordScope; label: strin
   { id: "total", label: "전체 전적" },
   { id: "casual", label: "일반전 전적" },
   { id: "ranked", label: "랭크 전적" },
+];
+
+const REPORT_REASON_OPTIONS: Array<{ id: ReportReasonId; label: string; detail: string }> = [
+  { id: "cheating", label: "부정행위", detail: "엔진, 외부 프로그램, 대리 플레이 의심" },
+  { id: "abuse", label: "욕설 및 비매너", detail: "채팅, 쪽지, 프로필을 통한 모욕 행위" },
+  { id: "stalling", label: "고의 지연", detail: "시간 끌기, 비정상 종료 반복, 대국 방해" },
+  { id: "exploit", label: "버그 악용", detail: "규칙, 매칭, 점수 구조의 취약점 악용" },
+  { id: "ranking", label: "랭킹 조작", detail: "어뷰징, 승부 조작, 부계정 의심" },
 ];
 
 const CHESS_GLYPHS: Record<Color, Record<PieceSymbol, string>> = {
@@ -398,6 +420,8 @@ function App() {
   const [mode, setMode] = useState<MatchMode>("casual");
   const [profileId, setProfileId] = useState<string | null>(null);
   const [messageTarget, setMessageTarget] = useState<SocialTarget | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [moderationNotice, setModerationNotice] = useState<ModerationNotice | null>(null);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(() => isPrivacyPolicyPath());
   const online = useOnlineClient();
@@ -460,6 +484,36 @@ function App() {
 
   function openProfile(nextProfileId: string) {
     setProfileId(nextProfileId);
+  }
+
+  function openReportDialog(target: ReportTarget) {
+    setModerationNotice(null);
+    setReportTarget(target);
+  }
+
+  async function submitReport(target: ReportTarget, reasons: ReportReasonId[]) {
+    const reasonLabels = reasons.map(getReportReasonLabel).join(", ");
+    await online.reportUser(
+      target.id,
+      target.matchId,
+      reasons,
+      `${target.nickname} 신고 분야: ${reasonLabels}`,
+    );
+    setReportTarget(null);
+    setModerationNotice({
+      tone: "report",
+      title: "신고 완료",
+      detail: `${target.nickname}님의 신고가 접수되었습니다. 운영 기준에 따라 검토됩니다.`,
+    });
+  }
+
+  async function blockProfileTarget(target: SocialTarget) {
+    await online.blockUser(target.id);
+    setModerationNotice({
+      tone: "block",
+      title: "차단되었습니다",
+      detail: `${target.nickname}님과의 매칭 및 상호작용이 제한됩니다.`,
+    });
   }
 
   function openPrivacyPolicy() {
@@ -600,11 +654,23 @@ function App() {
                     <Mail size={15} />
                     쪽지
                   </button>
-                  <button onClick={() => void online.reportUser(activeOpponent.id, activeOnlineRoom.id)}>
+                  <button
+                    onClick={() =>
+                      openReportDialog({
+                        id: activeOpponent.id,
+                        nickname: activeOpponent.name,
+                        matchId: activeOnlineRoom.id,
+                      })
+                    }
+                  >
                     <ShieldAlert size={15} />
                     신고
                   </button>
-                  <button onClick={() => void online.blockUser(activeOpponent.id).catch(() => {})}>
+                  <button
+                    onClick={() =>
+                      void blockProfileTarget({ id: activeOpponent.id, nickname: activeOpponent.name }).catch(() => {})
+                    }
+                  >
                     <Shield size={15} />
                     차단
                   </button>
@@ -635,6 +701,8 @@ function App() {
             profileId={profileId}
             online={online}
             onMessageProfile={setMessageTarget}
+            onReportProfile={openReportDialog}
+            onBlockProfile={blockProfileTarget}
             onBack={() => setProfileId(null)}
           />
         ) : (
@@ -724,6 +792,8 @@ function App() {
               profileId={profileId}
               online={online}
               onMessageProfile={setMessageTarget}
+              onReportProfile={openReportDialog}
+              onBlockProfile={blockProfileTarget}
               onBack={() => setProfileId(null)}
             />
           </div>
@@ -734,6 +804,19 @@ function App() {
           online={online}
           target={messageTarget}
           onClose={() => setMessageTarget(null)}
+        />
+      )}
+      {reportTarget && (
+        <ReportDialog
+          target={reportTarget}
+          onClose={() => setReportTarget(null)}
+          onSubmit={submitReport}
+        />
+      )}
+      {moderationNotice && (
+        <ModerationNoticeDialog
+          notice={moderationNotice}
+          onClose={() => setModerationNotice(null)}
         />
       )}
       <SiteFooter onOpenPrivacy={openPrivacyPolicy} />
@@ -1405,11 +1488,15 @@ function ProfileDetailPage({
   profileId,
   online,
   onMessageProfile,
+  onReportProfile,
+  onBlockProfile,
   onBack,
 }: {
   profileId: string;
   online: OnlineClient;
   onMessageProfile: (target: SocialTarget) => void;
+  onReportProfile: (target: ReportTarget) => void;
+  onBlockProfile: (target: SocialTarget) => Promise<void>;
   onBack: () => void;
 }) {
   const [profile, setProfile] = useState<PublicProfile | null>(null);
@@ -1540,8 +1627,7 @@ function ProfileDetailPage({
               ) : (
                 <button
                   onClick={() => {
-                    void online
-                      .blockUser(profile.id)
+                    void onBlockProfile({ id: profile.id, nickname: profile.nickname })
                       .then(() => {
                         setProfile({
                           ...profile,
@@ -1564,7 +1650,7 @@ function ProfileDetailPage({
                 </button>
               )}
               {profile.relationship?.isBlockedByTarget && <span>상대가 회원님을 차단한 상태입니다.</span>}
-              <button className="danger" onClick={() => void online.reportUser(profile.id)}>
+              <button className="danger" onClick={() => onReportProfile({ id: profile.id, nickname: profile.nickname })}>
                 <ShieldAlert size={15} />
                 신고
               </button>
@@ -1772,6 +1858,122 @@ function QuickMessageDialog({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function ReportDialog({
+  target,
+  onClose,
+  onSubmit,
+}: {
+  target: ReportTarget;
+  onClose: () => void;
+  onSubmit: (target: ReportTarget, reasons: ReportReasonId[]) => Promise<void>;
+}) {
+  const [selectedReasons, setSelectedReasons] = useState<ReportReasonId[]>([]);
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedReasons([]);
+    setStatus(null);
+    setSending(false);
+  }, [target.id, target.matchId]);
+
+  function toggleReason(reason: ReportReasonId) {
+    setSelectedReasons((current) =>
+      current.includes(reason) ? current.filter((item) => item !== reason) : [...current, reason],
+    );
+    setStatus(null);
+  }
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (selectedReasons.length === 0 || sending) {
+      setStatus("신고 분야를 하나 이상 선택해주세요.");
+      return;
+    }
+    setSending(true);
+    setStatus(null);
+    void onSubmit(target, selectedReasons)
+      .catch((err) => {
+        setStatus(err instanceof Error ? err.message : "신고를 접수하지 못했습니다.");
+      })
+      .finally(() => setSending(false));
+  }
+
+  return (
+    <div className="message-dialog-backdrop moderation-dialog-backdrop" role="presentation" onMouseDown={onClose}>
+      <form
+        className="quick-message-dialog report-dialog"
+        onSubmit={submit}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="quick-message-heading">
+          <div>
+            <span>Report Player</span>
+            <strong>{target.nickname}</strong>
+          </div>
+          <button type="button" onClick={onClose} aria-label="신고 창 닫기">
+            <X size={17} />
+          </button>
+        </div>
+        <div className="report-reason-list" aria-label="신고 분야 선택">
+          {REPORT_REASON_OPTIONS.map((option) => (
+            <label className="report-reason-option" key={option.id}>
+              <input
+                type="checkbox"
+                checked={selectedReasons.includes(option.id)}
+                onChange={() => toggleReason(option.id)}
+              />
+              <span>
+                <strong>{option.label}</strong>
+                <em>{option.detail}</em>
+              </span>
+            </label>
+          ))}
+        </div>
+        <div className="quick-message-footer">
+          {status && <span>{status}</span>}
+          <button type="button" className="secondary" onClick={onClose}>
+            취소
+          </button>
+          <button type="submit" disabled={selectedReasons.length === 0 || sending}>
+            <ShieldAlert size={15} />
+            신고 완료
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function ModerationNoticeDialog({
+  notice,
+  onClose,
+}: {
+  notice: ModerationNotice;
+  onClose: () => void;
+}) {
+  const Icon = notice.tone === "report" ? ShieldAlert : Shield;
+
+  return (
+    <div className="notice-modal-backdrop moderation-notice-backdrop" role="dialog" aria-modal="true">
+      <section className={`moderation-notice ${notice.tone}`}>
+        <div className="moderation-notice-icon">
+          <Icon size={21} />
+        </div>
+        <div>
+          <span>{notice.tone === "report" ? "Report Submitted" : "Player Blocked"}</span>
+          <strong>{notice.title}</strong>
+          <p>{notice.detail}</p>
+        </div>
+        <button type="button" onClick={onClose}>
+          <Check size={16} />
+          확인
+        </button>
+      </section>
     </div>
   );
 }
@@ -2035,6 +2237,10 @@ function getFriendshipActionMessage(status: FriendshipStatus) {
     return "친구 요청을 확인했습니다.";
   }
   return "친구 상태가 업데이트되었습니다.";
+}
+
+function getReportReasonLabel(reason: ReportReasonId) {
+  return REPORT_REASON_OPTIONS.find((option) => option.id === reason)?.label ?? "기타";
 }
 
 function DirectMessagesPanel({
@@ -3400,17 +3606,19 @@ function useOnlineClient(): OnlineClient {
       setPromotionNotice(null);
       sendJson({ type: "joinCasualRoom", roomId });
     },
-    reportUser: async (reportedUserId, matchId) => {
+    reportUser: async (reportedUserId, matchId, reasons = ["cheating"], detail) => {
       try {
+        const reasonLabels = reasons.map(getReportReasonLabel).join(", ");
         await postJson("/api/reports", {
           reportedUserId,
           matchId,
-          reason: "cheating",
-          detail: "부정행위 의심 신고",
+          reason: reasons.join(","),
+          detail: detail?.trim() || `신고 분야: ${reasonLabels}`,
         });
         setError("신고가 접수되었습니다.");
       } catch (err) {
         setError(err instanceof Error ? err.message : "신고를 접수하지 못했습니다.");
+        throw err;
       }
     },
     blockUser: async (blockedUserId) => {
@@ -3823,7 +4031,7 @@ function playTableMoveSound() {
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(900, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.24, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(SITE_EFFECT_VOLUME, now + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
 
     oscillator.connect(filter);
@@ -3862,7 +4070,7 @@ function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
     filter.frequency.setValueAtTime(1200, now);
     filter.frequency.exponentialRampToValueAtTime(620, now + 0.72);
     master.gain.setValueAtTime(0.0001, now);
-    master.gain.exponentialRampToValueAtTime(outcome === "loss" ? 0.21 : 0.29, now + 0.05);
+    master.gain.exponentialRampToValueAtTime(SITE_EFFECT_VOLUME, now + 0.05);
     master.gain.exponentialRampToValueAtTime(0.0001, now + 0.86);
 
     frequencies.forEach((frequency, index) => {
@@ -3872,7 +4080,7 @@ function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
       oscillator.frequency.setValueAtTime(frequency, now + index * 0.035);
       oscillator.frequency.exponentialRampToValueAtTime(frequency * (outcome === "loss" ? 0.92 : 1.08), now + 0.48);
       voiceGain.gain.setValueAtTime(0.0001, now);
-      voiceGain.gain.exponentialRampToValueAtTime(0.16 / frequencies.length, now + 0.06 + index * 0.035);
+      voiceGain.gain.exponentialRampToValueAtTime(SITE_EFFECT_VOICE_VOLUME / frequencies.length, now + 0.06 + index * 0.035);
       voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.84);
       oscillator.connect(voiceGain);
       voiceGain.connect(filter);
