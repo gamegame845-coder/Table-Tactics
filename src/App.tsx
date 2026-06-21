@@ -1599,7 +1599,7 @@ function ProfileDetailPage({
                   <p>
                     {recordScope === "ranked"
                       ? `${rank.tier.name} · #${rank.rank} · ${rank.lp} ${POINT_LABEL}`
-                      : `${selectedRecordLabel} · 승률 ${getRecordWinRate(categoryRecord)}`}
+                      : `승률 ${getRecordWinRate(categoryRecord)}`}
                   </p>
                   <RecordStrip
                     className="profile-rank-record"
