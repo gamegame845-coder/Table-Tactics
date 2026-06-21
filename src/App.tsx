@@ -74,6 +74,7 @@ type LeaderboardSeed = {
   draws: number;
   losses: number;
   winStreak?: number;
+  online?: boolean;
 };
 
 type LeaderboardEntry = LeaderboardSeed & {
@@ -102,6 +103,7 @@ type ServerLeaderboardEntry = {
   draws: number;
   losses: number;
   winStreak?: number;
+  online?: boolean;
   rank: number;
   tier: Tier;
   placement?: PlacementSummary;
@@ -218,6 +220,7 @@ type PublicRank = {
   draws: number;
   losses: number;
   winStreak: number;
+  placement?: PlacementSummary;
 };
 
 type MatchRecordStats = {
@@ -664,7 +667,7 @@ function App() {
                 <UserRound size={17} />
                 <div>
                   <strong>{online.user?.nickname ?? "Player"}</strong>
-                  <span>{currentTier.name} · {currentEntry.rp} {POINT_LABEL}</span>
+                  <span>{getRankTierLabel(currentEntry)} · {currentEntry.rp} {POINT_LABEL}</span>
                 </div>
               </button>
               <button className="auth-button secondary" onClick={online.logout}>
@@ -1335,7 +1338,6 @@ function RankedMatchPanel({
 }) {
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
-  const projectedTier = placement ? getPlacementProjectedTier(placement) : null;
   return (
     <section className="ranked-lobby lobby-card" style={{ "--tier": currentEntry.tier.accent } as React.CSSProperties}>
       <div className="panel-heading">
@@ -1362,8 +1364,8 @@ function RankedMatchPanel({
               <strong>{getPlacementWinRate(placement)}%</strong>
             </div>
             <div>
-              <span>예상 티어</span>
-              <strong>{projectedTier?.name ?? "Bronze"}</strong>
+              <span>남은 경기</span>
+              <strong>{placement.remaining}</strong>
             </div>
           </div>
           <div className="placement-summary-card">
@@ -1973,7 +1975,7 @@ function ProfileDetailPage({
                   <p>
                     {recordScope === "ranked" ? (
                       <>
-                        <span className="inline-tier-name">{rank.tier.name}</span>
+                        <span className="inline-tier-name">{getRankTierLabel(rank)}</span>
                         {` · #${rank.rank} · ${rank.lp} ${POINT_LABEL}`}
                       </>
                     ) : (
@@ -2805,6 +2807,13 @@ function TierBadge({ tier }: { tier: Tier }) {
   );
 }
 
+function getRankTierLabel(entry: LeaderboardEntry | PublicRank) {
+  if (entry.placement && !entry.placement.complete) {
+    return "Unranked";
+  }
+  return entry.tier.name;
+}
+
 function LeaderboardPanel({
   category,
   leaderboard,
@@ -2833,21 +2842,36 @@ function LeaderboardPanel({
       </div>
       {hasServerRanking ? (
         <div className="leaderboard-list">
-          {leaderboard.slice(0, 100).map((entry) => (
-            <button
-              className={`leaderboard-row ${entry.isCurrent ? "current" : ""}`}
-              key={entry.id}
-              onClick={() => onOpenProfile(entry.id)}
-              style={{ "--tier": entry.tier.accent } as React.CSSProperties}
-            >
-              <span className="rank-number">#{entry.rank}</span>
-              <div className="rank-user">
-                <strong>{entry.name}</strong>
-                <span>{entry.tier.name}</span>
-              </div>
-              <em>{entry.rp} {POINT_LABEL}</em>
-            </button>
-          ))}
+          {leaderboard.slice(0, 100).map((entry) => {
+            const total = entry.wins + entry.draws + entry.losses;
+            return (
+              <button
+                className={`leaderboard-row ${entry.isCurrent ? "current" : ""}`}
+                key={entry.id}
+                onClick={() => onOpenProfile(entry.id)}
+                style={{ "--tier": entry.tier.accent } as React.CSSProperties}
+              >
+                <span className="rank-number">#{entry.rank}</span>
+                <div className="rank-user">
+                  <strong>{entry.name}</strong>
+                  <span>{getRankTierLabel(entry)}</span>
+                </div>
+                <div className="leaderboard-season-record" aria-label="이번 시즌 전적">
+                  <span><strong>{total}</strong>전</span>
+                  <span><strong>{entry.wins}</strong>승</span>
+                  <span><strong>{entry.draws}</strong>무</span>
+                  <span><strong>{entry.losses}</strong>패</span>
+                </div>
+                <div className="leaderboard-lp">
+                  <span className={`presence-pill ${entry.online ? "online" : "offline"}`}>
+                    <i />
+                    {entry.online ? "Live" : "Offline"}
+                  </span>
+                  <em>{entry.rp} {POINT_LABEL}</em>
+                </div>
+              </button>
+            );
+          })}
         </div>
       ) : (
         <div className="leaderboard-empty">
@@ -4679,6 +4703,7 @@ function toLeaderboardEntry(entry: ServerLeaderboardEntry, isCurrent = false): L
     draws: entry.draws,
     losses: entry.losses,
     winStreak: entry.winStreak ?? 0,
+    online: entry.online === true,
     rank: entry.rank,
     tier: entry.tier,
     isCurrent,
@@ -4695,6 +4720,7 @@ function makeGuestEntry(name: string): LeaderboardEntry {
     draws: 0,
     losses: 0,
     winStreak: 0,
+    online: false,
     rank: 0,
     tier: UNRANKED_TIER,
     isCurrent: true,
@@ -4783,38 +4809,6 @@ function getPlacementWinRate(placement: PlacementSummary) {
     return 0;
   }
   return Math.round((placement.wins / played) * 100);
-}
-
-function getPlacementProjectedTier(placement: PlacementSummary) {
-  return getTier(getPlacementProjectedLp(placement));
-}
-
-function getPlacementProjectedLp(placement: PlacementSummary) {
-  const played = Math.max(1, placement.wins + placement.draws + placement.losses);
-  const winRate = placement.wins / played;
-  const outcomeScore = placement.wins * 55 + placement.draws * 22 - placement.losses * 18;
-  const rawLp =
-    placement.baseLp +
-    outcomeScore +
-    placement.moveScore +
-    getPlacementWinRateBonus(winRate);
-  return Math.min(placement.maxLp, Math.max(0, Math.round(rawLp)));
-}
-
-function getPlacementWinRateBonus(winRate: number) {
-  if (winRate >= 1) {
-    return 65;
-  }
-  if (winRate >= 5 / 6) {
-    return 60;
-  }
-  if (winRate >= 4 / 6) {
-    return 30;
-  }
-  if (winRate >= 0.5) {
-    return 10;
-  }
-  return 0;
 }
 
 function formatChatTime(value: string) {

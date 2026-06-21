@@ -1173,6 +1173,7 @@ function getPublicRank(category, userId) {
     draws: entry.draws,
     losses: entry.losses,
     winStreak: entry.winStreak ?? 0,
+    placement: entry.placement,
   };
 }
 
@@ -2099,13 +2100,17 @@ function getLobbyChatSnapshot(viewerId) {
 }
 
 function getOnlineUserCount() {
+  return getOnlineUserIds().size;
+}
+
+function getOnlineUserIds() {
   const userIds = new Set();
   for (const client of clients.values()) {
     if (client.user && client.ws.readyState === WebSocket.OPEN) {
       userIds.add(client.id);
     }
   }
-  return userIds.size;
+  return userIds;
 }
 
 function send(ws, payload) {
@@ -2283,6 +2288,7 @@ function getMatchTierIndex(entry) {
 
 function getFullLeaderboard(category) {
   const humans = Object.values(data.players[category] ?? {});
+  const onlineUserIds = getOnlineUserIds();
   const rows = humans
     .map((entry) => ({
       id: entry.id,
@@ -2294,6 +2300,7 @@ function getFullLeaderboard(category) {
       winStreak: entry.winStreak ?? 0,
       lossStreak: entry.lossStreak ?? 0,
       placement: getPlacementSummary(entry),
+      online: onlineUserIds.has(entry.id),
     }))
     .sort((a, b) => {
       if (b.lp !== a.lp) {
@@ -2331,6 +2338,7 @@ function makeUnrankedCurrent(category, playerId) {
     rank,
     tier: getDisplayTier({ ...record, placement }, rank),
     placement,
+    online: getOnlineUserIds().has(playerId),
   };
 }
 
