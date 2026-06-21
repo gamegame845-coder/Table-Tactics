@@ -137,6 +137,7 @@ type PlacementSummary = {
   draws: number;
   losses: number;
   moveScore: number;
+  opponentScore: number;
   totalMoves: number;
   baseLp: number;
   previousLp: number;
@@ -1194,6 +1195,10 @@ function PlacementNoticeModal({
             <span>빠른 승리 보정</span>
             <strong>{notice.placement.moveScore >= 0 ? "+" : ""}{notice.placement.moveScore}</strong>
           </div>
+          <div>
+            <span>상대 티어 보너스</span>
+            <strong>+{notice.placement.opponentScore}</strong>
+          </div>
         </div>
         <button className="rank-change-confirm" onClick={onDismiss}>
           <Check size={16} />
@@ -1354,7 +1359,7 @@ function RankedMatchPanel({
         <>
           <div className="placement-lobby-intro">
             <strong>배치 평가 진행 중</strong>
-            <p>6게임 동안 전적, 승률, 빠른 정상 승리 기록을 반영해 최대 Emerald까지 배치됩니다.</p>
+            <p>6게임 동안 전적, 승률, 빠른 정상 승리, 높은 티어 상대 승리 기록을 반영해 최대 Emerald까지 배치됩니다.</p>
           </div>
           <div className="placement-lobby-stats">
             <div>
@@ -4381,6 +4386,7 @@ function normalizePlacementSummary(value: unknown): PlacementSummary | null {
     draws: typeof placement.draws === "number" ? Math.max(0, Math.floor(placement.draws)) : 0,
     losses: typeof placement.losses === "number" ? Math.max(0, Math.floor(placement.losses)) : 0,
     moveScore: typeof placement.moveScore === "number" ? Math.floor(placement.moveScore) : 0,
+    opponentScore: typeof placement.opponentScore === "number" ? Math.max(0, Math.floor(placement.opponentScore)) : 0,
     totalMoves: typeof placement.totalMoves === "number" ? Math.max(0, Math.floor(placement.totalMoves)) : 0,
     baseLp: typeof placement.baseLp === "number" ? Math.max(0, Math.floor(placement.baseLp)) : 0,
     previousLp: typeof placement.previousLp === "number" ? Math.max(0, Math.floor(placement.previousLp)) : 0,
@@ -4823,6 +4829,7 @@ function getPlacementProjectedLp(placement: PlacementSummary) {
     placement.baseLp +
     outcomeScore +
     placement.moveScore +
+    placement.opponentScore +
     getPlacementWinRateBonus(winRate);
   return Math.min(placement.maxLp, Math.max(0, Math.round(rawLp)));
 }

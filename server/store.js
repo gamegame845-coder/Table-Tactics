@@ -29,6 +29,7 @@ const RANK_PLACEMENT_SCHEMA_VERSION = "v1";
 const PLACEMENT_MATCHES = 6;
 const PLACEMENT_MAX_LP = 499;
 const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
+const PLACEMENT_OPPONENT_SCORE_CAP = 120;
 
 export async function createStore({ dataDir, rankingPath }) {
   const data = await loadJsonData(dataDir, rankingPath);
@@ -293,6 +294,7 @@ export async function createStore({ dataDir, rankingPath }) {
       placementDraws: 0,
       placementLosses: 0,
       placementMoveScore: 0,
+      placementOpponentScore: 0,
       placementTotalMoves: 0,
       placementComplete: false,
       placementBaseLp,
@@ -342,10 +344,10 @@ export async function createStore({ dataDir, rankingPath }) {
         `insert into rank_records (
            user_id, category, season_id, lp, wins, draws, losses, win_streak, loss_streak,
            placement_games, placement_wins, placement_draws, placement_losses, placement_move_score,
-           placement_total_moves, placement_complete, placement_base_lp, placement_previous_lp,
+           placement_opponent_score, placement_total_moves, placement_complete, placement_base_lp, placement_previous_lp,
            created_at, updated_at
          )
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
          on conflict (user_id, category) do update set
            season_id = excluded.season_id,
            lp = excluded.lp,
@@ -359,6 +361,7 @@ export async function createStore({ dataDir, rankingPath }) {
            placement_draws = excluded.placement_draws,
            placement_losses = excluded.placement_losses,
            placement_move_score = excluded.placement_move_score,
+           placement_opponent_score = excluded.placement_opponent_score,
            placement_total_moves = excluded.placement_total_moves,
            placement_complete = excluded.placement_complete,
            placement_base_lp = excluded.placement_base_lp,
@@ -379,6 +382,7 @@ export async function createStore({ dataDir, rankingPath }) {
           record.placementDraws ?? 0,
           record.placementLosses ?? 0,
           record.placementMoveScore ?? 0,
+          record.placementOpponentScore ?? 0,
           record.placementTotalMoves ?? 0,
           Boolean(record.placementComplete),
           record.placementBaseLp ?? 0,
@@ -836,6 +840,7 @@ function normalizeRankPlacementFields(record) {
     record.placementDraws != null ||
     record.placementLosses != null ||
     record.placementMoveScore != null ||
+    record.placementOpponentScore != null ||
     record.placementTotalMoves != null ||
     record.placementComplete != null ||
     record.placementBaseLp != null ||
@@ -855,6 +860,7 @@ function normalizeRankPlacementFields(record) {
   record.placementDraws = clampPlacementNumber(record.placementDraws ?? 0, 0, PLACEMENT_MATCHES);
   record.placementLosses = clampPlacementNumber(record.placementLosses ?? 0, 0, PLACEMENT_MATCHES);
   record.placementMoveScore = clampPlacementNumber(record.placementMoveScore ?? 0, -PLACEMENT_MATCHES * 6, PLACEMENT_MATCHES * 18);
+  record.placementOpponentScore = clampPlacementNumber(record.placementOpponentScore ?? 0, 0, PLACEMENT_OPPONENT_SCORE_CAP);
   record.placementTotalMoves = clampPlacementNumber(record.placementTotalMoves ?? 0, 0, Number.MAX_SAFE_INTEGER);
   record.placementComplete = Boolean(record.placementComplete);
   record.placementBaseLp = clampPlacementNumber(record.placementBaseLp ?? 0, 0, PLACEMENT_MAX_LP);
@@ -1003,6 +1009,7 @@ async function initPostgres(pool) {
       placement_draws integer not null default 0,
       placement_losses integer not null default 0,
       placement_move_score integer not null default 0,
+      placement_opponent_score integer not null default 0,
       placement_total_moves integer not null default 0,
       placement_complete boolean not null default false,
       placement_base_lp integer not null default 0,
@@ -1102,6 +1109,7 @@ async function initPostgres(pool) {
   await pool.query(`alter table rank_records add column if not exists placement_draws integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists placement_losses integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists placement_move_score integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists placement_opponent_score integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists placement_total_moves integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists placement_complete boolean not null default false`);
   await pool.query(`alter table rank_records add column if not exists placement_base_lp integer not null default 0`);
@@ -1270,6 +1278,7 @@ async function loadPostgresData(pool, data) {
       placementDraws: row.placement_draws ?? 0,
       placementLosses: row.placement_losses ?? 0,
       placementMoveScore: row.placement_move_score ?? 0,
+      placementOpponentScore: row.placement_opponent_score ?? 0,
       placementTotalMoves: row.placement_total_moves ?? 0,
       placementComplete: row.placement_complete ?? false,
       placementBaseLp: row.placement_base_lp ?? 0,

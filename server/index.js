@@ -97,6 +97,9 @@ const RANKED_STREAK_WIDE_MATCH_THRESHOLD = 3;
 const PLACEMENT_MATCHES = 6;
 const PLACEMENT_MAX_LP = 499;
 const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
+const PLACEMENT_OPPONENT_TIER_BONUS_STEP = 12;
+const PLACEMENT_OPPONENT_TIER_BONUS_PER_MATCH_CAP = 48;
+const PLACEMENT_OPPONENT_SCORE_CAP = 120;
 const DIRECTIONS = [
   [1, 0],
   [0, 1],
@@ -1792,12 +1795,18 @@ async function applyRankedResult(room, result) {
 
   for (const { color, client, record } of participants) {
     const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
+    const playerEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id);
+    const opponent = participants.find((participant) => participant.client.id !== client.id);
+    const opponentEntry = opponent
+      ? beforeEntries.get(opponent.client.id) ?? makeUnrankedCurrent(room.category, opponent.client.id)
+      : null;
     await store.saveRankRecord(
       room.category,
       getNextRankRecord(record, {
         outcome,
         moveCount,
         endReason: result.endReason ?? "normal",
+        opponentScore: getPlacementOpponentScore({ outcome, record, playerEntry, opponentEntry }),
       }),
     );
   }
@@ -1838,7 +1847,7 @@ async function applyRankedResult(room, result) {
   return { promotions, rankResults };
 }
 
-function getNextRankRecord(record, { outcome, moveCount, endReason }) {
+function getNextRankRecord(record, { outcome, moveCount, endReason, opponentScore = 0 }) {
   const previousLossStreak = record.lossStreak ?? 0;
   const nextWinStreak = outcome === "win" ? (record.winStreak ?? 0) + 1 : 0;
   const nextLossStreak = outcome === "loss" ? previousLossStreak + 1 : 0;
@@ -1863,6 +1872,10 @@ function getNextRankRecord(record, { outcome, moveCount, endReason }) {
       placementLosses: (record.placementLosses ?? 0) + (outcome === "loss" ? 1 : 0),
       placementMoveScore:
         (record.placementMoveScore ?? 0) + getPlacementMoveScore({ outcome, moveCount, endReason }),
+      placementOpponentScore: Math.min(
+        PLACEMENT_OPPONENT_SCORE_CAP,
+        (record.placementOpponentScore ?? 0) + Math.max(0, opponentScore),
+      ),
       placementTotalMoves: (record.placementTotalMoves ?? 0) + Math.max(0, moveCount),
       placementComplete: false,
       placementBaseLp,
@@ -1936,6 +1949,7 @@ function calculatePlacementLp(record) {
     (record.placementBaseLp ?? 0) +
     outcomeScore +
     (record.placementMoveScore ?? 0) +
+    Math.min(PLACEMENT_OPPONENT_SCORE_CAP, record.placementOpponentScore ?? 0) +
     getPlacementWinRateBonus(winRate);
   return Math.min(PLACEMENT_MAX_LP, Math.max(0, Math.round(rawLp)));
 }
@@ -1987,6 +2001,39 @@ function getPlacementMoveScore({ outcome, moveCount, endReason }) {
     return 5;
   }
   return 2;
+}
+
+function getPlacementOpponentScore({ outcome, record, playerEntry, opponentEntry }) {
+  if (outcome !== "win" || !opponentEntry) {
+    return 0;
+  }
+
+  const baseTierIndex = getTierIndex(getTier(getPlacementBaseLpFromRecord(record)).name);
+  const opponentTierIndex = getPlacementOpponentTierIndex(opponentEntry);
+  const tierGap = opponentTierIndex - baseTierIndex;
+  if (tierGap <= 0) {
+    return 0;
+  }
+
+  const playerRankBonus =
+    playerEntry?.rank && opponentEntry.rank && opponentEntry.rank < playerEntry.rank
+      ? Math.min(12, Math.ceil((playerEntry.rank - opponentEntry.rank) / 25))
+      : 0;
+
+  return Math.min(
+    PLACEMENT_OPPONENT_TIER_BONUS_PER_MATCH_CAP,
+    tierGap * PLACEMENT_OPPONENT_TIER_BONUS_STEP + playerRankBonus,
+  );
+}
+
+function getPlacementOpponentTierIndex(entry) {
+  if (!entry) {
+    return 0;
+  }
+  if (entry.placement?.complete) {
+    return getTierIndex(entry.tier.name);
+  }
+  return getMatchTierIndex(entry);
 }
 
 function getRankedMoveCount(room) {
@@ -2361,6 +2408,7 @@ function getPlacementSummary(record) {
     draws: Math.max(0, record.placementDraws ?? 0),
     losses: Math.max(0, record.placementLosses ?? 0),
     moveScore: record.placementMoveScore ?? 0,
+    opponentScore: Math.min(PLACEMENT_OPPONENT_SCORE_CAP, Math.max(0, record.placementOpponentScore ?? 0)),
     totalMoves: record.placementTotalMoves ?? 0,
     baseLp: record.placementBaseLp ?? 0,
     previousLp: record.placementPreviousLp ?? 0,
