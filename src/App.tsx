@@ -413,6 +413,8 @@ const CHALLENGER_LIMIT = 3;
 const POINT_LABEL = "LP";
 const SITE_EFFECT_VOLUME = 0.3;
 const SITE_EFFECT_VOICE_VOLUME = 0.18;
+const MATCH_END_EFFECT_VOLUME = 0.44;
+const MATCH_END_VOICE_VOLUME = 0.26;
 const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
   { id: "kakao", label: "Kakao", configured: true },
   { id: "discord", label: "Discord", configured: true },
@@ -477,6 +479,7 @@ function App() {
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(() => isPrivacyPolicyPath());
   const online = useOnlineClient();
+  useSiteAudioUnlock();
 
   const serverSnapshot = online.rankings?.[category] ?? null;
   const leaderboard = useMemo(
@@ -4420,6 +4423,51 @@ function getTierOrder(name: string) {
   return Math.max(0, RANK_SYSTEM_TIERS.findIndex((tier) => tier.name === name));
 }
 
+let siteAudioContext: AudioContext | null = null;
+
+function useSiteAudioUnlock() {
+  useEffect(() => {
+    const unlock = () => {
+      const context = getSiteAudioContext();
+      if (context?.state === "suspended") {
+        void context.resume().catch(() => {});
+      }
+    };
+    const options: AddEventListenerOptions = { passive: true };
+
+    window.addEventListener("pointerdown", unlock, options);
+    window.addEventListener("touchstart", unlock, options);
+    window.addEventListener("keydown", unlock);
+
+    return () => {
+      window.removeEventListener("pointerdown", unlock, options);
+      window.removeEventListener("touchstart", unlock, options);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+}
+
+function getSiteAudioContext() {
+  const AudioContextClass =
+    window.AudioContext ??
+    (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextClass) {
+    return null;
+  }
+
+  try {
+    if (!siteAudioContext || siteAudioContext.state === "closed") {
+      siteAudioContext = new AudioContextClass();
+    }
+    if (siteAudioContext.state === "suspended") {
+      void siteAudioContext.resume().catch(() => {});
+    }
+    return siteAudioContext;
+  } catch {
+    return null;
+  }
+}
+
 function useMatchEndSound(result: MatchResult | null, playerSide: PlayerColor, scope: string) {
   const playedKeyRef = useRef<string | null>(null);
 
@@ -4476,16 +4524,13 @@ function formatTurnSeconds(seconds: number) {
 }
 
 function playTableMoveSound() {
-  const AudioContextClass =
-    window.AudioContext ??
-    (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioContextClass) {
+  const context = getSiteAudioContext();
+  if (!context) {
     return;
   }
 
   try {
-    const context = new AudioContextClass();
-    const now = context.currentTime;
+    const now = context.currentTime + 0.006;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     const filter = context.createBiquadFilter();
@@ -4504,23 +4549,19 @@ function playTableMoveSound() {
     gain.connect(context.destination);
     oscillator.start(now);
     oscillator.stop(now + 0.095);
-    window.setTimeout(() => void context.close().catch(() => {}), 180);
   } catch {
     // Browsers can block audio until a user gesture; silently skip in that case.
   }
 }
 
 function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
-  const AudioContextClass =
-    window.AudioContext ??
-    (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioContextClass) {
+  const context = getSiteAudioContext();
+  if (!context) {
     return;
   }
 
   try {
-    const context = new AudioContextClass();
-    const now = context.currentTime;
+    const now = context.currentTime + 0.01;
     const master = context.createGain();
     const filter = context.createBiquadFilter();
     const compressor = context.createDynamicsCompressor();
@@ -4535,7 +4576,7 @@ function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
     filter.frequency.setValueAtTime(1200, now);
     filter.frequency.exponentialRampToValueAtTime(620, now + 0.72);
     master.gain.setValueAtTime(0.0001, now);
-    master.gain.exponentialRampToValueAtTime(SITE_EFFECT_VOLUME, now + 0.05);
+    master.gain.exponentialRampToValueAtTime(MATCH_END_EFFECT_VOLUME, now + 0.05);
     master.gain.exponentialRampToValueAtTime(0.0001, now + 0.86);
 
     frequencies.forEach((frequency, index) => {
@@ -4545,7 +4586,7 @@ function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
       oscillator.frequency.setValueAtTime(frequency, now + index * 0.035);
       oscillator.frequency.exponentialRampToValueAtTime(frequency * (outcome === "loss" ? 0.92 : 1.08), now + 0.48);
       voiceGain.gain.setValueAtTime(0.0001, now);
-      voiceGain.gain.exponentialRampToValueAtTime(SITE_EFFECT_VOICE_VOLUME / frequencies.length, now + 0.06 + index * 0.035);
+      voiceGain.gain.exponentialRampToValueAtTime(MATCH_END_VOICE_VOLUME / frequencies.length, now + 0.06 + index * 0.035);
       voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.84);
       oscillator.connect(voiceGain);
       voiceGain.connect(filter);
@@ -4556,23 +4597,19 @@ function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
     filter.connect(master);
     master.connect(compressor);
     compressor.connect(context.destination);
-    window.setTimeout(() => void context.close().catch(() => {}), 1100);
   } catch {
     // Browsers can block audio until a user gesture; silently skip in that case.
   }
 }
 
 function playPlacementCompleteSound() {
-  const AudioContextClass =
-    window.AudioContext ??
-    (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioContextClass) {
+  const context = getSiteAudioContext();
+  if (!context) {
     return;
   }
 
   try {
-    const context = new AudioContextClass();
-    const now = context.currentTime;
+    const now = context.currentTime + 0.01;
     const master = context.createGain();
     const filter = context.createBiquadFilter();
     const compressor = context.createDynamicsCompressor();
@@ -4603,7 +4640,6 @@ function playPlacementCompleteSound() {
     filter.connect(master);
     master.connect(compressor);
     compressor.connect(context.destination);
-    window.setTimeout(() => void context.close().catch(() => {}), 1250);
   } catch {
     // Browsers can block audio until a user gesture; silently skip in that case.
   }
