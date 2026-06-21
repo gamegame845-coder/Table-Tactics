@@ -1401,17 +1401,19 @@ body {
 }
 
 .record-strip-item strong {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
   color: #fff4d8;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 950;
   line-height: 1;
 }
 
-.record-strip-item span {
-  color: rgba(244, 239, 228, 0.5);
-  font-size: 0.64rem;
-  font-weight: 900;
-  line-height: 1;
+.record-strip-item strong span {
+  color: inherit;
+  font: inherit;
 }
 
 .side-pick {
@@ -2622,7 +2624,7 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
   background:
-    linear-gradient(135deg, color-mix(in srgb, var(--tier) 10%, transparent), transparent 46%),
+    linear-gradient(135deg, color-mix(in srgb, var(--tier) 5%, transparent), transparent 46%),
     rgba(255, 255, 255, 0.04);
 }
 
@@ -2670,27 +2672,38 @@ body {
   display: grid;
   gap: 7px;
   padding: 15px;
-  border: 1px solid color-mix(in srgb, var(--tier) 28%, rgba(255, 255, 255, 0.08));
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--tier) 8%, rgba(255, 255, 255, 0.035));
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.profile-rank-card.ranked-scope {
+  border-color: color-mix(in srgb, var(--tier) 14%, rgba(255, 255, 255, 0.08));
+  background: color-mix(in srgb, var(--tier) 3%, rgba(255, 255, 255, 0.04));
 }
 
 .profile-rank-card strong {
-  color: var(--tier);
-  font-family: Cambria, Georgia, "Times New Roman", serif;
-  font-size: 1.28rem;
+  color: #fff4d8;
+  font-size: 1.22rem;
+  font-weight: 950;
 }
 
 .profile-rank-card p {
   margin: 0;
-  color: rgba(244, 239, 228, 0.68);
-  font-size: 0.82rem;
+  color: rgba(244, 239, 228, 0.56);
+  font-size: 0.78rem;
+  font-weight: 850;
 }
 
 .profile-rank-record {
   margin-top: 4px;
-  border-color: color-mix(in srgb, var(--tier) 20%, rgba(255, 255, 255, 0.08));
-  background: color-mix(in srgb, var(--tier) 6%, rgba(255, 255, 255, 0.035));
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.profile-rank-card.ranked-scope .profile-rank-record {
+  border-color: color-mix(in srgb, var(--tier) 10%, rgba(255, 255, 255, 0.08));
+  background: color-mix(in srgb, var(--tier) 2%, rgba(255, 255, 255, 0.035));
 }
 
 .profile-rank-record .record-strip-item {

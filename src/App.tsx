@@ -1158,8 +1158,10 @@ function RecordStrip({
     <div className={`record-strip ${className}`} aria-label="전적 요약">
       {stats.map((stat) => (
         <div className="record-strip-item" key={stat.label}>
-          <strong>{stat.value}</strong>
-          <span>{stat.label}</span>
+          <strong>
+            {stat.value}
+            <span>{stat.label}</span>
+          </strong>
         </div>
       ))}
     </div>
@@ -1589,15 +1591,15 @@ function ProfileDetailPage({
               const categoryLabel = profileCategory === "gomoku" ? "오목" : "체스";
               return (
                 <div
-                  className="profile-rank-card"
+                  className={`profile-rank-card ${recordScope === "ranked" ? "ranked-scope" : ""}`}
                   key={profileCategory}
                   style={{ "--tier": rank.tier.accent } as React.CSSProperties}
                 >
                   <span>{categoryLabel} · {selectedRecordLabel}</span>
-                  <strong>{recordScope === "ranked" ? rank.tier.name : `${getRecordTotal(categoryRecord)}전`}</strong>
+                  <strong>{getRecordTotal(categoryRecord)}</strong>
                   <p>
                     {recordScope === "ranked"
-                      ? `#${rank.rank} · ${rank.lp} ${POINT_LABEL}`
+                      ? `${rank.tier.name} · #${rank.rank} · ${rank.lp} ${POINT_LABEL}`
                       : `${selectedRecordLabel} · 승률 ${getRecordWinRate(categoryRecord)}`}
                   </p>
                   <RecordStrip
