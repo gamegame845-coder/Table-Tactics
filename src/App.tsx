@@ -728,7 +728,7 @@ function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
         <span>All rights reserved.</span>
       </div>
       <div className="site-footer-actions">
-        <span>문의는 디스코드로 thilde_7</span>
+        <span>Contact: Discord @thilde_7</span>
         <a
           href={PRIVACY_POLICY_PATH}
           onClick={(event) => {
@@ -833,7 +833,7 @@ function PrivacyPolicyDialog({ onClose }: { onClose: () => void }) {
           <section>
             <h3>7. 문의 및 개인정보 보호 담당</h3>
             <p>
-              개인정보 처리 관련 문의, 신고, 삭제 요청은 Discord <strong>thilde_7</strong>로 연락해 주세요.
+              개인정보 처리 관련 문의, 신고, 삭제 요청은 Discord <strong>@thilde_7</strong>로 연락해 주세요.
               요청 내용 확인을 위해 본인 계정 식별이 필요한 경우 추가 정보를 요청할 수 있습니다.
             </p>
           </section>
