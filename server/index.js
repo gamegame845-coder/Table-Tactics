@@ -46,6 +46,10 @@ const RANK_DRAW_LP = 6;
 const RANK_LOSS_LP = -24;
 const WIN_STREAK_BONUS_STEP = 3;
 const WIN_STREAK_BONUS_CAP = 12;
+const LOSS_STREAK_COMEBACK_THRESHOLD = 4;
+const LOSS_STREAK_COMEBACK_BASE = 3;
+const LOSS_STREAK_COMEBACK_STEP = 2;
+const LOSS_STREAK_COMEBACK_CAP = 10;
 const RANKED_BASE_TIER_GAP = 2;
 const RANKED_STREAK_TIER_GAP = 3;
 const RANKED_STREAK_WIDE_MATCH_THRESHOLD = 3;
@@ -163,6 +167,7 @@ async function handleHttpRequest(req, res) {
       authenticated: Boolean(user),
       user: user ? serializeUser(user) : null,
       rankings: user ? getRankingsFor(user.id) : null,
+      friendRequests: user ? getFriendRequestProfiles(user.id) : [],
     });
     return;
   }
@@ -254,6 +259,15 @@ async function handleHttpRequest(req, res) {
       ok: true,
       friendship,
       relationship: buildRelationship(user.id, friendUserId),
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/friends/requests" && req.method === "GET") {
+    const user = requireRequestUser(req);
+    sendJsonResponse(res, 200, {
+      ok: true,
+      requests: getFriendRequestProfiles(user.id),
     });
     return;
   }
@@ -792,6 +806,14 @@ function getPublicProfile(profileId, viewerId) {
   return buildPublicProfile(user, { compact: false, viewerId });
 }
 
+function getFriendRequestProfiles(viewerId) {
+  return store
+    .getPendingFriendRequestsForUser(viewerId)
+    .map((friendship) => data.users[friendship.requesterUserId])
+    .filter((user) => user?.status === "active")
+    .map((user) => buildPublicProfile(user, { compact: true, viewerId }));
+}
+
 function buildPublicProfile(user, { compact, viewerId = null }) {
   const ranks = {
     gomoku: getPublicRank("gomoku", user.id),
@@ -875,6 +897,7 @@ async function handleMessage(client, message) {
       name: client.name,
       user: client.user ? serializeUser(client.user) : null,
       rankings: client.user ? getRankingsFor(client.id) : null,
+      friendRequests: client.user ? getFriendRequestProfiles(client.id) : [],
       lobbyChat: client.user ? getLobbyChatSnapshot(client.id) : [],
       casualRooms: getCasualRoomSnapshot(),
       onlineCount: getOnlineUserCount(),
@@ -1446,14 +1469,24 @@ async function applyRankedResult(room, result) {
 
   for (const { color, client, record } of participants) {
     const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
+    const previousLossStreak = record.lossStreak ?? 0;
     const nextWinStreak = outcome === "win" ? (record.winStreak ?? 0) + 1 : 0;
+    const nextLossStreak = outcome === "loss" ? previousLossStreak + 1 : 0;
     const streakBonus =
       outcome === "win" && nextWinStreak >= 2
         ? Math.min(WIN_STREAK_BONUS_CAP, (nextWinStreak - 1) * WIN_STREAK_BONUS_STEP)
         : 0;
+    const comebackBonus =
+      outcome === "win" && previousLossStreak >= LOSS_STREAK_COMEBACK_THRESHOLD
+        ? Math.min(
+            LOSS_STREAK_COMEBACK_CAP,
+            LOSS_STREAK_COMEBACK_BASE +
+              (previousLossStreak - LOSS_STREAK_COMEBACK_THRESHOLD) * LOSS_STREAK_COMEBACK_STEP,
+          )
+        : 0;
     const delta =
       outcome === "win"
-        ? RANK_WIN_LP + streakBonus
+        ? RANK_WIN_LP + streakBonus + comebackBonus
         : outcome === "draw"
           ? RANK_DRAW_LP
           : RANK_LOSS_LP;
@@ -1464,6 +1497,7 @@ async function applyRankedResult(room, result) {
       draws: record.draws + (outcome === "draw" ? 1 : 0),
       losses: record.losses + (outcome === "loss" ? 1 : 0),
       winStreak: nextWinStreak,
+      lossStreak: nextLossStreak,
       updatedAt: new Date().toISOString(),
     });
   }
@@ -1484,11 +1518,14 @@ async function applyRankedResult(room, result) {
       rank: afterEntry.rank,
       tier: afterEntry.tier,
     };
-    if (getTierIndex(afterEntry.tier.name) > getTierIndex(beforeEntry.tier.name)) {
+    const beforeTierIndex = getTierIndex(beforeEntry.tier.name);
+    const afterTierIndex = getTierIndex(afterEntry.tier.name);
+    if (afterTierIndex !== beforeTierIndex) {
       promotions[client.id] = {
         category: room.category,
         fromTier: beforeEntry.tier,
         toTier: afterEntry.tier,
+        direction: afterTierIndex > beforeTierIndex ? "promotion" : "demotion",
         previousLp: beforeEntry.lp,
         lp: afterEntry.lp,
         rank: afterEntry.rank,
@@ -1726,6 +1763,7 @@ function getFullLeaderboard(category) {
       draws: entry.draws,
       losses: entry.losses,
       winStreak: entry.winStreak ?? 0,
+      lossStreak: entry.lossStreak ?? 0,
     }))
     .sort((a, b) => {
       if (b.lp !== a.lp) {
@@ -1754,6 +1792,7 @@ function makeUnrankedCurrent(category, playerId) {
     draws: 0,
     losses: 0,
     winStreak: 0,
+    lossStreak: 0,
   };
   return {
     ...record,

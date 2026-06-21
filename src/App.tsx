@@ -8,6 +8,7 @@ import {
 } from "chess.js";
 import {
   ArrowLeft,
+  Bell,
   Check,
   ChevronRight,
   Clock,
@@ -119,6 +120,7 @@ type RankPromotionNotice = {
   category: GameCategory;
   fromTier: Tier;
   toTier: Tier;
+  direction: "promotion" | "demotion";
   previousLp: number;
   lp: number;
   rank: number;
@@ -246,6 +248,7 @@ type OnlineClient = {
   rankings: OnlineRankings | null;
   lobbyChat: ChatMessage[];
   directMessages: DirectMessage[];
+  friendRequests: PublicProfile[];
   promotionNotice: RankPromotionNotice | null;
   error: string | null;
   login: () => void;
@@ -462,6 +465,11 @@ function App() {
           </span>
           {online.authenticated ? (
             <>
+              <NotificationMenu
+                online={online}
+                onMessageProfile={setMessageTarget}
+                onOpenProfile={openProfile}
+              />
               <button
                 className="nav-profile"
                 onClick={() => online.user && openProfile(online.user.id)}
@@ -728,21 +736,36 @@ function PromotionNotice({
   notice: RankPromotionNotice;
   onDismiss: () => void;
 }) {
+  const isDemotion = notice.direction === "demotion";
+  const Icon = isDemotion ? ShieldAlert : Trophy;
+  const title = isDemotion ? `${notice.toTier.name} 강등` : `${notice.toTier.name} 승급`;
+  const detail = isDemotion
+    ? `${notice.fromTier.name}에서 ${notice.toTier.name}로 내려갔습니다.`
+    : `${notice.fromTier.name}에서 ${notice.toTier.name}로 올라갔습니다.`;
+
   return (
-    <section className="promotion-notice-card" style={{ "--tier": notice.toTier.accent } as React.CSSProperties}>
-      <div className="promotion-medal">
-        <Trophy size={26} />
-      </div>
-      <div>
-        <span>{notice.category === "gomoku" ? "Gomoku Ranked" : "Chess Ranked"}</span>
-        <strong>{notice.toTier.name} 승급</strong>
-        <p>
-          {notice.fromTier.name}에서 {notice.toTier.name}로 올라갔습니다. {notice.previousLp} → {notice.lp} {POINT_LABEL}
-          {notice.rank ? ` · 현재 #${notice.rank}` : ""}
-        </p>
-      </div>
-      <button onClick={onDismiss}>확인</button>
-    </section>
+    <div className="notice-modal-backdrop rank-change-backdrop" role="dialog" aria-modal="true">
+      <section
+        className={`promotion-notice-card ${notice.direction}`}
+        style={{ "--tier": notice.toTier.accent } as React.CSSProperties}
+      >
+        <div className="promotion-medal">
+          <Icon size={26} />
+        </div>
+        <div>
+          <span>{notice.category === "gomoku" ? "Gomoku Ranked" : "Chess Ranked"}</span>
+          <strong>{title}</strong>
+          <p>
+            {detail} {notice.previousLp} → {notice.lp} {POINT_LABEL}
+            {notice.rank ? ` · 현재 #${notice.rank}` : ""}
+          </p>
+        </div>
+        <button className="rank-change-confirm" onClick={onDismiss}>
+          <Check size={16} />
+          확인
+        </button>
+      </section>
+    </div>
   );
 }
 
@@ -1398,6 +1421,143 @@ function QuickMessageDialog({
   );
 }
 
+function NotificationMenu({
+  online,
+  onMessageProfile,
+  onOpenProfile,
+}: {
+  online: OnlineClient;
+  onMessageProfile: (target: SocialTarget) => void;
+  onOpenProfile: (profileId: string) => void;
+}) {
+  const storageKey = `tt_notifications_seen_at:${online.playerId || "guest"}`;
+  const [open, setOpen] = useState(false);
+  const [seenAt, setSeenAt] = useState(() => Number(window.localStorage.getItem(storageKey) ?? 0));
+  const incomingMessages = online.directMessages
+    .filter((message) => message.receiverUserId === online.playerId)
+    .slice(-6)
+    .reverse();
+  const newMessageCount = incomingMessages.filter((message) => new Date(message.createdAt).getTime() > seenAt).length;
+  const notificationCount = online.friendRequests.length + newMessageCount;
+
+  useEffect(() => {
+    const nextSeenAt = Number(window.localStorage.getItem(storageKey) ?? 0);
+    setSeenAt(Number.isFinite(nextSeenAt) ? nextSeenAt : 0);
+    setOpen(false);
+  }, [storageKey]);
+
+  function toggleOpen() {
+    setOpen((current) => {
+      const next = !current;
+      if (next) {
+        const now = Date.now();
+        setSeenAt(now);
+        window.localStorage.setItem(storageKey, String(now));
+      }
+      return next;
+    });
+  }
+
+  return (
+    <div className="notification-menu">
+      <button
+        type="button"
+        className={`notification-trigger ${notificationCount > 0 ? "has-items" : ""}`}
+        onClick={toggleOpen}
+        aria-expanded={open}
+        aria-label="알림 확인"
+        title="알림"
+      >
+        <Bell size={17} />
+        {notificationCount > 0 && <span>{notificationCount > 99 ? "99+" : notificationCount}</span>}
+      </button>
+      {open && (
+        <div className="notification-popover" role="dialog" aria-label="알림">
+          <div className="notification-heading">
+            <div>
+              <span>Notifications</span>
+              <strong>알림</strong>
+            </div>
+            <button type="button" onClick={() => setOpen(false)}>
+              닫기
+            </button>
+          </div>
+
+          <div className="notification-section">
+            <div className="notification-section-title">
+              <UserPlus size={15} />
+              친구요청
+            </div>
+            {online.friendRequests.length > 0 ? (
+              online.friendRequests.slice(0, 5).map((profile) => (
+                <div className="notification-row" key={profile.id}>
+                  <button
+                    type="button"
+                    className="notification-main"
+                    onClick={() => {
+                      setOpen(false);
+                      onOpenProfile(profile.id);
+                    }}
+                  >
+                    <strong>{profile.nickname}</strong>
+                    <span>{profile.primaryTier?.name ?? "Unranked"} · 친구요청</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="notification-action"
+                    onClick={() => void online.sendFriendRequest(profile.id).catch(() => {})}
+                  >
+                    수락
+                  </button>
+                </div>
+              ))
+            ) : (
+              <div className="notification-empty">새 친구요청이 없습니다.</div>
+            )}
+          </div>
+
+          <div className="notification-section">
+            <div className="notification-section-title">
+              <Mail size={15} />
+              쪽지
+            </div>
+            {incomingMessages.length > 0 ? (
+              incomingMessages.map((message) => (
+                <div className="notification-row message" key={message.id}>
+                  <button
+                    type="button"
+                    className="notification-main"
+                    onClick={() => {
+                      setOpen(false);
+                      onMessageProfile({ id: message.senderUserId, nickname: message.senderNickname });
+                    }}
+                  >
+                    <strong>{message.senderNickname}</strong>
+                    <span>{formatChatTime(message.createdAt)} · {message.body}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="notification-action icon"
+                    onClick={() => {
+                      setOpen(false);
+                      onMessageProfile({ id: message.senderUserId, nickname: message.senderNickname });
+                    }}
+                    aria-label="쪽지 답장"
+                  >
+                    <Send size={14} />
+                  </button>
+                </div>
+              ))
+            ) : (
+              <div className="notification-empty">받은 쪽지가 없습니다.</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function getFriendshipButtonLabel(status: FriendshipStatus, pending: boolean) {
   if (pending) {
     return "처리 중";
@@ -1942,6 +2102,7 @@ function GomokuGame({
           playerSide={playerSide}
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
+          onReturnToLobby={isOnline ? online.leaveRoom : undefined}
         />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
@@ -2242,6 +2403,7 @@ function ChessGame({
           playerSide={playerSide}
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
+          onReturnToLobby={isOnline ? online.leaveRoom : undefined}
         />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
@@ -2325,13 +2487,24 @@ function MatchEndNotice({
   playerSide,
   mode,
   rankResult,
+  onReturnToLobby,
 }: {
   result: MatchResult | null;
   playerSide: PlayerColor;
   mode: MatchMode;
   rankResult?: RankResultNotice | null;
+  onReturnToLobby?: () => void;
 }) {
-  if (!result) {
+  const resultKey = result ? `${result.winner}:${result.title}:${result.detail}` : null;
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!resultKey) {
+      setDismissedKey(null);
+    }
+  }, [resultKey]);
+
+  if (!result || !resultKey || dismissedKey === resultKey) {
     return null;
   }
 
@@ -2341,20 +2514,35 @@ function MatchEndNotice({
   const pointText = getMatchPointText(mode, rankResult);
 
   return (
-    <div className={`match-end-notice ${outcome}`}>
-      <div className="match-end-icon">
-        <Icon size={22} />
-      </div>
-      <div>
-        <span>{mode === "ranked" ? "Ranked Result" : "Casual Result"}</span>
-        <strong>{title}</strong>
-        <p>{pointText}</p>
-      </div>
-      {rankResult && (
-        <em>
-          {rankResult.previousLp} → {rankResult.lp} {POINT_LABEL}
-        </em>
-      )}
+    <div className="notice-modal-backdrop result-modal-backdrop" role="dialog" aria-modal="true">
+      <section className={`match-end-notice ${outcome}`}>
+        <div className="match-end-icon">
+          <Icon size={22} />
+        </div>
+        <div>
+          <span>{mode === "ranked" ? "Ranked Result" : "Casual Result"}</span>
+          <strong>{title}</strong>
+          <p className="match-end-detail">{result.detail}</p>
+          <p>{pointText}</p>
+        </div>
+        {rankResult && (
+          <em>
+            {rankResult.previousLp} → {rankResult.lp} {POINT_LABEL}
+          </em>
+        )}
+        <div className="match-end-actions">
+          <button className="secondary" onClick={() => setDismissedKey(resultKey)}>
+            <Check size={16} />
+            계속 보기
+          </button>
+          {onReturnToLobby && (
+            <button onClick={onReturnToLobby}>
+              <DoorOpen size={16} />
+              로비로 돌아가기
+            </button>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
@@ -2416,6 +2604,7 @@ function useOnlineClient(): OnlineClient {
   const [rankings, setRankings] = useState<OnlineRankings | null>(null);
   const [lobbyChat, setLobbyChat] = useState<ChatMessage[]>([]);
   const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
+  const [friendRequests, setFriendRequests] = useState<PublicProfile[]>([]);
   const [promotionNotice, setPromotionNotice] = useState<RankPromotionNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -2449,11 +2638,13 @@ function useOnlineClient(): OnlineClient {
       } else {
         setRankings(null);
       }
+      setFriendRequests(normalizePublicProfiles(payload.friendRequests));
     } catch {
       setAuthenticated(false);
       setUser(null);
       setPlayerNameState("Guest");
       setRankings(null);
+      setFriendRequests([]);
       setPromotionNotice(null);
     } finally {
       setAuthLoading(false);
@@ -2494,6 +2685,7 @@ function useOnlineClient(): OnlineClient {
           setRankings(null);
           setLobbyChat([]);
           setDirectMessages([]);
+          setFriendRequests([]);
           setPromotionNotice(null);
           setPlayerNameState("Guest");
         }
@@ -2504,6 +2696,9 @@ function useOnlineClient(): OnlineClient {
       }
       if (message.rankings) {
         setRankings(message.rankings);
+      }
+      if (Array.isArray(message.friendRequests)) {
+        setFriendRequests(normalizePublicProfiles(message.friendRequests));
       }
       if (Array.isArray(message.lobbyChat)) {
         setLobbyChat(normalizeChatMessages(message.lobbyChat));
@@ -2559,6 +2754,10 @@ function useOnlineClient(): OnlineClient {
       }
 
       if (message.type === "friendship") {
+        const profile = normalizePublicProfile(message.profile);
+        if (profile) {
+          setFriendRequests((current) => updateFriendRequestList(current, profile));
+        }
         setError(message.message ?? "친구 상태가 업데이트되었습니다.");
         return;
       }
@@ -2615,6 +2814,7 @@ function useOnlineClient(): OnlineClient {
   useEffect(() => {
     if (!authenticated) {
       setDirectMessages([]);
+      setFriendRequests([]);
       return;
     }
 
@@ -2632,6 +2832,22 @@ function useOnlineClient(): OnlineClient {
       .catch(() => {
         if (!cancelled) {
           setDirectMessages([]);
+        }
+      });
+
+    fetch("/api/friends/requests", { credentials: "include" })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.message ?? "failed to load friend requests");
+        }
+        if (!cancelled) {
+          setFriendRequests(normalizePublicProfiles(payload.requests));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFriendRequests([]);
         }
       });
 
@@ -2668,6 +2884,7 @@ function useOnlineClient(): OnlineClient {
     rankings,
     lobbyChat,
     directMessages,
+    friendRequests,
     promotionNotice,
     error,
     login: () => {
@@ -2766,6 +2983,9 @@ function useOnlineClient(): OnlineClient {
       try {
         const payload = await postJson("/api/friends", { friendUserId });
         const relationship = payload.relationship as ProfileRelationship | undefined;
+        if (relationship?.friendship !== "received") {
+          setFriendRequests((current) => current.filter((profile) => profile.id !== friendUserId));
+        }
         setError(getFriendshipActionMessage(relationship?.friendship ?? "sent"));
         return relationship ?? { isSelf: false, isBlockedByViewer: false, isBlockedByTarget: false, friendship: "sent" };
       } catch (err) {
@@ -2908,6 +3128,28 @@ function normalizeDirectMessages(value: unknown): DirectMessage[] {
   return value.map(normalizeDirectMessage).filter((message): message is DirectMessage => Boolean(message));
 }
 
+function normalizePublicProfiles(value: unknown): PublicProfile[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(normalizePublicProfile).filter((profile): profile is PublicProfile => Boolean(profile));
+}
+
+function normalizePublicProfile(value: unknown): PublicProfile | null {
+  const profile = value as Partial<PublicProfile> | null;
+  if (!profile || typeof profile.id !== "string" || typeof profile.nickname !== "string") {
+    return null;
+  }
+  return profile as PublicProfile;
+}
+
+function updateFriendRequestList(current: PublicProfile[], profile: PublicProfile) {
+  if (profile.relationship?.friendship !== "received") {
+    return current.filter((request) => request.id !== profile.id);
+  }
+  return [profile, ...current.filter((request) => request.id !== profile.id)].slice(0, 20);
+}
+
 function normalizeDirectMessage(value: unknown): DirectMessage | null {
   const message = value as Partial<DirectMessage> | null;
   if (
@@ -2953,10 +3195,16 @@ function normalizeRankPromotionNotice(value: unknown): RankPromotionNotice | nul
   ) {
     return null;
   }
+  const direction = isRankTierDirection(notice.direction)
+    ? notice.direction
+    : getTierOrder(notice.toTier.name) < getTierOrder(notice.fromTier.name)
+      ? "demotion"
+      : "promotion";
   return {
     category: notice.category,
     fromTier: notice.fromTier,
     toTier: notice.toTier,
+    direction,
     previousLp: notice.previousLp,
     lp: notice.lp,
     rank: notice.rank,
@@ -2992,6 +3240,10 @@ function isRankOutcome(value: unknown): value is RankResultNotice["outcome"] {
   return value === "win" || value === "loss" || value === "draw";
 }
 
+function isRankTierDirection(value: unknown): value is RankPromotionNotice["direction"] {
+  return value === "promotion" || value === "demotion";
+}
+
 function isTier(value: unknown): value is Tier {
   const tier = value as Partial<Tier> | null;
   return Boolean(
@@ -3004,6 +3256,10 @@ function isTier(value: unknown): value is Tier {
 
 function isCategory(value: unknown): value is GameCategory {
   return value === "gomoku" || value === "chess";
+}
+
+function getTierOrder(name: string) {
+  return Math.max(0, TIERS.findIndex((tier) => tier.name === name));
 }
 
 function useMatchEndSound(result: MatchResult | null, playerSide: PlayerColor, scope: string) {
@@ -3121,7 +3377,7 @@ function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
     filter.frequency.setValueAtTime(1200, now);
     filter.frequency.exponentialRampToValueAtTime(620, now + 0.72);
     master.gain.setValueAtTime(0.0001, now);
-    master.gain.exponentialRampToValueAtTime(outcome === "loss" ? 0.18 : 0.24, now + 0.05);
+    master.gain.exponentialRampToValueAtTime(outcome === "loss" ? 0.21 : 0.29, now + 0.05);
     master.gain.exponentialRampToValueAtTime(0.0001, now + 0.86);
 
     frequencies.forEach((frequency, index) => {

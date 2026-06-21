@@ -265,9 +265,11 @@ export async function createStore({ dataDir, rankingPath }) {
       draws: 0,
       losses: 0,
       winStreak: 0,
+      lossStreak: 0,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+    data.players[category][userId].lossStreak ??= 0;
     data.players[category][userId].name = nickname;
     return data.players[category][userId];
   }
@@ -276,14 +278,15 @@ export async function createStore({ dataDir, rankingPath }) {
     data.players[category] ??= {};
     if (pool) {
       await pool.query(
-        `insert into rank_records (user_id, category, lp, wins, draws, losses, win_streak, created_at, updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        `insert into rank_records (user_id, category, lp, wins, draws, losses, win_streak, loss_streak, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          on conflict (user_id, category) do update set
            lp = excluded.lp,
            wins = excluded.wins,
            draws = excluded.draws,
            losses = excluded.losses,
            win_streak = excluded.win_streak,
+           loss_streak = excluded.loss_streak,
            updated_at = excluded.updated_at`,
         [
           record.id,
@@ -293,6 +296,7 @@ export async function createStore({ dataDir, rankingPath }) {
           record.draws,
           record.losses,
           record.winStreak ?? 0,
+          record.lossStreak ?? 0,
           record.createdAt ?? new Date().toISOString(),
           record.updatedAt ?? new Date().toISOString(),
         ],
@@ -487,6 +491,12 @@ export async function createStore({ dataDir, rankingPath }) {
     return friendship.requesterUserId === viewerUserId ? "sent" : "received";
   }
 
+  function getPendingFriendRequestsForUser(userId) {
+    return Object.values(data.friends ?? {})
+      .filter((friendship) => friendship?.status === "pending" && friendship.addresseeUserId === userId)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
   async function createDirectMessage({ senderUserId, receiverUserId, body }) {
     if (senderUserId === receiverUserId) {
       throw makeHttpError(400, "자기 자신에게 쪽지를 보낼 수 없습니다.");
@@ -606,6 +616,7 @@ export async function createStore({ dataDir, rankingPath }) {
     deleteBlock,
     requestFriend,
     getFriendshipStatus,
+    getPendingFriendRequestsForUser,
     createDirectMessage,
     getDirectMessagesForUser,
     createLobbyChatMessage,
@@ -689,6 +700,7 @@ async function initPostgres(pool) {
       draws integer not null default 0,
       losses integer not null default 0,
       win_streak integer not null default 0,
+      loss_streak integer not null default 0,
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now(),
       primary key (user_id, category)
@@ -761,6 +773,7 @@ async function initPostgres(pool) {
     );
   `);
   await pool.query(`alter table rank_records add column if not exists win_streak integer not null default 0`);
+  await pool.query(`alter table rank_records add column if not exists loss_streak integer not null default 0`);
   try {
     await pool.query(`
       create unique index if not exists users_nickname_active_unique
@@ -825,6 +838,7 @@ async function loadPostgresData(pool, data) {
       draws: row.draws,
       losses: row.losses,
       winStreak: row.win_streak ?? 0,
+      lossStreak: row.loss_streak ?? 0,
       createdAt: row.created_at?.toISOString?.() ?? row.created_at,
       updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
     };

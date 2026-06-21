@@ -187,6 +187,189 @@ body {
   font-weight: 800;
 }
 
+.notification-menu {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.notification-trigger {
+  position: relative;
+  display: inline-grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(215, 180, 106, 0.22);
+  border-radius: 8px;
+  color: #fff4d8;
+  background: rgba(255, 255, 255, 0.045);
+  cursor: pointer;
+  transition:
+    border-color 180ms ease,
+    transform 180ms ease,
+    background 180ms ease;
+}
+
+.notification-trigger:hover,
+.notification-trigger.has-items {
+  border-color: rgba(215, 180, 106, 0.52);
+  background: rgba(215, 180, 106, 0.1);
+  transform: translateY(-1px);
+}
+
+.notification-trigger svg {
+  color: var(--gold);
+}
+
+.notification-trigger span {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  padding: 0 5px;
+  border: 1px solid rgba(20, 15, 12, 0.85);
+  border-radius: 999px;
+  color: #171411;
+  background: linear-gradient(180deg, #ffe9ad, #cda65b);
+  font-size: 0.64rem;
+  font-weight: 1000;
+  line-height: 1;
+}
+
+.notification-popover {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 45;
+  display: grid;
+  gap: 12px;
+  width: min(360px, calc(100vw - 28px));
+  padding: 14px;
+  border: 1px solid rgba(215, 180, 106, 0.28);
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(41, 31, 22, 0.98), rgba(20, 15, 12, 0.98)),
+    var(--panel);
+  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.48);
+  animation: noticePop 180ms ease both;
+}
+
+.notification-heading,
+.notification-section-title,
+.notification-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.notification-heading {
+  justify-content: space-between;
+}
+
+.notification-heading span,
+.notification-section-title {
+  color: var(--gold);
+  font-size: 0.7rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.notification-heading strong {
+  display: block;
+  margin-top: 3px;
+  color: #fff4d8;
+  font-family: var(--brand-serif);
+  font-size: 1.22rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.notification-heading button,
+.notification-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(215, 180, 106, 0.26);
+  border-radius: 8px;
+  color: #fff4d8;
+  background: rgba(255, 255, 255, 0.055);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+.notification-section {
+  display: grid;
+  gap: 7px;
+}
+
+.notification-row {
+  min-height: 54px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.notification-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.notification-main strong,
+.notification-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification-main strong {
+  color: #fff4d8;
+  font-size: 0.8rem;
+}
+
+.notification-main span {
+  color: rgba(244, 239, 228, 0.56);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.notification-action {
+  color: #171411;
+  background: linear-gradient(180deg, #f0d99d, #cda65b);
+}
+
+.notification-action.icon {
+  width: 31px;
+  padding: 0;
+}
+
+.notification-empty {
+  display: grid;
+  min-height: 40px;
+  place-items: center;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: rgba(244, 239, 228, 0.48);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
 .auth-button,
 .lobby-action-card button {
   display: inline-flex;
@@ -318,22 +501,42 @@ body {
   gap: 18px;
 }
 
+.notice-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(215, 180, 106, 0.13), transparent 34%),
+    rgba(6, 5, 4, 0.72);
+  backdrop-filter: blur(12px);
+  animation: noticeBackdropIn 220ms ease both;
+}
+
 .promotion-notice-card {
   --tier: #d7b46a;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 14px;
-  padding: 14px 16px;
+  width: min(560px, calc(100vw - 32px));
+  overflow: hidden;
+  padding: 18px 18px;
   border: 1px solid color-mix(in srgb, var(--tier) 38%, rgba(255, 255, 255, 0.12));
   border-radius: 8px;
   background:
-    linear-gradient(90deg, color-mix(in srgb, var(--tier) 18%, rgba(28, 22, 16, 0.94)), rgba(18, 14, 12, 0.9)),
+    linear-gradient(90deg, color-mix(in srgb, var(--tier) 22%, rgba(28, 22, 16, 0.98)), rgba(18, 14, 12, 0.96)),
     var(--panel);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 18px 46px color-mix(in srgb, var(--tier) 16%, rgba(0, 0, 0, 0.34));
-  animation: noticePop 360ms ease both;
+    0 30px 90px color-mix(in srgb, var(--tier) 18%, rgba(0, 0, 0, 0.52));
+  animation: modalRise 360ms cubic-bezier(0.2, 0.78, 0.24, 1) both;
+}
+
+.promotion-notice-card.demotion {
+  --tier: #c76f68;
 }
 
 .promotion-medal {
@@ -375,6 +578,10 @@ body {
 }
 
 .promotion-notice-card button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   min-height: 36px;
   padding: 0 13px;
   border: 1px solid color-mix(in srgb, var(--tier) 36%, rgba(255, 255, 255, 0.12));
@@ -2497,12 +2704,13 @@ body {
 .match-end-notice {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 13px;
+  width: min(560px, calc(100vw - 32px));
   min-height: 76px;
   overflow: hidden;
-  padding: 14px 15px;
+  padding: 19px;
   border: 1px solid rgba(215, 180, 106, 0.34);
   border-radius: 8px;
   color: #f4efe4;
@@ -2510,9 +2718,9 @@ body {
     linear-gradient(135deg, rgba(215, 180, 106, 0.2), rgba(31, 27, 23, 0.9) 44%),
     radial-gradient(circle at 88% 18%, rgba(255, 244, 216, 0.13), transparent 32%);
   box-shadow:
-    0 20px 44px rgba(0, 0, 0, 0.24),
+    0 30px 90px rgba(0, 0, 0, 0.48),
     inset 0 0 28px rgba(215, 180, 106, 0.06);
-  animation: matchEndReveal 520ms cubic-bezier(0.2, 0.78, 0.24, 1) both;
+  animation: modalRise 420ms cubic-bezier(0.2, 0.78, 0.24, 1) both;
 }
 
 .match-end-notice::before {
@@ -2596,9 +2804,15 @@ body {
   font-weight: 800;
 }
 
+.match-end-notice .match-end-detail {
+  color: rgba(244, 239, 228, 0.58);
+  font-weight: 700;
+}
+
 .match-end-notice em {
+  grid-column: 1 / -1;
   justify-self: end;
-  min-width: 92px;
+  min-width: 128px;
   padding: 8px 10px;
   border: 1px solid rgba(255, 244, 216, 0.14);
   border-radius: 8px;
@@ -2609,6 +2823,38 @@ body {
   font-weight: 900;
   text-align: center;
   white-space: nowrap;
+}
+
+.match-end-actions {
+  position: relative;
+  z-index: 1;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 2px;
+}
+
+.match-end-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid rgba(215, 180, 106, 0.32);
+  border-radius: 8px;
+  color: #171411;
+  background: linear-gradient(180deg, #f0d99d, #cda65b);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 900;
+}
+
+.match-end-actions button.secondary {
+  color: #fff4d8;
+  background: rgba(255, 255, 255, 0.055);
 }
 
 .turn-timer {
@@ -2824,6 +3070,26 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes noticeBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalRise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
