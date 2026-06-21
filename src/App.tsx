@@ -1577,13 +1577,9 @@ function ProfileDetailPage({
 
               <div className="profile-total-summary">
                 <div className="profile-total-lp">
-                  <span>{recordScope === "ranked" ? "총 LP" : selectedRecordLabel}</span>
-                  <strong>{recordScope === "ranked" ? profile.totals.lp : `${getRecordTotal(selectedRecords)}전`}</strong>
-                  <em>
-                    {recordScope === "ranked"
-                      ? `${getRecordTotal(selectedRecords)}전`
-                      : `승률 ${getRecordWinRate(selectedRecords)}`}
-                  </em>
+                  <span>{selectedRecordLabel}</span>
+                  <strong>{getRecordTotal(selectedRecords)}전</strong>
+                  <em>승률 {getRecordWinRate(selectedRecords)}</em>
                 </div>
                 <div className="profile-total-breakdown" aria-label="전적 상세">
                   {getRecordDetailStats(selectedRecords).map((stat) => (
