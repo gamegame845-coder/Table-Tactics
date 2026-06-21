@@ -23,6 +23,7 @@ const sessionCookieName = "tt_session";
 const oauthStateCookieName = "tt_oauth_state";
 const sessionMaxAgeSeconds = 30 * 24 * 60 * 60;
 const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 90_000);
+const reconnectGraceMs = Number(process.env.RECONNECT_GRACE_MS ?? 15_000);
 const CHAT_HISTORY_LIMIT = 80;
 const CHAT_BODY_LIMIT = 300;
 const PROFILE_SEARCH_LIMIT = 12;
@@ -1234,8 +1235,12 @@ async function handleMessage(client, message) {
       authProviders: getAuthProviderStatus(),
       lobbyChat: client.user ? getLobbyChatSnapshot(client.id) : [],
       casualRooms: getCasualRoomSnapshot(),
+      rankedActivity: getRankedActivitySnapshot(),
       onlineCount: getOnlineUserCount(),
     });
+    if (client.user) {
+      resumeDisconnectedRoom(client);
+    }
     broadcastLobby();
     return;
   }
@@ -1297,6 +1302,21 @@ async function handleMessage(client, message) {
 
   if (message.type === "resign") {
     await handleResign(client);
+    return;
+  }
+
+  if (message.type === "offerDraw") {
+    handleDrawOffer(client);
+    return;
+  }
+
+  if (message.type === "respondDraw") {
+    await handleDrawOfferResponse(client, message);
+    return;
+  }
+
+  if (message.type === "cancelDrawOffer") {
+    handleCancelDrawOffer(client);
     return;
   }
 
@@ -1568,11 +1588,14 @@ function createRoom(category, mode, a, b) {
     moves: [],
     chess: new Chess(),
     chat: [],
+    drawOffer: null,
     result: null,
     finished: false,
     createdAt: new Date().toISOString(),
     turnTimer: null,
     turnExpiresAt: null,
+    reconnectTimers: {},
+    disconnectedAt: {},
   };
 
   rooms.set(id, room);
@@ -1580,7 +1603,7 @@ function createRoom(category, mode, a, b) {
   second.roomId = id;
   scheduleTurnTimeout(room);
   sendRoom(room);
-  if (mode === "casual") {
+  if (mode === "casual" || mode === "ranked") {
     broadcastLobby();
   }
 }
@@ -1626,6 +1649,9 @@ async function handleMove(client, message) {
   if (room.turn !== color) {
     send(client.ws, { type: "error", message: "상대 차례입니다." });
     return;
+  }
+  if (room.drawOffer && room.drawOffer.fromUserId !== client.id) {
+    room.drawOffer = null;
   }
 
   if (room.category === "gomoku") {
@@ -1700,6 +1726,78 @@ async function handleResign(client) {
   });
 }
 
+function handleDrawOffer(client) {
+  const room = rooms.get(client.roomId);
+  if (!room || room.finished) {
+    send(client.ws, { type: "error", message: "진행 중인 대국에서만 무승부를 제의할 수 있습니다." });
+    return;
+  }
+
+  const color = room.colorsById[client.id];
+  if (!color) {
+    send(client.ws, { type: "error", message: "대국 참가자만 무승부를 제의할 수 있습니다." });
+    return;
+  }
+  if (room.drawOffer?.fromUserId === client.id) {
+    send(client.ws, { type: "error", message: "이미 무승부를 제의했습니다." });
+    return;
+  }
+  if (room.drawOffer && room.drawOffer.fromUserId !== client.id) {
+    send(client.ws, { type: "error", message: "상대의 무승부 제의에 먼저 응답하세요." });
+    return;
+  }
+
+  room.drawOffer = {
+    fromColor: color,
+    fromUserId: client.id,
+    fromName: client.name,
+    createdAt: new Date().toISOString(),
+  };
+  sendRoom(room);
+}
+
+async function handleDrawOfferResponse(client, message) {
+  const room = rooms.get(client.roomId);
+  if (!room || room.finished) {
+    return;
+  }
+
+  const color = room.colorsById[client.id];
+  if (!color || !room.drawOffer || room.drawOffer.fromUserId === client.id) {
+    send(client.ws, { type: "error", message: "응답할 무승부 제의가 없습니다." });
+    return;
+  }
+
+  const accept = Boolean(message.accept);
+  if (!accept) {
+    room.drawOffer = null;
+    sendRoom(room);
+    return;
+  }
+
+  room.drawOffer = null;
+  await finishRoom(room, {
+    winner: "draw",
+    title: "합의 무승부",
+    detail: "양측이 무승부에 합의했습니다.",
+    endReason: "drawAgreement",
+  });
+}
+
+function handleCancelDrawOffer(client) {
+  const room = rooms.get(client.roomId);
+  if (!room || room.finished) {
+    return;
+  }
+  if (!room.drawOffer || room.drawOffer.fromUserId !== client.id) {
+    send(client.ws, { type: "error", message: "취소할 무승부 제의가 없습니다." });
+    return;
+  }
+
+  room.drawOffer = null;
+  sendRoom(room);
+}
+
 async function resolveDisconnect(client) {
   const room = rooms.get(client.roomId);
   if (!room || room.finished) {
@@ -1707,6 +1805,37 @@ async function resolveDisconnect(client) {
   }
 
   const color = room.colorsById[client.id];
+  if (!color || room.players[color] !== client) {
+    return;
+  }
+  if (room.reconnectTimers[color]) {
+    return;
+  }
+
+  room.disconnectedAt[color] = new Date().toISOString();
+  room.reconnectTimers[color] = setTimeout(() => {
+    room.reconnectTimers[color] = null;
+    finalizeDisconnectLoss(room, color, client).catch(() => {});
+  }, reconnectGraceMs);
+  room.reconnectTimers[color].unref?.();
+
+  const waitingClient = findOpenClientForReconnect(client.id, client);
+  if (waitingClient) {
+    resumeDisconnectedRoom(waitingClient);
+  }
+}
+
+async function finalizeDisconnectLoss(room, color, disconnectedClient) {
+  if (!room || room.finished || !rooms.has(room.id)) {
+    return;
+  }
+  if (room.players[color] !== disconnectedClient) {
+    return;
+  }
+  if (disconnectedClient.ws.readyState === WebSocket.OPEN) {
+    return;
+  }
+
   const winner = color === "black" ? "white" : "black";
   await finishRoom(room, {
     winner,
@@ -1716,11 +1845,82 @@ async function resolveDisconnect(client) {
   });
 }
 
+function findOpenClientForReconnect(userId, exceptClient = null) {
+  for (const client of clients.values()) {
+    if (
+      client !== exceptClient &&
+      client.id === userId &&
+      !client.roomId &&
+      client.ws.readyState === WebSocket.OPEN
+    ) {
+      return client;
+    }
+  }
+  return null;
+}
+
+function resumeDisconnectedRoom(client) {
+  if (!client.user || !client.id) {
+    return false;
+  }
+
+  for (const room of rooms.values()) {
+    if (room.finished) {
+      continue;
+    }
+    const color = room.colorsById[client.id];
+    if (!color) {
+      continue;
+    }
+
+    const previousClient = room.players[color];
+    const hasPendingReconnect = Boolean(room.reconnectTimers[color]);
+    const previousIsOpen = previousClient?.ws.readyState === WebSocket.OPEN;
+    if (previousClient === client) {
+      return true;
+    }
+    if (previousIsOpen && !hasPendingReconnect) {
+      return false;
+    }
+
+    clearReconnectTimer(room, color);
+    room.disconnectedAt[color] = null;
+    if (previousClient) {
+      previousClient.roomId = null;
+    }
+    leaveQueue(client);
+    leaveCasualRoom(client);
+    room.players[color] = client;
+    client.roomId = room.id;
+    client.queueKey = null;
+    client.waitingRoomId = null;
+    sendRoom(room);
+    broadcastLobby();
+    return true;
+  }
+
+  return false;
+}
+
+function clearReconnectTimer(room, color) {
+  if (room.reconnectTimers?.[color]) {
+    clearTimeout(room.reconnectTimers[color]);
+    room.reconnectTimers[color] = null;
+  }
+}
+
+function clearReconnectTimers(room) {
+  for (const color of ["black", "white"]) {
+    clearReconnectTimer(room, color);
+  }
+}
+
 async function finishRoom(room, result) {
   if (room.finished) {
     return;
   }
   clearTurnTimeout(room);
+  clearReconnectTimers(room);
   room.result = result;
   room.finished = true;
   room.turn = null;
@@ -1790,6 +1990,7 @@ function serializeRoom(room, yourColor) {
     fen: room.category === "chess" ? room.chess.fen() : undefined,
     history: room.category === "chess" ? room.chess.history({ verbose: true }) : undefined,
     chat: room.chat,
+    drawOffer: serializeDrawOffer(room),
     result: room.result,
     promotion: room.rankPromotions?.[room.players[yourColor]?.id] ?? null,
     rankResult: room.rankResults?.[room.players[yourColor]?.id] ?? null,
@@ -1798,6 +1999,18 @@ function serializeRoom(room, yourColor) {
 
 function serializePlayer(client) {
   return client ? { id: client.id, name: client.name } : null;
+}
+
+function serializeDrawOffer(room) {
+  if (!room.drawOffer) {
+    return null;
+  }
+  return {
+    fromColor: room.drawOffer.fromColor,
+    fromUserId: room.drawOffer.fromUserId,
+    fromName: room.drawOffer.fromName,
+    createdAt: room.drawOffer.createdAt,
+  };
 }
 
 async function applyRankedResult(room, result) {
@@ -2094,6 +2307,7 @@ function broadcastLobby() {
 function flushLobbyBroadcast() {
   const onlineUserIds = getOnlineUserIds();
   const casualRooms = getCasualRoomSnapshot(onlineUserIds);
+  const rankedActivity = getRankedActivitySnapshot();
   const onlineCount = onlineUserIds.size;
   const rankingsByUserId = new Map();
   const lobbyChatByUserId = new Map();
@@ -2111,6 +2325,7 @@ function flushLobbyBroadcast() {
         rankings: rankingsByUserId.get(client.id),
         lobbyChat: lobbyChatByUserId.get(client.id),
         casualRooms,
+        rankedActivity,
         onlineCount,
       });
     }
@@ -2307,6 +2522,22 @@ function getCasualRoomSnapshot(onlineUserIds = getOnlineUserIds()) {
       }
       return b.ageSeconds - a.ageSeconds;
     });
+  }
+  return snapshot;
+}
+
+function getRankedActivitySnapshot() {
+  const snapshot = {
+    gomoku: { rooms: 0, players: 0 },
+    chess: { rooms: 0, players: 0 },
+  };
+  for (const room of rooms.values()) {
+    if (room.mode !== "ranked" || room.finished) {
+      continue;
+    }
+    const category = room.category;
+    snapshot[category].rooms += 1;
+    snapshot[category].players += Object.values(room.players).filter(Boolean).length;
   }
   return snapshot;
 }

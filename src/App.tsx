@@ -303,6 +303,20 @@ type CasualRoomSummary = {
 
 type CasualRooms = Record<GameCategory, CasualRoomSummary[]>;
 
+type RankedActivitySummary = {
+  rooms: number;
+  players: number;
+};
+
+type RankedActivity = Record<GameCategory, RankedActivitySummary>;
+
+type DrawOffer = {
+  fromColor: PlayerColor;
+  fromUserId: string;
+  fromName: string;
+  createdAt: string;
+};
+
 type OnlineRoom = {
   id: string;
   category: GameCategory;
@@ -316,6 +330,7 @@ type OnlineRoom = {
   fen?: string;
   history?: ChessHistoryMove[];
   chat?: ChatMessage[];
+  drawOffer?: DrawOffer | null;
   result?: MatchResult | null;
   promotion?: RankPromotionNotice | null;
   rankResult?: RankResultNotice | null;
@@ -333,6 +348,7 @@ type OnlineClient = {
   queueStatus: "idle" | "waiting" | "room";
   room: OnlineRoom | null;
   casualRooms: CasualRooms;
+  rankedActivity: RankedActivity;
   rankings: OnlineRankings | null;
   lobbyChat: ChatMessage[];
   directMessages: DirectMessage[];
@@ -362,6 +378,9 @@ type OnlineClient = {
   dismissPlacementNotice: () => void;
   sendGomokuMove: (row: number, col: number) => void;
   sendChessMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
+  offerDraw: () => void;
+  respondDrawOffer: (accept: boolean) => void;
+  cancelDrawOffer: () => void;
   resign: () => void;
 };
 
@@ -424,6 +443,10 @@ const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
 const EMPTY_CASUAL_ROOMS: CasualRooms = {
   gomoku: [],
   chess: [],
+};
+const EMPTY_RANKED_ACTIVITY: RankedActivity = {
+  gomoku: { rooms: 0, players: 0 },
+  chess: { rooms: 0, players: 0 },
 };
 const PRIVACY_POLICY_PATH = "/privacy";
 const PROFILE_RECORD_SCOPE_OPTIONS: Array<{ id: ProfileRecordScope; label: string }> = [
@@ -815,6 +838,7 @@ function App() {
                   />
                 ) : (
                   <RankedMatchPanel
+                    category={category}
                     online={online}
                     currentEntry={currentEntry}
                     rankTarget={rankTarget}
@@ -1335,11 +1359,13 @@ function CasualRoomBrowser({
 }
 
 function RankedMatchPanel({
+  category,
   online,
   currentEntry,
   rankTarget,
   season,
 }: {
+  category: GameCategory;
   online: OnlineClient;
   currentEntry: LeaderboardEntry;
   rankTarget: string;
@@ -1348,6 +1374,7 @@ function RankedMatchPanel({
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
   const projectedTier = placement ? getPlacementProjectedTier(placement) : null;
+  const rankedActivity = online.rankedActivity[category] ?? { rooms: 0, players: 0 };
   return (
     <section className="ranked-lobby lobby-card" style={{ "--tier": currentEntry.tier.accent } as React.CSSProperties}>
       <div className="panel-heading">
@@ -1409,6 +1436,12 @@ function RankedMatchPanel({
           상대를 찾는 중입니다.
         </div>
       )}
+      <div className="ranked-activity-strip">
+        <Swords size={15} />
+        <span>현재 랭크 대국 중</span>
+        <strong>{rankedActivity.players}명</strong>
+        <em>{rankedActivity.rooms}개 대국</em>
+      </div>
     </section>
   );
 }
@@ -3000,6 +3033,7 @@ function GomokuGame({
   const resultView = isOnline ? onlineRoom.result ?? null : result;
   const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const lastGomokuMove = movesView.at(-1) ?? null;
   const previousOnlineMoveCountRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-gomoku");
 
@@ -3116,6 +3150,7 @@ function GomokuGame({
             {boardView.map((rowCells, row) =>
               rowCells.map((stone, col) => {
                 const move = movesView.find((entry) => entry.row === row && entry.col === col);
+                const isLastMove = Boolean(move && lastGomokuMove?.number === move.number);
                 const isForbidden = forbiddenMap.has(`${row}-${col}`);
                 return (
                   <button
@@ -3124,6 +3159,7 @@ function GomokuGame({
                       isStarPoint(row, col) ? "star" : "",
                       stone ? `occupied ${stone}` : "",
                       isForbidden ? "forbidden" : "",
+                      isLastMove ? "last-move" : "",
                     ]
                       .filter(Boolean)
                       .join(" ")}
@@ -3134,6 +3170,7 @@ function GomokuGame({
                     >
                       {stone && <span className="stone-piece" />}
                       {move && <span className="move-index">{move.number}</span>}
+                      {isLastMove && <span className="last-move-dot" aria-hidden="true" />}
                       {!stone && !isForbidden && isStarPoint(row, col) && <span className="star-dot" />}
                       {!stone && isForbidden && <span className="forbidden-mark" />}
                     </button>
@@ -3181,10 +3218,13 @@ function GomokuGame({
               로비로 돌아가기
             </button>
           ) : (
-            <button onClick={resignGame} disabled={!isOnline}>
-              <Flag size={18} />
-              기권
-            </button>
+            <>
+              {isOnline && onlineRoom && <DrawOfferControls room={onlineRoom} online={online} />}
+              <button onClick={resignGame} disabled={!isOnline}>
+                <Flag size={18} />
+                기권
+              </button>
+            </>
           )}
         </div>
         <div className="history-panel">
@@ -3264,6 +3304,13 @@ function ChessGame({
     () => (isOnline ? onlineRoom.history ?? [] : (game.history({ verbose: true }) as Move[])),
     [game, isOnline, onlineRoom],
   );
+  const displayedLastMove = useMemo(() => {
+    if (!isOnline) {
+      return lastMove;
+    }
+    const move = moveHistory.at(-1);
+    return move ? { from: move.from, to: move.to } : null;
+  }, [isOnline, lastMove, moveHistory]);
   const captured = useMemo(() => getCapturedPieces(moveHistory), [moveHistory]);
 
   useEffect(() => {
@@ -3403,7 +3450,8 @@ function ChessGame({
                 const isLight = (rowIndex + colIndex) % 2 === 0;
                 const isSelected = selected === square;
                 const isLegal = legalMoves.some((move) => move.to === square);
-                const isLast = lastMove?.from === square || lastMove?.to === square;
+                const isLast = displayedLastMove?.from === square || displayedLastMove?.to === square;
+                const isLastTo = displayedLastMove?.to === square;
                 const isKingInCheck =
                   displayGame.isCheck() && piece?.type === "k" && piece.color === displayGame.turn();
 
@@ -3430,6 +3478,7 @@ function ChessGame({
                     )}
                     {rowIndex === 7 && <span className="file-label">{FILES[colIndex]}</span>}
                     {colIndex === 0 && <span className="rank-label">{8 - rowIndex}</span>}
+                    {isLastTo && <span className="chess-last-move-dot" aria-hidden="true" />}
                   </button>
                 );
               }),
@@ -3482,10 +3531,13 @@ function ChessGame({
               로비로 돌아가기
             </button>
           ) : (
-            <button onClick={resignGame} disabled={!isOnline}>
-              <Flag size={18} />
-              기권
-            </button>
+            <>
+              {isOnline && onlineRoom && <DrawOfferControls room={onlineRoom} online={online} />}
+              <button onClick={resignGame} disabled={!isOnline}>
+                <Flag size={18} />
+                기권
+              </button>
+            </>
           )}
         </div>
         <div className="captured-panel">
@@ -3662,6 +3714,49 @@ function TurnTimerBadge({
   );
 }
 
+function DrawOfferControls({
+  room,
+  online,
+}: {
+  room: OnlineRoom;
+  online: OnlineClient;
+}) {
+  const offer = room.drawOffer ?? null;
+  const isMine = offer?.fromUserId === online.playerId;
+
+  if (!offer) {
+    return (
+      <button className="secondary" onClick={online.offerDraw}>
+        <Medal size={18} />
+        무승부 제의
+      </button>
+    );
+  }
+
+  if (isMine) {
+    return (
+      <button className="secondary draw-offer-pending" onClick={online.cancelDrawOffer}>
+        <Clock size={18} />
+        제의 취소
+      </button>
+    );
+  }
+
+  return (
+    <div className="draw-offer-response" role="group" aria-label="무승부 제의 응답">
+      <span>{offer.fromName || formatPlayer(offer.fromColor)}의 무승부 제의</span>
+      <button onClick={() => online.respondDrawOffer(true)}>
+        <Check size={16} />
+        수락
+      </button>
+      <button className="secondary" onClick={() => online.respondDrawOffer(false)}>
+        <X size={16} />
+        거절
+      </button>
+    </div>
+  );
+}
+
 function useOnlineClient(): OnlineClient {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<number | null>(null);
@@ -3676,6 +3771,7 @@ function useOnlineClient(): OnlineClient {
   const [queueStatus, setQueueStatus] = useState<"idle" | "waiting" | "room">("idle");
   const [room, setRoom] = useState<OnlineRoom | null>(null);
   const [casualRooms, setCasualRooms] = useState<CasualRooms>(EMPTY_CASUAL_ROOMS);
+  const [rankedActivity, setRankedActivity] = useState<RankedActivity>(EMPTY_RANKED_ACTIVITY);
   const [rankings, setRankings] = useState<OnlineRankings | null>(null);
   const [lobbyChat, setLobbyChat] = useState<ChatMessage[]>([]);
   const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
@@ -3791,6 +3887,9 @@ function useOnlineClient(): OnlineClient {
       if (message.casualRooms) {
         setCasualRooms(normalizeCasualRooms(message.casualRooms));
       }
+      if (message.rankedActivity) {
+        setRankedActivity(normalizeRankedActivity(message.rankedActivity));
+      }
 
       if (message.type === "hello") {
         setConnected(true);
@@ -3827,6 +3926,7 @@ function useOnlineClient(): OnlineClient {
         setRoom({
           ...message.room,
           chat: normalizeChatMessages(message.room?.chat),
+          drawOffer: normalizeDrawOffer(message.room?.drawOffer),
           promotion: normalizeRankPromotionNotice(message.room?.promotion),
           rankResult: normalizeRankResultNotice(message.room?.rankResult),
         });
@@ -3866,6 +3966,7 @@ function useOnlineClient(): OnlineClient {
       setQueueStatus("idle");
       setRoom(null);
       setCasualRooms(EMPTY_CASUAL_ROOMS);
+      setRankedActivity(EMPTY_RANKED_ACTIVITY);
       setLobbyChat([]);
       if (shouldReconnectRef.current) {
         reconnectRef.current = window.setTimeout(connect, 2500);
@@ -3964,6 +4065,7 @@ function useOnlineClient(): OnlineClient {
     queueStatus,
     room,
     casualRooms,
+    rankedActivity,
     rankings,
     lobbyChat,
     directMessages,
@@ -4165,6 +4267,15 @@ function useOnlineClient(): OnlineClient {
     sendChessMove: (from, to, promotion) => {
       sendJson({ type: "move", from, to, promotion });
     },
+    offerDraw: () => {
+      sendJson({ type: "offerDraw" });
+    },
+    respondDrawOffer: (accept) => {
+      sendJson({ type: "respondDraw", accept });
+    },
+    cancelDrawOffer: () => {
+      sendJson({ type: "cancelDrawOffer" });
+    },
     resign: () => {
       sendJson({ type: "resign" });
     },
@@ -4184,6 +4295,40 @@ function normalizeCasualRooms(value: unknown): CasualRooms {
   return {
     gomoku: normalizeCasualRoomList(source?.gomoku, "gomoku"),
     chess: normalizeCasualRoomList(source?.chess, "chess"),
+  };
+}
+
+function normalizeRankedActivity(value: unknown): RankedActivity {
+  const source = value as Partial<Record<GameCategory, Partial<RankedActivitySummary>>> | null;
+  return {
+    gomoku: normalizeRankedActivitySummary(source?.gomoku),
+    chess: normalizeRankedActivitySummary(source?.chess),
+  };
+}
+
+function normalizeRankedActivitySummary(value: Partial<RankedActivitySummary> | undefined): RankedActivitySummary {
+  return {
+    rooms: normalizeRoomCount(value?.rooms, 0, 0),
+    players: normalizeRoomCount(value?.players, 0, 0),
+  };
+}
+
+function normalizeDrawOffer(value: unknown): DrawOffer | null {
+  const offer = value as Partial<DrawOffer> | null;
+  if (
+    !offer ||
+    (offer.fromColor !== "black" && offer.fromColor !== "white") ||
+    typeof offer.fromUserId !== "string" ||
+    typeof offer.fromName !== "string" ||
+    typeof offer.createdAt !== "string"
+  ) {
+    return null;
+  }
+  return {
+    fromColor: offer.fromColor,
+    fromUserId: offer.fromUserId,
+    fromName: offer.fromName,
+    createdAt: offer.createdAt,
   };
 }
 

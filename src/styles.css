@@ -1314,6 +1314,36 @@ body {
   font-weight: 900;
 }
 
+.ranked-activity-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid rgba(255, 244, 216, 0.12);
+  border-radius: 8px;
+  color: rgba(244, 239, 228, 0.66);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 0.76rem;
+  font-weight: 850;
+}
+
+.ranked-activity-strip svg {
+  color: var(--tier);
+}
+
+.ranked-activity-strip strong {
+  color: #fff4d8;
+  font-size: 0.86rem;
+}
+
+.ranked-activity-strip em {
+  color: rgba(244, 239, 228, 0.44);
+  font-style: normal;
+  white-space: nowrap;
+}
+
 .profile-panel {
   display: grid;
   gap: 12px;
@@ -2729,6 +2759,22 @@ body {
   font-weight: 800;
 }
 
+.room-row .room-status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0;
+  color: #f4dca2;
+  font-size: 0.72rem;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.room-row .room-status-pill svg {
+  flex: 0 0 auto;
+}
+
 .room-occupancy span {
   display: inline;
   margin-top: 0;
@@ -3620,6 +3666,23 @@ body {
   color: rgba(18, 14, 10, 0.58);
 }
 
+.last-move-dot {
+  position: absolute;
+  bottom: 24%;
+  left: 50%;
+  z-index: 3;
+  width: clamp(5px, 1.25vw, 8px);
+  aspect-ratio: 1;
+  border: 1px solid rgba(255, 238, 214, 0.82);
+  border-radius: 50%;
+  background: #c7302b;
+  box-shadow:
+    0 0 0 2px rgba(66, 12, 9, 0.22),
+    0 0 11px rgba(199, 48, 43, 0.72);
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
 .star-dot {
   position: relative;
   z-index: 1;
@@ -3718,6 +3781,22 @@ body {
 
 .chess-square.last {
   box-shadow: inset 0 0 0 4px rgba(121, 182, 129, 0.58);
+}
+
+.chess-last-move-dot {
+  position: absolute;
+  right: 12%;
+  bottom: 12%;
+  z-index: 3;
+  width: clamp(7px, 1.6vw, 11px);
+  aspect-ratio: 1;
+  border: 1px solid rgba(255, 238, 214, 0.86);
+  border-radius: 50%;
+  background: #c7302b;
+  box-shadow:
+    0 0 0 2px rgba(66, 12, 9, 0.22),
+    0 0 12px rgba(199, 48, 43, 0.74);
+  pointer-events: none;
 }
 
 .chess-square.legal::after {
@@ -4089,6 +4168,32 @@ body {
   cursor: not-allowed;
   opacity: 0.48;
   transform: none;
+}
+
+.draw-offer-pending {
+  color: #f7df9e;
+  border-color: rgba(215, 180, 106, 0.28);
+  background: rgba(215, 180, 106, 0.08);
+}
+
+.draw-offer-response {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgba(215, 180, 106, 0.22);
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, rgba(215, 180, 106, 0.1), rgba(255, 255, 255, 0.035)),
+    rgba(15, 13, 11, 0.42);
+}
+
+.draw-offer-response span {
+  grid-column: 1 / -1;
+  color: rgba(244, 239, 228, 0.68);
+  font-size: 0.76rem;
+  font-weight: 850;
+  line-height: 1.35;
 }
 
 .captured-panel {
