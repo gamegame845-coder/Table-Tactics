@@ -1256,6 +1256,13 @@ body {
   white-space: nowrap;
 }
 
+.placement-lobby-stats strong.placement-projected-tier {
+  color: var(--tier);
+  font-family: var(--profile-tier-font);
+  font-weight: 900;
+  letter-spacing: 0;
+}
+
 .placement-summary-card {
   display: grid;
   gap: 8px;

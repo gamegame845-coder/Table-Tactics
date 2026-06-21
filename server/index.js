@@ -117,6 +117,7 @@ const TIERS = [
 ];
 
 const UNRANKED_TIER = { name: "Unranked", min: 0, accent: "#9b9286" };
+const RANK_SYSTEM_TIERS = [UNRANKED_TIER, ...TIERS];
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -1808,6 +1809,7 @@ async function applyRankedResult(room, result) {
     const beforeEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id);
     const afterEntry = afterLeaderboard.find((entry) => entry.id === client.id) ?? makeUnrankedCurrent(room.category, client.id);
     const outcome = result.winner === "draw" ? "draw" : result.winner === room.colorsById[client.id] ? "win" : "loss";
+    const placementCompleted = !beforeEntry.placement?.complete && Boolean(afterEntry.placement?.complete);
     rankResults[client.id] = {
       category: room.category,
       outcome,
@@ -1817,11 +1819,11 @@ async function applyRankedResult(room, result) {
       rank: afterEntry.rank,
       tier: afterEntry.tier,
       placement: afterEntry.placement,
-      placementCompleted: !beforeEntry.placement?.complete && Boolean(afterEntry.placement?.complete),
+      placementCompleted,
     };
     const beforeTierIndex = getTierIndex(beforeEntry.tier.name);
     const afterTierIndex = getTierIndex(afterEntry.tier.name);
-    if (afterTierIndex !== beforeTierIndex) {
+    if (!placementCompleted && afterTierIndex !== beforeTierIndex) {
       promotions[client.id] = {
         category: room.category,
         fromTier: beforeEntry.tier,
@@ -2272,7 +2274,7 @@ function canRankedMatch(a, b, category) {
 }
 
 function getTierIndex(name) {
-  return Math.max(0, TIERS.findIndex((tier) => tier.name === name));
+  return Math.max(0, RANK_SYSTEM_TIERS.findIndex((tier) => tier.name === name));
 }
 
 function getDisplayTier(entry, rank = Number.POSITIVE_INFINITY) {
@@ -2303,6 +2305,11 @@ function getFullLeaderboard(category) {
       online: onlineUserIds.has(entry.id),
     }))
     .sort((a, b) => {
+      const aUnranked = !a.placement.complete;
+      const bUnranked = !b.placement.complete;
+      if (aUnranked !== bUnranked) {
+        return aUnranked ? 1 : -1;
+      }
       if (b.lp !== a.lp) {
         return b.lp - a.lp;
       }
@@ -2363,8 +2370,9 @@ function getPlacementSummary(record) {
 
 function getCutlines(leaderboard) {
   const byName = new Map(TIERS.map((tier) => [tier.name, tier.min]));
-  const gmEntry = leaderboard[GRANDMASTER_LIMIT - 1];
-  const challengerEntry = leaderboard[CHALLENGER_LIMIT - 1];
+  const placedLeaderboard = leaderboard.filter((entry) => entry.tier.name !== UNRANKED_TIER.name);
+  const gmEntry = placedLeaderboard[GRANDMASTER_LIMIT - 1];
+  const challengerEntry = placedLeaderboard[CHALLENGER_LIMIT - 1];
   byName.set("Grandmaster", Math.max(700, gmEntry?.lp ?? 700));
   byName.set("Challenger", Math.max(800, challengerEntry?.lp ?? 800));
   return TIERS.map((tier) => ({
@@ -2375,11 +2383,11 @@ function getCutlines(leaderboard) {
 }
 
 function getDistribution(leaderboard) {
-  const counts = new Map(TIERS.map((tier) => [tier.name, 0]));
+  const counts = new Map(RANK_SYSTEM_TIERS.map((tier) => [tier.name, 0]));
   for (const entry of leaderboard) {
     counts.set(entry.tier.name, (counts.get(entry.tier.name) ?? 0) + 1);
   }
-  return TIERS.map((tier) => ({
+  return RANK_SYSTEM_TIERS.map((tier) => ({
     name: tier.name,
     count: counts.get(tier.name) ?? 0,
     accent: tier.accent,
@@ -2400,7 +2408,7 @@ function getTier(lp, rank = Number.POSITIVE_INFINITY) {
 }
 
 function getTierByName(name) {
-  return TIERS.find((tier) => tier.name === name) ?? TIERS[0];
+  return RANK_SYSTEM_TIERS.find((tier) => tier.name === name) ?? TIERS[0];
 }
 
 function coerceUserId(value) {

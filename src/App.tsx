@@ -405,6 +405,7 @@ const TIERS: Tier[] = [
 ];
 
 const UNRANKED_TIER: Tier = { name: "Unranked", min: 0, accent: "#9b9286" };
+const RANK_SYSTEM_TIERS: Tier[] = [UNRANKED_TIER, ...TIERS];
 
 const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
@@ -1338,6 +1339,7 @@ function RankedMatchPanel({
 }) {
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
+  const projectedTier = placement ? getPlacementProjectedTier(placement) : null;
   return (
     <section className="ranked-lobby lobby-card" style={{ "--tier": currentEntry.tier.accent } as React.CSSProperties}>
       <div className="panel-heading">
@@ -1364,8 +1366,10 @@ function RankedMatchPanel({
               <strong>{getPlacementWinRate(placement)}%</strong>
             </div>
             <div>
-              <span>남은 경기</span>
-              <strong>{placement.remaining}</strong>
+              <span>예상 티어</span>
+              <strong className="placement-projected-tier" style={{ "--tier": projectedTier?.accent ?? "#d7b46a" } as React.CSSProperties}>
+                {projectedTier?.name ?? "Bronze"}
+              </strong>
             </div>
           </div>
           <div className="placement-summary-card">
@@ -4408,7 +4412,7 @@ function isCategory(value: unknown): value is GameCategory {
 }
 
 function getTierOrder(name: string) {
-  return Math.max(0, TIERS.findIndex((tier) => tier.name === name));
+  return Math.max(0, RANK_SYSTEM_TIERS.findIndex((tier) => tier.name === name));
 }
 
 function useMatchEndSound(result: MatchResult | null, playerSide: PlayerColor, scope: string) {
@@ -4736,7 +4740,7 @@ function getDefaultCutlines(): Cutline[] {
 }
 
 function getEmptyDistribution(): DistributionRow[] {
-  return TIERS.map((tier) => ({
+  return RANK_SYSTEM_TIERS.map((tier) => ({
     name: tier.name,
     count: 0,
     accent: tier.accent,
@@ -4760,10 +4764,7 @@ function getTier(rp: number, rank = Number.POSITIVE_INFINITY) {
 }
 
 function getTierByName(name: string) {
-  if (name === UNRANKED_TIER.name) {
-    return UNRANKED_TIER;
-  }
-  return TIERS.find((tier) => tier.name === name) ?? TIERS[0];
+  return RANK_SYSTEM_TIERS.find((tier) => tier.name === name) ?? TIERS[0];
 }
 
 function getRankTarget(entry: LeaderboardEntry) {
@@ -4809,6 +4810,38 @@ function getPlacementWinRate(placement: PlacementSummary) {
     return 0;
   }
   return Math.round((placement.wins / played) * 100);
+}
+
+function getPlacementProjectedTier(placement: PlacementSummary) {
+  return getTier(getPlacementProjectedLp(placement));
+}
+
+function getPlacementProjectedLp(placement: PlacementSummary) {
+  const played = Math.max(1, placement.wins + placement.draws + placement.losses);
+  const winRate = placement.wins / played;
+  const outcomeScore = placement.wins * 55 + placement.draws * 22 - placement.losses * 18;
+  const rawLp =
+    placement.baseLp +
+    outcomeScore +
+    placement.moveScore +
+    getPlacementWinRateBonus(winRate);
+  return Math.min(placement.maxLp, Math.max(0, Math.round(rawLp)));
+}
+
+function getPlacementWinRateBonus(winRate: number) {
+  if (winRate >= 1) {
+    return 65;
+  }
+  if (winRate >= 5 / 6) {
+    return 60;
+  }
+  if (winRate >= 4 / 6) {
+    return 30;
+  }
+  if (winRate >= 0.5) {
+    return 10;
+  }
+  return 0;
 }
 
 function formatChatTime(value: string) {
