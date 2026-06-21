@@ -464,6 +464,7 @@ function App() {
   const [mode, setMode] = useState<MatchMode>("casual");
   const [profileId, setProfileId] = useState<string | null>(null);
   const [messageTarget, setMessageTarget] = useState<SocialTarget | null>(null);
+  const [friendListOpen, setFriendListOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [moderationNotice, setModerationNotice] = useState<ModerationNotice | null>(null);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
@@ -577,6 +578,7 @@ function App() {
   function goHome() {
     setProfileId(null);
     setMessageTarget(null);
+    setFriendListOpen(false);
     setReportTarget(null);
     setModerationNotice(null);
     setAuthDialogOpen(false);
@@ -823,6 +825,7 @@ function App() {
                   rankTarget={rankTarget}
                   nicknameDirty={nicknameDirty}
                   onOpenProfile={openProfile}
+                  onOpenFriends={() => setFriendListOpen(true)}
                 />
                 <ProfileSearchPanel
                   online={online}
@@ -867,6 +870,19 @@ function App() {
           online={online}
           target={messageTarget}
           onClose={() => setMessageTarget(null)}
+        />
+      )}
+      {friendListOpen && (
+        <FriendListDialog
+          onClose={() => setFriendListOpen(false)}
+          onOpenProfile={(profileId) => {
+            setFriendListOpen(false);
+            openProfile(profileId);
+          }}
+          onMessageProfile={(target) => {
+            setFriendListOpen(false);
+            setMessageTarget(target);
+          }}
         />
       )}
       {reportTarget && (
@@ -1392,6 +1408,7 @@ function ProfilePanel({
   rankTarget,
   nicknameDirty,
   onOpenProfile,
+  onOpenFriends,
 }: {
   online: OnlineClient;
   currentEntry: LeaderboardEntry;
@@ -1402,6 +1419,7 @@ function ProfilePanel({
   rankTarget: string;
   nicknameDirty: boolean;
   onOpenProfile: (profileId: string) => void;
+  onOpenFriends: () => void;
 }) {
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
@@ -1436,6 +1454,10 @@ function ProfilePanel({
             <button className="secondary" onClick={() => online.user && onOpenProfile(online.user.id)}>
               <UserRound size={15} />
               내 프로필
+            </button>
+            <button className="friend-list-button" type="button" onClick={onOpenFriends}>
+              <Users size={15} />
+              친구 목록
             </button>
           </div>
           {!online.user?.canChangeNickname && online.user?.nextNicknameChangeAt && (
@@ -1567,6 +1589,11 @@ function getRecordWinRate(record: MatchRecordStats) {
     return "-";
   }
   return `${Math.round((record.wins / total) * 100)}%`;
+}
+
+function getPublicProfileWinRate(profile: PublicProfile) {
+  const record = profile.records?.total ?? profile.totals;
+  return getRecordWinRate(record);
 }
 
 function getRecordStats(record: MatchRecordStats) {
@@ -1963,6 +1990,117 @@ function ProfileDetailPage({
         </div>
       )}
     </section>
+  );
+}
+
+function FriendListDialog({
+  onClose,
+  onOpenProfile,
+  onMessageProfile,
+}: {
+  onClose: () => void;
+  onOpenProfile: (profileId: string) => void;
+  onMessageProfile: (target: SocialTarget) => void;
+}) {
+  const [friends, setFriends] = useState<PublicProfile[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setStatus(null);
+    fetch("/api/friends", { credentials: "include" })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.message ?? "친구 목록을 불러오지 못했습니다.");
+        }
+        if (!cancelled) {
+          setFriends(normalizePublicProfiles(payload.friends));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setStatus(err instanceof Error ? err.message : "친구 목록을 불러오지 못했습니다.");
+          setFriends([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <div className="message-dialog-backdrop" role="presentation" onMouseDown={onClose}>
+      <section
+        className="quick-message-dialog friend-list-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="친구 목록"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="quick-message-heading">
+          <div>
+            <span>Friends</span>
+            <strong>친구 목록</strong>
+          </div>
+          <button type="button" onClick={onClose} aria-label="친구 목록 닫기">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="friend-list-content">
+          {loading ? (
+            <div className="notification-empty">친구 목록을 불러오는 중입니다.</div>
+          ) : status ? (
+            <div className="notification-empty">{status}</div>
+          ) : friends.length > 0 ? (
+            friends.map((profile) => (
+              <div
+                className="friend-list-row"
+                key={profile.id}
+                style={{ "--tier": profile.primaryTier?.accent ?? "#d7b46a" } as React.CSSProperties}
+              >
+                <button
+                  type="button"
+                  className="friend-list-main"
+                  onClick={() => onOpenProfile(profile.id)}
+                >
+                  <UserRound size={17} />
+                  <span>
+                    <strong>{profile.nickname}</strong>
+                    <em>
+                      <span className="inline-tier-name">{profile.primaryTier?.name ?? "Unranked"}</span>
+                      {` · ${getPublicProfileWinRate(profile)} 승률`}
+                    </em>
+                  </span>
+                </button>
+                <div className="friend-list-actions">
+                  <button type="button" onClick={() => onOpenProfile(profile.id)} aria-label={`${profile.nickname} 프로필`}>
+                    <UserRound size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onMessageProfile({ id: profile.id, nickname: profile.nickname })}
+                    aria-label={`${profile.nickname} 쪽지`}
+                  >
+                    <Mail size={15} />
+                  </button>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="notification-empty">아직 친구가 없습니다.</div>
+          )}
+        </div>
+      </section>
+    </div>
   );
 }
 

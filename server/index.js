@@ -318,6 +318,15 @@ async function handleHttpRequest(req, res) {
     return;
   }
 
+  if (url.pathname === "/api/friends" && req.method === "GET") {
+    const user = requireRequestUser(req);
+    sendJsonResponse(res, 200, {
+      ok: true,
+      friends: getFriendProfiles(user.id),
+    });
+    return;
+  }
+
   if (url.pathname === "/api/friends" && req.method === "POST") {
     const user = requireRequestUser(req);
     const body = await readJsonBody(req);
@@ -1003,6 +1012,22 @@ function getFriendRequestProfiles(viewerId) {
     .getPendingFriendRequestsForUser(viewerId)
     .map((friendship) => data.users[friendship.requesterUserId])
     .filter((user) => user?.status === "active")
+    .map((user) => buildPublicProfile(user, { compact: true, viewerId }));
+}
+
+function getFriendProfiles(viewerId) {
+  return Object.values(data.friends ?? {})
+    .filter(
+      (friendship) =>
+        friendship?.status === "accepted" &&
+        (friendship.requesterUserId === viewerId || friendship.addresseeUserId === viewerId),
+    )
+    .map((friendship) => {
+      const friendId = friendship.requesterUserId === viewerId ? friendship.addresseeUserId : friendship.requesterUserId;
+      return data.users[friendId];
+    })
+    .filter((user) => user?.status === "active")
+    .sort((a, b) => a.nickname.localeCompare(b.nickname, "ko-KR"))
     .map((user) => buildPublicProfile(user, { compact: true, viewerId }));
 }
 
