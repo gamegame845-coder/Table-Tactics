@@ -2682,12 +2682,6 @@ body {
   background: color-mix(in srgb, var(--tier) 3%, rgba(255, 255, 255, 0.04));
 }
 
-.profile-rank-card strong {
-  color: #fff4d8;
-  font-size: 1.22rem;
-  font-weight: 950;
-}
-
 .profile-rank-card p {
   margin: 0;
   color: rgba(244, 239, 228, 0.56);

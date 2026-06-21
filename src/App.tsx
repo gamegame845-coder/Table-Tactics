@@ -1596,7 +1596,6 @@ function ProfileDetailPage({
                   style={{ "--tier": rank.tier.accent } as React.CSSProperties}
                 >
                   <span>{categoryLabel} · {selectedRecordLabel}</span>
-                  <strong>{getRecordTotal(categoryRecord)}</strong>
                   <p>
                     {recordScope === "ranked"
                       ? `${rank.tier.name} · #${rank.rank} · ${rank.lp} ${POINT_LABEL}`
