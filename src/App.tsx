@@ -724,7 +724,7 @@ function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
   return (
     <footer className="site-footer">
       <div>
-        <strong>2026 Table Tactics.</strong>
+        <strong>© 2026 Table Tactics.</strong>
         <span>All rights reserved.</span>
       </div>
       <div className="site-footer-actions">
@@ -858,8 +858,8 @@ function LobbyActions({
     return (
       <div className="lobby-action-card">
         <strong>로그인이 필요합니다</strong>
-        <span>일반전과 랭크전 모두 카카오 로그인 후 이용할 수 있습니다.</span>
-        <p>우측 상단의 카카오 로그인 버튼으로 입장하세요.</p>
+        <span>일반전과 랭크전 모두 로그인 후 이용할 수 있습니다.</span>
+        <p>우측 상단의 로그인 버튼으로 입장하세요.</p>
       </div>
     );
   }
@@ -1104,7 +1104,7 @@ function ProfilePanel({
       ) : (
         <div className="profile-login-note">
           <LogIn size={17} />
-          <span>우측 상단에서 카카오 로그인 후 프로필과 랭크가 활성화됩니다.</span>
+          <span>우측 상단에서 로그인 후 프로필과 랭크가 활성화됩니다.</span>
         </div>
       )}
 
