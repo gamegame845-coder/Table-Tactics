@@ -1049,10 +1049,13 @@ body {
 }
 
 .room-empty.large span {
-  max-width: 280px;
+  max-width: 100%;
+  overflow: hidden;
   color: rgba(244, 239, 228, 0.54);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ranked-lobby {
@@ -1212,8 +1215,23 @@ body {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding-bottom: 0;
-  transform: translateY(4px);
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transform: translateY(1px);
+}
+
+.brand-lockup:focus-visible {
+  outline: 2px solid rgba(215, 180, 106, 0.42);
+  outline-offset: 6px;
+}
+
+.brand-lockup:hover .brand-wordmark {
+  filter: brightness(1.06);
 }
 
 .brand-mark {

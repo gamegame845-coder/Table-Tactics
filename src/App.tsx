@@ -545,6 +545,19 @@ function App() {
     }
   }
 
+  function goHome() {
+    setProfileId(null);
+    setMessageTarget(null);
+    setReportTarget(null);
+    setModerationNotice(null);
+    setAuthDialogOpen(false);
+    setPrivacyOpen(false);
+    if (isPrivacyPolicyPath()) {
+      window.history.pushState({}, "", "/");
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function applyRankedResult(_winner: MatchWinner) {
     // Ranked results are applied by the server after online matches finish.
   }
@@ -553,10 +566,10 @@ function App() {
     <div className="app-shell lobby-shell">
       <div className="grain" />
       <header className="top-nav" aria-label="주요 메뉴">
-        <div className="brand-lockup">
+        <button type="button" className="brand-lockup" onClick={goHome} aria-label="Table Tactics 홈으로 이동">
           <img className="brand-mark" src="/table-tactics-mark.png" alt="" aria-hidden="true" />
           <strong className="brand-wordmark">Table Tactics</strong>
-        </div>
+        </button>
 
         <div className="top-controls">
           <div className="segmented top-segmented" aria-label="게임 선택">
