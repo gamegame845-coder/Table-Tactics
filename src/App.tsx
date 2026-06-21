@@ -1247,6 +1247,15 @@ function getRecordStats(record: MatchRecordStats) {
   ];
 }
 
+function getRecordDetailStats(record: MatchRecordStats) {
+  return [
+    { label: "승", value: record.wins },
+    { label: "무", value: record.draws },
+    { label: "패", value: record.losses },
+    { label: "연승", value: record.winStreak },
+  ];
+}
+
 function ProfileSearchPanel({
   online,
   onOpenProfile,
@@ -1576,10 +1585,16 @@ function ProfileDetailPage({
                       : `승률 ${getRecordWinRate(selectedRecords)}`}
                   </em>
                 </div>
-                <RecordStrip
-                  className="profile-total-record"
-                  stats={getRecordStats(selectedRecords)}
-                />
+                <div className="profile-total-breakdown" aria-label="전적 상세">
+                  {getRecordDetailStats(selectedRecords).map((stat) => (
+                    <div className="profile-total-metric" key={stat.label}>
+                      <strong>
+                        {stat.value}
+                        <span>{stat.label}</span>
+                      </strong>
+                    </div>
+                  ))}
+                </div>
               </div>
             </>
           )}
