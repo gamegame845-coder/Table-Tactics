@@ -1620,9 +1620,14 @@ function ProfileDetailPage({
                 >
                   <span>{categoryLabel} · {selectedRecordLabel}</span>
                   <p>
-                    {recordScope === "ranked"
-                      ? `${rank.tier.name} · #${rank.rank} · ${rank.lp} ${POINT_LABEL}`
-                      : `승률 ${getRecordWinRate(categoryRecord)}`}
+                    {recordScope === "ranked" ? (
+                      <>
+                        <span className="inline-tier-name">{rank.tier.name}</span>
+                        {` · #${rank.rank} · ${rank.lp} ${POINT_LABEL}`}
+                      </>
+                    ) : (
+                      `승률 ${getRecordWinRate(categoryRecord)}`
+                    )}
                   </p>
                   <RecordStrip
                     className="profile-rank-record"
@@ -1929,7 +1934,11 @@ function NotificationMenu({
             </div>
             {online.friendRequests.length > 0 ? (
               online.friendRequests.slice(0, 5).map((profile) => (
-                <div className="notification-row" key={profile.id}>
+                <div
+                  className="notification-row"
+                  key={profile.id}
+                  style={{ "--tier": profile.primaryTier?.accent ?? "#d7b46a" } as React.CSSProperties}
+                >
                   <button
                     type="button"
                     className="notification-main"
@@ -1939,7 +1948,9 @@ function NotificationMenu({
                     }}
                   >
                     <strong>{profile.nickname}</strong>
-                    <span>{profile.primaryTier?.name ?? "Unranked"} · 친구요청</span>
+                    <span>
+                      <span className="inline-tier-name">{profile.primaryTier?.name ?? "Unranked"}</span> · 친구요청
+                    </span>
                   </button>
                   <button
                     type="button"

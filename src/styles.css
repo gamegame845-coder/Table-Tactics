@@ -2,9 +2,10 @@
 
 :root {
   color-scheme: dark;
-  font-family:
-    Inter, Pretendard, "Noto Sans KR", system-ui, -apple-system, BlinkMacSystemFont,
+  --notice-copy-font: Inter, Pretendard, "Noto Sans KR", system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
+  --profile-tier-font: Cambria, Georgia, "Times New Roman", serif;
+  font-family: var(--notice-copy-font);
   background: #11100d;
   color: #f4efe4;
   font-synthesis: none;
@@ -235,8 +236,10 @@ body {
 .nav-profile span {
   margin-top: 2px;
   color: rgba(244, 239, 228, 0.58);
+  font-family: var(--profile-tier-font);
   font-size: 0.68rem;
-  font-weight: 800;
+  font-weight: 900;
+  letter-spacing: 0;
 }
 
 .notification-menu {
@@ -420,6 +423,31 @@ body {
   color: rgba(244, 239, 228, 0.48);
   font-size: 0.72rem;
   font-weight: 800;
+}
+
+.notification-heading span,
+.notification-section-title,
+.notification-main span,
+.notification-empty,
+.profile-login-note,
+.profile-note,
+.leaderboard-empty span,
+.compact-empty,
+.room-empty,
+.ranked-match-note,
+.online-panel p,
+.lobby-hero p,
+.mini-title,
+.rule-panel ul,
+.profile-detail-hero p,
+.profile-detail-actions span,
+.profile-rank-card p,
+.promotion-notice-card p,
+.match-end-notice p,
+.match-end-notice .match-end-detail,
+.toast-alert {
+  font-family: var(--notice-copy-font);
+  letter-spacing: 0;
 }
 
 .auth-button,
@@ -1082,6 +1110,11 @@ body {
   margin: 14px 0 0;
 }
 
+.ranked-lobby .panel-heading strong {
+  font-family: var(--profile-tier-font);
+  letter-spacing: 0;
+}
+
 .queue-banner {
   display: inline-flex;
   align-items: center;
@@ -1132,7 +1165,7 @@ body {
   border-radius: 999px;
   color: var(--tier);
   background: color-mix(in srgb, var(--tier) 12%, transparent);
-  font-family: Cambria, Georgia, "Times New Roman", serif;
+  font-family: var(--profile-tier-font);
   font-size: 0.82rem;
   font-weight: 900;
 }
@@ -1340,7 +1373,7 @@ body {
   display: block;
   margin-top: 4px;
   color: var(--tier);
-  font-family: Cambria, Georgia, "Times New Roman", serif;
+  font-family: var(--profile-tier-font);
   font-size: clamp(1.02rem, 1.55vw, 1.36rem);
   font-weight: 800;
   letter-spacing: 0;
@@ -1700,9 +1733,11 @@ body {
 
 .profile-result-main em {
   color: rgba(244, 239, 228, 0.55);
+  font-family: var(--profile-tier-font);
   font-size: 0.7rem;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 900;
+  letter-spacing: 0;
 }
 
 .profile-result-actions {
@@ -2338,7 +2373,10 @@ body {
 
 .rank-user span {
   color: rgba(244, 239, 228, 0.52);
+  font-family: var(--profile-tier-font);
   font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0;
 }
 
 .leaderboard-row em {
@@ -2387,14 +2425,20 @@ body {
 .cutline-row span {
   overflow: hidden;
   color: rgba(244, 239, 228, 0.68);
+  font-family: var(--profile-tier-font);
   font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .cutline-row strong {
   color: var(--tier);
+  font-family: var(--profile-tier-font);
   font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0;
   white-space: nowrap;
 }
 
@@ -2413,7 +2457,10 @@ body {
 
 .distribution-row span,
 .distribution-row strong {
+  font-family: var(--profile-tier-font);
   font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0;
 }
 
 .distribution-row span {
@@ -2730,6 +2777,13 @@ body {
   color: rgba(244, 239, 228, 0.56);
   font-size: 0.78rem;
   font-weight: 850;
+}
+
+.inline-tier-name {
+  color: var(--tier, #d7b46a);
+  font-family: var(--profile-tier-font);
+  font-weight: 900;
+  letter-spacing: 0;
 }
 
 .profile-rank-record {
