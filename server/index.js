@@ -18,9 +18,6 @@ const rankingPath = path.join(dataDir, "rankings.json");
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? "0.0.0.0";
 const appBaseUrl = (process.env.APP_BASE_URL ?? `http://127.0.0.1:${port}`).replace(/\/$/, "");
-const kakaoClientId = process.env.KAKAO_CLIENT_ID ?? process.env.KAKAO_REST_API_KEY ?? "";
-const kakaoClientSecret = process.env.KAKAO_CLIENT_SECRET ?? "";
-const kakaoRedirectUri = process.env.KAKAO_REDIRECT_URI ?? `${appBaseUrl}/auth/kakao/callback`;
 const sessionSecret = process.env.SESSION_SECRET ?? "local-dev-session-secret";
 const sessionCookieName = "tt_session";
 const oauthStateCookieName = "tt_oauth_state";
@@ -36,6 +33,48 @@ const allowedOrigins = new Set(
 const isProductionRuntime =
   process.env.NODE_ENV === "production" ||
   Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_SERVICE_NAME);
+
+const oauthProviders = {
+  kakao: {
+    id: "kakao",
+    label: "Kakao",
+    enabled: readBooleanEnv("KAKAO_AUTH_ENABLED", true),
+    clientId: process.env.KAKAO_CLIENT_ID ?? process.env.KAKAO_REST_API_KEY ?? "",
+    clientSecret: process.env.KAKAO_CLIENT_SECRET ?? "",
+    redirectUri: process.env.KAKAO_REDIRECT_URI ?? `${appBaseUrl}/auth/kakao/callback`,
+    authorizeUrl: "https://kauth.kakao.com/oauth/authorize",
+    tokenUrl: "https://kauth.kakao.com/oauth/token",
+    userUrl: "https://kapi.kakao.com/v2/user/me",
+    scope: "",
+    requiresSecret: false,
+  },
+  discord: {
+    id: "discord",
+    label: "Discord",
+    enabled: readBooleanEnv("DISCORD_AUTH_ENABLED", true),
+    clientId: process.env.DISCORD_CLIENT_ID ?? "",
+    clientSecret: process.env.DISCORD_CLIENT_SECRET ?? "",
+    redirectUri: process.env.DISCORD_REDIRECT_URI ?? `${appBaseUrl}/auth/discord/callback`,
+    authorizeUrl: "https://discord.com/oauth2/authorize",
+    tokenUrl: "https://discord.com/api/oauth2/token",
+    userUrl: "https://discord.com/api/users/@me",
+    scope: "identify",
+    requiresSecret: true,
+  },
+  google: {
+    id: "google",
+    label: "Google",
+    enabled: readBooleanEnv("GOOGLE_AUTH_ENABLED", false),
+    clientId: process.env.GOOGLE_CLIENT_ID ?? "",
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+    redirectUri: process.env.GOOGLE_REDIRECT_URI ?? `${appBaseUrl}/auth/google/callback`,
+    authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+    tokenUrl: "https://oauth2.googleapis.com/token",
+    userUrl: "https://openidconnect.googleapis.com/v1/userinfo",
+    scope: "openid profile",
+    requiresSecret: true,
+  },
+};
 
 const BOARD_SIZE = 15;
 const GRANDMASTER_LIMIT = 8;
@@ -108,6 +147,14 @@ function loadLocalEnv(filePath) {
   }
 }
 
+function readBooleanEnv(key, defaultValue) {
+  const value = process.env[key];
+  if (value == null || value === "") {
+    return defaultValue;
+  }
+  return !["0", "false", "no", "off"].includes(value.trim().toLowerCase());
+}
+
 const clients = new Map();
 const queues = new Map();
 const rooms = new Map();
@@ -141,18 +188,20 @@ async function handleHttpRequest(req, res) {
       casualRooms: casualRooms.size,
       storage: store.mode,
       databaseError: store.databaseError,
-      authConfigured: Boolean(kakaoClientId),
+      authConfigured: getAuthProviderStatus().some((provider) => provider.configured),
+      authProviders: getAuthProviderStatus(),
     });
     return;
   }
 
-  if (url.pathname === "/auth/kakao/start") {
-    await startKakaoLogin(req, res);
+  const oauthRoute = matchOAuthRoute(url.pathname);
+  if (oauthRoute?.action === "start") {
+    await startOAuthLogin(oauthRoute.providerId, res);
     return;
   }
 
-  if (url.pathname === "/auth/kakao/callback") {
-    await finishKakaoLogin(req, res, url);
+  if (oauthRoute?.action === "callback") {
+    await finishOAuthLogin(oauthRoute.providerId, req, res, url);
     return;
   }
 
@@ -168,6 +217,7 @@ async function handleHttpRequest(req, res) {
       user: user ? serializeUser(user) : null,
       rankings: user ? getRankingsFor(user.id) : null,
       friendRequests: user ? getFriendRequestProfiles(user.id) : [],
+      authProviders: getAuthProviderStatus(),
     });
     return;
   }
@@ -366,7 +416,7 @@ function applySecurityHeaders(res) {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "script-src 'self'",
       "connect-src 'self' ws: wss:",
-      "form-action 'self' https://kauth.kakao.com",
+      "form-action 'self' https://kauth.kakao.com https://discord.com https://accounts.google.com",
     ].join("; "),
   );
   if (appBaseUrl.startsWith("https://")) {
@@ -538,27 +588,66 @@ process.on("SIGINT", () => {
   shutdown("SIGINT").finally(() => process.exit(0));
 });
 
-async function startKakaoLogin(_req, res) {
-  if (!kakaoClientId) {
+function matchOAuthRoute(pathname) {
+  const match = pathname.match(/^\/auth\/(kakao|discord|google)\/(start|callback)$/);
+  return match ? { providerId: match[1], action: match[2] } : null;
+}
+
+function getOAuthProvider(providerId) {
+  return oauthProviders[providerId] ?? null;
+}
+
+function isOAuthProviderConfigured(provider) {
+  return Boolean(provider?.enabled !== false && provider?.clientId && (!provider.requiresSecret || provider.clientSecret));
+}
+
+function getAuthProviderStatus() {
+  return Object.values(oauthProviders).map((provider) => ({
+    id: provider.id,
+    label: provider.label,
+    configured: isOAuthProviderConfigured(provider),
+  }));
+}
+
+async function startOAuthLogin(providerId, res) {
+  const provider = getOAuthProvider(providerId);
+  if (!provider) {
+    sendHtmlResponse(res, 404, "Unknown login provider.");
+    return;
+  }
+  if (!isOAuthProviderConfigured(provider)) {
     sendHtmlResponse(
       res,
       501,
-      "Kakao login is not configured. Set KAKAO_CLIENT_ID, KAKAO_CLIENT_SECRET, KAKAO_REDIRECT_URI, and APP_BASE_URL.",
+      `${provider.label} login is not configured. Set ${provider.id.toUpperCase()}_CLIENT_ID, ${provider.id.toUpperCase()}_CLIENT_SECRET, ${provider.id.toUpperCase()}_REDIRECT_URI, and APP_BASE_URL.`,
     );
     return;
   }
 
   const state = randomBytes(24).toString("base64url");
-  const authorizeUrl = new URL("https://kauth.kakao.com/oauth/authorize");
+  const authorizeUrl = new URL(provider.authorizeUrl);
   authorizeUrl.searchParams.set("response_type", "code");
-  authorizeUrl.searchParams.set("client_id", kakaoClientId);
-  authorizeUrl.searchParams.set("redirect_uri", kakaoRedirectUri);
+  authorizeUrl.searchParams.set("client_id", provider.clientId);
+  authorizeUrl.searchParams.set("redirect_uri", provider.redirectUri);
   authorizeUrl.searchParams.set("state", state);
-  setCookie(res, oauthStateCookieName, state, { maxAge: 600, httpOnly: true });
+  if (provider.scope) {
+    authorizeUrl.searchParams.set("scope", provider.scope);
+  }
+  setCookie(res, oauthStateCookieName, `${provider.id}:${state}`, { maxAge: 600, httpOnly: true });
   redirect(res, authorizeUrl.toString());
 }
 
-async function finishKakaoLogin(req, res, url) {
+async function finishOAuthLogin(providerId, req, res, url) {
+  const provider = getOAuthProvider(providerId);
+  if (!provider) {
+    sendHtmlResponse(res, 404, "Unknown login provider.");
+    return;
+  }
+  if (!isOAuthProviderConfigured(provider)) {
+    sendHtmlResponse(res, 501, `${provider.label} login is not configured.`);
+    return;
+  }
+
   const cookies = parseCookies(req.headers.cookie);
   const expectedState = cookies[oauthStateCookieName];
   const actualState = url.searchParams.get("state");
@@ -567,25 +656,21 @@ async function finishKakaoLogin(req, res, url) {
 
   clearCookie(res, oauthStateCookieName);
   if (error) {
-    sendHtmlResponse(res, 400, `Kakao login failed: ${error}`);
+    sendHtmlResponse(res, 400, `${provider.label} login failed: ${error}`);
     return;
   }
-  if (!code || !expectedState || expectedState !== actualState) {
-    sendHtmlResponse(res, 400, "Kakao login state validation failed.");
+  if (!code || !expectedState || expectedState !== `${provider.id}:${actualState}`) {
+    sendHtmlResponse(res, 400, `${provider.label} login state validation failed.`);
     return;
   }
 
-  const token = await requestKakaoToken(code);
-  const kakaoUser = await requestKakaoUser(token.access_token);
-  const kakaoId = String(kakaoUser.id);
-  const nickname =
-    kakaoUser.kakao_account?.profile?.nickname ??
-    kakaoUser.properties?.nickname ??
-    `Kakao-${kakaoId.slice(-4)}`;
+  const token = await requestOAuthToken(provider, code);
+  const providerUser = await requestOAuthUser(provider, token.access_token);
+  const profile = mapOAuthUser(provider, providerUser);
   const user = await store.upsertOAuthUser({
-    provider: "kakao",
-    providerUserId: kakaoId,
-    nickname,
+    provider: provider.id,
+    providerUserId: profile.providerUserId,
+    nickname: profile.nickname,
   });
   await issueSession(res, user.id);
   redirect(res, "/");
@@ -600,36 +685,70 @@ async function logout(req, res) {
   redirect(res, "/");
 }
 
-async function requestKakaoToken(code) {
+async function requestOAuthToken(provider, code) {
   const body = new URLSearchParams({
     grant_type: "authorization_code",
-    client_id: kakaoClientId,
-    redirect_uri: kakaoRedirectUri,
+    client_id: provider.clientId,
+    redirect_uri: provider.redirectUri,
     code,
   });
-  if (kakaoClientSecret) {
-    body.set("client_secret", kakaoClientSecret);
+  if (provider.clientSecret) {
+    body.set("client_secret", provider.clientSecret);
   }
 
-  const response = await fetchWithTimeout("https://kauth.kakao.com/oauth/token", {
+  const response = await fetchWithTimeout(provider.tokenUrl, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
     body,
   });
   if (!response.ok) {
-    throw Object.assign(new Error("카카오 토큰 발급에 실패했습니다."), { status: 502 });
+    throw Object.assign(new Error(`${provider.label} token exchange failed.`), { status: 502 });
   }
   return response.json();
 }
 
-async function requestKakaoUser(accessToken) {
-  const response = await fetchWithTimeout("https://kapi.kakao.com/v2/user/me", {
+async function requestOAuthUser(provider, accessToken) {
+  const response = await fetchWithTimeout(provider.userUrl, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) {
-    throw Object.assign(new Error("카카오 사용자 정보를 가져오지 못했습니다."), { status: 502 });
+    throw Object.assign(new Error(`${provider.label} user profile request failed.`), { status: 502 });
   }
   return response.json();
+}
+
+function mapOAuthUser(provider, providerUser) {
+  if (provider.id === "kakao") {
+    const providerUserId = String(providerUser.id);
+    return {
+      providerUserId,
+      nickname:
+        providerUser.kakao_account?.profile?.nickname ??
+        providerUser.properties?.nickname ??
+        `Kakao-${providerUserId.slice(-4)}`,
+    };
+  }
+  if (provider.id === "discord") {
+    const providerUserId = String(providerUser.id);
+    return {
+      providerUserId,
+      nickname:
+        providerUser.global_name ??
+        providerUser.username ??
+        `Discord-${providerUserId.slice(-4)}`,
+    };
+  }
+  if (provider.id === "google") {
+    const providerUserId = String(providerUser.sub);
+    return {
+      providerUserId,
+      nickname:
+        providerUser.name ??
+        providerUser.given_name ??
+        `Google-${providerUserId.slice(-4)}`,
+    };
+  }
+  throw Object.assign(new Error("Unsupported login provider."), { status: 400 });
 }
 
 async function fetchWithTimeout(url, options, timeoutMs = 10_000) {
@@ -898,6 +1017,7 @@ async function handleMessage(client, message) {
       user: client.user ? serializeUser(client.user) : null,
       rankings: client.user ? getRankingsFor(client.id) : null,
       friendRequests: client.user ? getFriendRequestProfiles(client.id) : [],
+      authProviders: getAuthProviderStatus(),
       lobbyChat: client.user ? getLobbyChatSnapshot(client.id) : [],
       casualRooms: getCasualRoomSnapshot(),
       onlineCount: getOnlineUserCount(),

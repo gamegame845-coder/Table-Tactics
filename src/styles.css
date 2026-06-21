@@ -403,6 +403,27 @@ body {
   transform: none;
 }
 
+.auth-provider-group {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.auth-button.provider-discord {
+  color: #f4f7ff;
+  border-color: rgba(132, 151, 255, 0.42);
+  background: linear-gradient(180deg, #6678f0, #3d4ba9);
+}
+
+.auth-button.provider-google {
+  color: #171411;
+  border-color: rgba(244, 239, 228, 0.34);
+  background: linear-gradient(180deg, #fff7df, #d9c080);
+}
+
 .auth-button.secondary,
 .lobby-action-card button.secondary {
   color: #f4efe4;
@@ -3207,6 +3228,12 @@ body {
   }
 
   .top-segmented {
+    width: 100%;
+  }
+
+  .auth-provider-group {
+    display: grid;
+    grid-template-columns: 1fr;
     width: 100%;
   }
 

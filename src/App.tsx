@@ -42,6 +42,13 @@ type MatchMode = "casual" | "ranked";
 type PlayerColor = "black" | "white";
 type MatchWinner = PlayerColor | "draw";
 type Stone = PlayerColor | null;
+type AuthProviderId = "kakao" | "discord" | "google";
+
+type AuthProvider = {
+  id: AuthProviderId;
+  label: string;
+  configured: boolean;
+};
 
 type RankRecord = {
   rp: number;
@@ -238,6 +245,7 @@ type OnlineClient = {
   connected: boolean;
   authenticated: boolean;
   authLoading: boolean;
+  authProviders: AuthProvider[];
   user: AuthUser | null;
   playerId: string;
   playerName: string;
@@ -251,7 +259,7 @@ type OnlineClient = {
   friendRequests: PublicProfile[];
   promotionNotice: RankPromotionNotice | null;
   error: string | null;
-  login: () => void;
+  login: (provider: AuthProviderId) => void;
   logout: () => void;
   setPlayerName: (name: string) => void;
   saveNickname: () => Promise<void>;
@@ -318,6 +326,11 @@ const TIERS: Tier[] = [
 const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
 const POINT_LABEL = "LP";
+const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
+  { id: "kakao", label: "Kakao", configured: true },
+  { id: "discord", label: "Discord", configured: false },
+  { id: "google", label: "Google", configured: false },
+];
 
 const EMPTY_CASUAL_ROOMS: CasualRooms = {
   gomoku: [],
@@ -487,10 +500,7 @@ function App() {
               </button>
             </>
           ) : (
-            <button className="auth-button kakao" onClick={online.login} disabled={online.authLoading}>
-              <LogIn size={17} />
-              카카오 로그인
-            </button>
+            <AuthProviderButtons online={online} />
           )}
         </div>
       </header>
@@ -1417,6 +1427,38 @@ function QuickMessageDialog({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function AuthProviderButtons({ online }: { online: OnlineClient }) {
+  const providers = online.authProviders.filter((provider) => provider.configured);
+  if (providers.length === 0) {
+    return (
+      <button className="auth-button secondary" disabled>
+        <LogIn size={17} />
+        로그인 설정 필요
+      </button>
+    );
+  }
+
+  return (
+    <div className="auth-provider-group" aria-label="로그인 선택">
+      {providers.map((provider) => {
+        const Icon =
+          provider.id === "discord" ? MessageCircle : provider.id === "google" ? Search : LogIn;
+        return (
+          <button
+            className={`auth-button provider-${provider.id}`}
+            key={provider.id}
+            onClick={() => online.login(provider.id)}
+            disabled={online.authLoading}
+          >
+            <Icon size={17} />
+            {provider.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -2595,6 +2637,7 @@ function useOnlineClient(): OnlineClient {
   const [connected, setConnected] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authProviders, setAuthProviders] = useState<AuthProvider[]>(DEFAULT_AUTH_PROVIDERS);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [playerName, setPlayerNameState] = useState("Guest");
   const [onlineCount, setOnlineCount] = useState(0);
@@ -2627,6 +2670,7 @@ function useOnlineClient(): OnlineClient {
       }
       const payload = await response.json();
       setAuthenticated(Boolean(payload.authenticated));
+      setAuthProviders(normalizeAuthProviders(payload.authProviders));
       setUser(payload.user ?? null);
       if (payload.user?.nickname) {
         setPlayerNameState(payload.user.nickname);
@@ -2696,6 +2740,9 @@ function useOnlineClient(): OnlineClient {
       }
       if (message.rankings) {
         setRankings(message.rankings);
+      }
+      if (Array.isArray(message.authProviders)) {
+        setAuthProviders(normalizeAuthProviders(message.authProviders));
       }
       if (Array.isArray(message.friendRequests)) {
         setFriendRequests(normalizePublicProfiles(message.friendRequests));
@@ -2874,6 +2921,7 @@ function useOnlineClient(): OnlineClient {
     connected,
     authenticated,
     authLoading,
+    authProviders,
     user,
     playerId: user?.id ?? "",
     playerName,
@@ -2887,8 +2935,8 @@ function useOnlineClient(): OnlineClient {
     friendRequests,
     promotionNotice,
     error,
-    login: () => {
-      window.location.href = "/auth/kakao/start";
+    login: (provider) => {
+      window.location.href = `/auth/${provider}/start`;
     },
     logout: () => {
       window.location.href = "/auth/logout";
@@ -3126,6 +3174,30 @@ function normalizeDirectMessages(value: unknown): DirectMessage[] {
     return [];
   }
   return value.map(normalizeDirectMessage).filter((message): message is DirectMessage => Boolean(message));
+}
+
+function normalizeAuthProviders(value: unknown): AuthProvider[] {
+  if (!Array.isArray(value)) {
+    return DEFAULT_AUTH_PROVIDERS;
+  }
+  const providers = value
+    .map((item) => {
+      const provider = item as Partial<AuthProvider> | null;
+      if (!provider || !isAuthProviderId(provider.id) || typeof provider.label !== "string") {
+        return null;
+      }
+      return {
+        id: provider.id,
+        label: provider.label,
+        configured: Boolean(provider.configured),
+      };
+    })
+    .filter((provider): provider is AuthProvider => Boolean(provider));
+  return providers.length ? providers : DEFAULT_AUTH_PROVIDERS;
+}
+
+function isAuthProviderId(value: unknown): value is AuthProviderId {
+  return value === "kakao" || value === "discord" || value === "google";
 }
 
 function normalizePublicProfiles(value: unknown): PublicProfile[] {
