@@ -8,6 +8,7 @@ const DEFAULT_DATA = {
   identities: {},
   sessions: {},
   rankSeason: null,
+  rankSeasonBase: null,
   rankSeasonArchive: {},
   players: { gomoku: {}, chess: {} },
   matches: {},
@@ -565,6 +566,7 @@ export async function createStore({ dataDir, rankingPath }) {
 
   async function rotateRankSeasonIfNeeded() {
     const currentSeason = getCurrentRankSeasonId();
+    data.rankSeasonBase ??= data.rankSeason ?? currentSeason;
     if (!data.rankSeason) {
       data.rankSeason = currentSeason;
       stampRankRecordsWithSeason(data.players, currentSeason);
@@ -599,9 +601,12 @@ export async function createStore({ dataDir, rankingPath }) {
 
   function getRankSeason() {
     const id = data.rankSeason ?? getCurrentRankSeasonId();
+    const baseId = data.rankSeasonBase ?? id;
+    const seasonNumber = getRankSeasonNumber(baseId, id);
     return {
       id,
-      label: formatRankSeasonLabel(id),
+      seasonNumber,
+      label: formatRankSeasonLabel(id, baseId),
       nextResetAt: getNextRankSeasonStart().toISOString(),
     };
   }
@@ -719,12 +724,30 @@ function getNextRankSeasonStart(date = new Date()) {
   return new Date(Date.UTC(year, month + 1, 1, 0, 0, 0, 0) - KOREA_TIME_OFFSET_MS);
 }
 
-function formatRankSeasonLabel(seasonId) {
-  const [year, month] = String(seasonId).split("-");
-  if (!year || !month) {
-    return "Rank Season";
+function parseRankSeasonId(seasonId) {
+  const match = String(seasonId).match(/^(\d{4})-(\d{2})$/);
+  if (!match) {
+    return null;
   }
-  return `${year}.${month} Season`;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return null;
+  }
+  return { year, month };
+}
+
+function getRankSeasonNumber(baseSeasonId, seasonId) {
+  const base = parseRankSeasonId(baseSeasonId);
+  const season = parseRankSeasonId(seasonId);
+  if (!base || !season) {
+    return 1;
+  }
+  return Math.max(1, (season.year - base.year) * 12 + season.month - base.month + 1);
+}
+
+function formatRankSeasonLabel(seasonId, baseSeasonId = seasonId) {
+  return `Season ${getRankSeasonNumber(baseSeasonId, seasonId)}`;
 }
 
 function stampRankRecordsWithSeason(players, seasonId) {
@@ -748,7 +771,7 @@ function archiveJsonRankSeason(data, previousSeason, archivedAt) {
   data.rankSeasonArchive ??= {};
   data.rankSeasonArchive[previousSeason] = {
     seasonId: previousSeason,
-    label: formatRankSeasonLabel(previousSeason),
+    label: formatRankSeasonLabel(previousSeason, data.rankSeasonBase ?? previousSeason),
     archivedAt,
     players: JSON.parse(JSON.stringify(data.players)),
   };
@@ -781,6 +804,7 @@ async function loadJsonData(dataDir, rankingPath) {
   try {
     const parsed = JSON.parse(await readFile(rankingPath, "utf8"));
     data.rankSeason = parsed.rankSeason ?? null;
+    data.rankSeasonBase = parsed.rankSeasonBase ?? data.rankSeason ?? null;
     data.rankSeasonArchive = parsed.rankSeasonArchive ?? {};
     data.users = parsed.users ?? {};
     data.identities = parsed.identities ?? {};
@@ -939,16 +963,17 @@ async function initPostgres(pool) {
 }
 
 async function ensurePostgresRankSeason(pool, data, currentSeason) {
-  const state = await pool.query(`select value from app_state where key = 'rank_season'`);
-  const storedSeason = state.rows[0]?.value ?? null;
+  const state = await pool.query(`select key, value from app_state where key in ('rank_season', 'rank_season_base')`);
+  const stateValues = Object.fromEntries(state.rows.map((row) => [row.key, row.value]));
+  const storedSeason = stateValues.rank_season ?? null;
+  const baseSeason = stateValues.rank_season_base ?? storedSeason ?? currentSeason;
+
+  await upsertPostgresAppState(pool, "rank_season_base", baseSeason);
+  data.rankSeasonBase = baseSeason;
+
   if (!storedSeason) {
     await pool.query(`update rank_records set season_id = $1 where season_id is null`, [currentSeason]);
-    await pool.query(
-      `insert into app_state (key, value, updated_at)
-       values ('rank_season', $1, now())
-       on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at`,
-      [currentSeason],
-    );
+    await upsertPostgresAppState(pool, "rank_season", currentSeason);
     data.rankSeason = currentSeason;
     return;
   }
@@ -961,6 +986,15 @@ async function ensurePostgresRankSeason(pool, data, currentSeason) {
 
   await pool.query(`update rank_records set season_id = $1 where season_id is null`, [currentSeason]);
   data.rankSeason = currentSeason;
+}
+
+async function upsertPostgresAppState(pool, key, value) {
+  await pool.query(
+    `insert into app_state (key, value, updated_at)
+     values ($1, $2, now())
+     on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at`,
+    [key, value],
+  );
 }
 
 async function archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt) {
@@ -983,12 +1017,7 @@ async function archivePostgresRankSeason(pool, previousSeason, currentSeason, ar
       [previousSeason, archivedAt],
     );
     await pool.query(`delete from rank_records`);
-    await pool.query(
-      `insert into app_state (key, value, updated_at)
-       values ('rank_season', $1, now())
-       on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at`,
-      [currentSeason],
-    );
+    await upsertPostgresAppState(pool, "rank_season", currentSeason);
     await pool.query("commit");
   } catch (error) {
     await pool.query("rollback");
@@ -1001,6 +1030,7 @@ async function loadPostgresData(pool, data) {
   data.identities = {};
   data.sessions = {};
   data.rankSeason = getCurrentRankSeasonId();
+  data.rankSeasonBase = data.rankSeason;
   data.rankSeasonArchive = {};
   data.players = { gomoku: {}, chess: {} };
   data.matches = {};
@@ -1037,8 +1067,10 @@ async function loadPostgresData(pool, data) {
     };
   }
 
-  const rankState = await pool.query(`select value from app_state where key = 'rank_season'`);
-  data.rankSeason = rankState.rows[0]?.value ?? getCurrentRankSeasonId();
+  const rankState = await pool.query(`select key, value from app_state where key in ('rank_season', 'rank_season_base')`);
+  const rankStateValues = Object.fromEntries(rankState.rows.map((row) => [row.key, row.value]));
+  data.rankSeason = rankStateValues.rank_season ?? getCurrentRankSeasonId();
+  data.rankSeasonBase = rankStateValues.rank_season_base ?? data.rankSeason;
 
   const ranks = await pool.query(`select * from rank_records`);
   for (const row of ranks.rows) {

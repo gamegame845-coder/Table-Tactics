@@ -119,6 +119,7 @@ type DistributionRow = {
 
 type RankSeason = {
   id: string;
+  seasonNumber?: number;
   label: string;
   nextResetAt: string;
 };

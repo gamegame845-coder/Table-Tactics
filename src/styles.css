@@ -985,8 +985,8 @@ body {
 }
 
 .room-list.expanded {
-  min-height: clamp(360px, 47vh, 520px);
-  max-height: min(68vh, 720px);
+  min-height: clamp(246px, 29vh, 322px);
+  max-height: min(39vh, 360px);
   gap: 10px;
 }
 
@@ -1000,7 +1000,7 @@ body {
 }
 
 .room-empty.large {
-  min-height: clamp(330px, 44vh, 500px);
+  min-height: clamp(226px, 27vh, 302px);
   gap: 8px;
   text-align: center;
 }
