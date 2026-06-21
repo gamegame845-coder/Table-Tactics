@@ -760,7 +760,6 @@ function searchProfiles(query, viewerId) {
 
   return Object.values(data.users)
     .filter((user) => user?.status === "active")
-    .filter((user) => !store.hasBlockBetween(viewerId, user.id))
     .filter((user) => user.nickname.toLowerCase().includes(normalized))
     .sort((a, b) => {
       const aExact = a.nickname.toLowerCase() === normalized ? 0 : 1;
@@ -786,7 +785,7 @@ function getPublicProfile(profileId, viewerId) {
 
   const blockedByViewer = store.hasBlocked(viewerId, profileId);
   const blockedViewer = store.hasBlocked(profileId, viewerId);
-  if (!blockedByViewer && blockedViewer) {
+  if (false && !blockedByViewer && blockedViewer) {
     throw Object.assign(new Error("차단 관계가 있는 유저의 프로필은 볼 수 없습니다."), { status: 403 });
   }
 
@@ -825,6 +824,7 @@ function buildRelationship(viewerId, targetUserId) {
   return {
     isSelf: viewerId === targetUserId,
     isBlockedByViewer: store.hasBlocked(viewerId, targetUserId),
+    isBlockedByTarget: store.hasBlocked(targetUserId, viewerId),
     friendship: store.getFriendshipStatus(viewerId, targetUserId),
   };
 }
@@ -1362,7 +1362,9 @@ async function finishRoom(room, result) {
 
   if (room.mode === "ranked") {
     try {
-      await applyRankedResult(room, result);
+      const rankedResult = await applyRankedResult(room, result);
+      room.rankPromotions = rankedResult.promotions;
+      room.rankResults = rankedResult.rankResults;
     } catch (error) {
       persistenceErrors.push(error);
     }
@@ -1418,6 +1420,8 @@ function serializeRoom(room, yourColor) {
     history: room.category === "chess" ? room.chess.history({ verbose: true }) : undefined,
     chat: room.chat,
     result: room.result,
+    promotion: room.rankPromotions?.[room.players[yourColor]?.id] ?? null,
+    rankResult: room.rankResults?.[room.players[yourColor]?.id] ?? null,
   };
 }
 
@@ -1426,8 +1430,21 @@ function serializePlayer(client) {
 }
 
 async function applyRankedResult(room, result) {
+  const participants = [];
   for (const [color, client] of Object.entries(room.players)) {
     const record = await store.ensureRankRecord(client.id, room.category, client.name);
+    participants.push({ color, client, record });
+  }
+
+  const beforeLeaderboard = getFullLeaderboard(room.category);
+  const beforeEntries = new Map(
+    participants.map(({ client }) => [
+      client.id,
+      beforeLeaderboard.find((entry) => entry.id === client.id) ?? makeUnrankedCurrent(room.category, client.id),
+    ]),
+  );
+
+  for (const { color, client, record } of participants) {
     const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
     const nextWinStreak = outcome === "win" ? (record.winStreak ?? 0) + 1 : 0;
     const streakBonus =
@@ -1450,6 +1467,35 @@ async function applyRankedResult(room, result) {
       updatedAt: new Date().toISOString(),
     });
   }
+
+  const afterLeaderboard = getFullLeaderboard(room.category);
+  const promotions = {};
+  const rankResults = {};
+  for (const { client } of participants) {
+    const beforeEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id);
+    const afterEntry = afterLeaderboard.find((entry) => entry.id === client.id) ?? makeUnrankedCurrent(room.category, client.id);
+    const outcome = result.winner === "draw" ? "draw" : result.winner === room.colorsById[client.id] ? "win" : "loss";
+    rankResults[client.id] = {
+      category: room.category,
+      outcome,
+      lpDelta: afterEntry.lp - beforeEntry.lp,
+      previousLp: beforeEntry.lp,
+      lp: afterEntry.lp,
+      rank: afterEntry.rank,
+      tier: afterEntry.tier,
+    };
+    if (getTierIndex(afterEntry.tier.name) > getTierIndex(beforeEntry.tier.name)) {
+      promotions[client.id] = {
+        category: room.category,
+        fromTier: beforeEntry.tier,
+        toTier: afterEntry.tier,
+        previousLp: beforeEntry.lp,
+        lp: afterEntry.lp,
+        rank: afterEntry.rank,
+      };
+    }
+  }
+  return { promotions, rankResults };
 }
 
 async function recordFinishedMatch(room, result) {

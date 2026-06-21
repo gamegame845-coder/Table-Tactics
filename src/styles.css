@@ -318,6 +318,74 @@ body {
   gap: 18px;
 }
 
+.promotion-notice-card {
+  --tier: #d7b46a;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--tier) 38%, rgba(255, 255, 255, 0.12));
+  border-radius: 8px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--tier) 18%, rgba(28, 22, 16, 0.94)), rgba(18, 14, 12, 0.9)),
+    var(--panel);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 46px color-mix(in srgb, var(--tier) 16%, rgba(0, 0, 0, 0.34));
+  animation: noticePop 360ms ease both;
+}
+
+.promotion-medal {
+  display: grid;
+  width: 48px;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--tier) 56%, transparent);
+  border-radius: 8px;
+  color: #171411;
+  background: linear-gradient(180deg, #fff4c9, var(--tier));
+  box-shadow: 0 0 24px color-mix(in srgb, var(--tier) 34%, transparent);
+}
+
+.promotion-notice-card span {
+  display: block;
+  color: var(--tier);
+  font-size: 0.72rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.promotion-notice-card strong {
+  display: block;
+  margin-top: 3px;
+  color: #fff4d8;
+  font-family: var(--brand-serif);
+  font-size: clamp(1.32rem, 2.4vw, 2rem);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1;
+}
+
+.promotion-notice-card p {
+  margin: 6px 0 0;
+  color: rgba(244, 239, 228, 0.68);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.promotion-notice-card button {
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid color-mix(in srgb, var(--tier) 36%, rgba(255, 255, 255, 0.12));
+  border-radius: 8px;
+  color: #171411;
+  background: linear-gradient(180deg, #f0d99d, #cda65b);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 900;
+}
+
 .lobby-main-panel,
 .lobby-side-panel {
   display: grid;
@@ -1521,6 +1589,35 @@ body {
   opacity: 0.48;
 }
 
+.room-row.own {
+  border-color: rgba(215, 180, 106, 0.26);
+  background:
+    linear-gradient(135deg, rgba(215, 180, 106, 0.1), rgba(255, 255, 255, 0.025)),
+    rgba(14, 12, 10, 0.42);
+}
+
+.room-row.own button {
+  border-color: rgba(215, 180, 106, 0.36);
+  color: #f4dca2;
+  background: rgba(215, 180, 106, 0.09);
+  font-size: 0;
+  opacity: 1;
+}
+
+.room-row.own span {
+  font-size: 0;
+}
+
+.room-row.own span::after {
+  content: "내가 만든 방 · 상대 대기 중";
+  font-size: 0.68rem;
+}
+
+.room-row.own button::after {
+  content: "대기 중";
+  font-size: 0.72rem;
+}
+
 .room-empty {
   min-height: 42px;
   display: grid;
@@ -2397,6 +2494,123 @@ body {
   animation: winnerGlow 1.8s ease-in-out infinite alternate;
 }
 
+.match-end-notice {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+  min-height: 76px;
+  overflow: hidden;
+  padding: 14px 15px;
+  border: 1px solid rgba(215, 180, 106, 0.34);
+  border-radius: 8px;
+  color: #f4efe4;
+  background:
+    linear-gradient(135deg, rgba(215, 180, 106, 0.2), rgba(31, 27, 23, 0.9) 44%),
+    radial-gradient(circle at 88% 18%, rgba(255, 244, 216, 0.13), transparent 32%);
+  box-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.24),
+    inset 0 0 28px rgba(215, 180, 106, 0.06);
+  animation: matchEndReveal 520ms cubic-bezier(0.2, 0.78, 0.24, 1) both;
+}
+
+.match-end-notice::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  background: linear-gradient(110deg, transparent 18%, rgba(255, 244, 216, 0.13) 48%, transparent 72%);
+  transform: translateX(-100%);
+  animation: noticeSweep 1.35s ease 160ms both;
+}
+
+.match-end-notice.win {
+  border-color: rgba(215, 180, 106, 0.58);
+}
+
+.match-end-notice.loss {
+  border-color: rgba(204, 106, 95, 0.5);
+  background:
+    linear-gradient(135deg, rgba(204, 106, 95, 0.16), rgba(31, 27, 23, 0.9) 46%),
+    radial-gradient(circle at 88% 18%, rgba(204, 106, 95, 0.12), transparent 32%);
+}
+
+.match-end-notice.draw {
+  border-color: rgba(166, 184, 170, 0.46);
+  background:
+    linear-gradient(135deg, rgba(166, 184, 170, 0.17), rgba(31, 27, 23, 0.9) 46%),
+    radial-gradient(circle at 88% 18%, rgba(244, 239, 228, 0.12), transparent 32%);
+}
+
+.match-end-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border: 1px solid rgba(255, 244, 216, 0.25);
+  border-radius: 8px;
+  color: #1c1712;
+  background: linear-gradient(135deg, #ffe9ad, #b98539);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+}
+
+.match-end-notice.loss .match-end-icon {
+  color: #fff4d8;
+  background: linear-gradient(135deg, #bc5c50, #5f2c29);
+}
+
+.match-end-notice.draw .match-end-icon {
+  color: #161a17;
+  background: linear-gradient(135deg, #d8dfd0, #8b9c91);
+}
+
+.match-end-notice div:not(.match-end-icon),
+.match-end-notice em {
+  position: relative;
+  z-index: 1;
+}
+
+.match-end-notice span {
+  display: block;
+  color: rgba(244, 239, 228, 0.58);
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.match-end-notice strong {
+  display: block;
+  margin-top: 3px;
+  color: #fff4d8;
+  font-size: 1.05rem;
+}
+
+.match-end-notice p {
+  margin: 4px 0 0;
+  color: rgba(244, 239, 228, 0.72);
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.match-end-notice em {
+  justify-self: end;
+  min-width: 92px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 244, 216, 0.14);
+  border-radius: 8px;
+  color: #f7df9e;
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 0.8rem;
+  font-style: normal;
+  font-weight: 900;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .turn-timer {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -2613,6 +2827,23 @@ body {
   }
 }
 
+@keyframes matchEndReveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes noticeSweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
 @keyframes winnerGlow {
   from {
     box-shadow: 0 18px 40px rgba(0, 0, 0, 0.2);
@@ -2654,6 +2885,15 @@ body {
     grid-template-columns: 1fr;
   }
 
+  .promotion-notice-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .promotion-notice-card button {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+
   .control-rail {
     min-height: auto;
     border-right: 0;
@@ -2666,6 +2906,10 @@ body {
 
   .match-console {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .match-end-notice {
+    grid-column: 1 / -1;
   }
 
   .status-block,
@@ -2731,6 +2975,15 @@ body {
 
   .match-console {
     grid-template-columns: 1fr;
+  }
+
+  .match-end-notice {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .match-end-notice em {
+    grid-column: 1 / -1;
+    justify-self: stretch;
   }
 
   .promotion-popover {

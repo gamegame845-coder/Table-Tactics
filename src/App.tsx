@@ -115,6 +115,25 @@ type RankingSnapshot = {
   pointLabel: string;
 };
 
+type RankPromotionNotice = {
+  category: GameCategory;
+  fromTier: Tier;
+  toTier: Tier;
+  previousLp: number;
+  lp: number;
+  rank: number;
+};
+
+type RankResultNotice = {
+  category: GameCategory;
+  outcome: "win" | "loss" | "draw";
+  lpDelta: number;
+  previousLp: number;
+  lp: number;
+  rank: number;
+  tier: Tier;
+};
+
 type OnlineRankings = Record<GameCategory, RankingSnapshot>;
 
 type ChatMessage = {
@@ -140,6 +159,7 @@ type FriendshipStatus = "self" | "none" | "sent" | "received" | "friends";
 type ProfileRelationship = {
   isSelf: boolean;
   isBlockedByViewer: boolean;
+  isBlockedByTarget: boolean;
   friendship: FriendshipStatus;
 };
 
@@ -208,6 +228,8 @@ type OnlineRoom = {
   history?: ChessHistoryMove[];
   chat?: ChatMessage[];
   result?: MatchResult | null;
+  promotion?: RankPromotionNotice | null;
+  rankResult?: RankResultNotice | null;
 };
 
 type OnlineClient = {
@@ -224,6 +246,7 @@ type OnlineClient = {
   rankings: OnlineRankings | null;
   lobbyChat: ChatMessage[];
   directMessages: DirectMessage[];
+  promotionNotice: RankPromotionNotice | null;
   error: string | null;
   login: () => void;
   logout: () => void;
@@ -243,6 +266,7 @@ type OnlineClient = {
   sendRoomChat: (body: string) => boolean;
   cancelQueue: () => void;
   leaveRoom: () => void;
+  dismissPromotionNotice: () => void;
   sendGomokuMove: (row: number, col: number) => void;
   sendChessMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
   resign: () => void;
@@ -363,9 +387,7 @@ function App() {
   const activeOpponentColor = activeOnlineRoom?.yourColor === "black" ? "white" : "black";
   const activeOpponent = activeOnlineRoom ? activeOnlineRoom.players[activeOpponentColor] : null;
   const nicknameDirty = online.user ? online.playerName.trim() !== online.user.nickname : false;
-  const joinableCasualRooms = online.casualRooms[category].filter(
-    (room) => room.hostId !== online.playerId,
-  );
+  const visibleCasualRooms = online.casualRooms[category];
   const selectionLocked = Boolean(activeOnlineRoom) || online.queueStatus !== "idle";
 
   useEffect(() => {
@@ -530,6 +552,12 @@ function App() {
           />
         ) : (
           <>
+            {online.promotionNotice && (
+              <PromotionNotice
+                notice={online.promotionNotice}
+                onDismiss={online.dismissPromotionNotice}
+              />
+            )}
             <section className="lobby-hero">
               <div>
                 <h1>{mode === "casual" ? "공개 방에서 상대를 선택하세요" : "비슷한 티어와 랭크 매칭"}</h1>
@@ -543,7 +571,7 @@ function App() {
                 category={category}
                 mode={mode}
                 online={online}
-                roomCount={joinableCasualRooms.length}
+                roomCount={visibleCasualRooms.length}
               />
             </section>
 
@@ -551,7 +579,7 @@ function App() {
               <section className="lobby-main-panel">
                 {mode === "casual" ? (
                   <CasualRoomBrowser
-                    rooms={joinableCasualRooms}
+                    rooms={visibleCasualRooms}
                     online={online}
                     category={category}
                   />
@@ -693,6 +721,31 @@ function LobbyActions({
   );
 }
 
+function PromotionNotice({
+  notice,
+  onDismiss,
+}: {
+  notice: RankPromotionNotice;
+  onDismiss: () => void;
+}) {
+  return (
+    <section className="promotion-notice-card" style={{ "--tier": notice.toTier.accent } as React.CSSProperties}>
+      <div className="promotion-medal">
+        <Trophy size={26} />
+      </div>
+      <div>
+        <span>{notice.category === "gomoku" ? "Gomoku Ranked" : "Chess Ranked"}</span>
+        <strong>{notice.toTier.name} 승급</strong>
+        <p>
+          {notice.fromTier.name}에서 {notice.toTier.name}로 올라갔습니다. {notice.previousLp} → {notice.lp} {POINT_LABEL}
+          {notice.rank ? ` · 현재 #${notice.rank}` : ""}
+        </p>
+      </div>
+      <button onClick={onDismiss}>확인</button>
+    </section>
+  );
+}
+
 function CasualRoomBrowser({
   rooms,
   online,
@@ -713,21 +766,24 @@ function CasualRoomBrowser({
       </div>
       <div className="room-list expanded">
         {rooms.length > 0 ? (
-          rooms.map((room) => (
-            <div className="room-row" key={room.id}>
-              <div>
-                <strong>{room.hostName}</strong>
-                <span>{room.ageSeconds < 60 ? "방금 생성" : `${Math.floor(room.ageSeconds / 60)}분 대기`}</span>
+          rooms.map((room) => {
+            const isOwnRoom = room.hostId === online.playerId;
+            return (
+              <div className={`room-row ${isOwnRoom ? "own" : ""}`} key={room.id}>
+                <div>
+                  <strong>{room.hostName}</strong>
+                  <span>{room.ageSeconds < 60 ? "방금 생성" : `${Math.floor(room.ageSeconds / 60)}분 대기`}</span>
+                </div>
+                <button
+                  onClick={() => online.joinCasualRoom(room.id)}
+                  disabled={isOwnRoom || !online.authenticated || !online.connected || online.queueStatus !== "idle"}
+                >
+                  {isOwnRoom ? <Clock size={15} /> : <DoorOpen size={15} />}
+                  입장
+                </button>
               </div>
-              <button
-                onClick={() => online.joinCasualRoom(room.id)}
-                disabled={!online.authenticated || !online.connected || online.queueStatus !== "idle"}
-              >
-                <DoorOpen size={15} />
-                입장
-              </button>
-            </div>
-          ))
+            );
+          })
         ) : (
           <div className="room-empty large">
             <LayoutGrid size={22} />
@@ -923,6 +979,7 @@ function ProfileSearchPanel({
               relationship: {
                 isSelf: profile.relationship?.isSelf ?? false,
                 isBlockedByViewer: profile.relationship?.isBlockedByViewer ?? false,
+                isBlockedByTarget: profile.relationship?.isBlockedByTarget ?? false,
                 friendship,
               },
             }
@@ -968,7 +1025,7 @@ function ProfileSearchPanel({
                 <em>{profile.primaryTier.name} · {Math.max(profile.ranks.gomoku.lp, profile.ranks.chess.lp)} {POINT_LABEL}</em>
               </span>
               </button>
-              {!profile.relationship?.isSelf && (
+              {!profile.relationship?.isSelf && !profile.relationship?.isBlockedByViewer && !profile.relationship?.isBlockedByTarget && (
                 <div className="profile-result-actions">
                   <FriendActionButton
                     online={online}
@@ -1072,7 +1129,7 @@ function ProfileDetailPage({
 
           {!profile.relationship?.isSelf && (
             <div className="profile-detail-actions">
-              {!profile.relationship?.isBlockedByViewer && (
+              {!profile.relationship?.isBlockedByViewer && !profile.relationship?.isBlockedByTarget && (
                 <>
                   <FriendActionButton
                     online={online}
@@ -1086,6 +1143,7 @@ function ProfileDetailPage({
                               relationship: {
                                 isSelf: current.relationship?.isSelf ?? false,
                                 isBlockedByViewer: current.relationship?.isBlockedByViewer ?? false,
+                                isBlockedByTarget: current.relationship?.isBlockedByTarget ?? false,
                                 friendship,
                               },
                             }
@@ -1114,6 +1172,7 @@ function ProfileDetailPage({
                           relationship: {
                             isSelf: false,
                             isBlockedByViewer: false,
+                            isBlockedByTarget: profile.relationship?.isBlockedByTarget ?? false,
                             friendship: profile.relationship?.friendship ?? "none",
                           },
                         });
@@ -1138,6 +1197,7 @@ function ProfileDetailPage({
                           relationship: {
                             isSelf: false,
                             isBlockedByViewer: true,
+                            isBlockedByTarget: profile.relationship?.isBlockedByTarget ?? false,
                             friendship: profile.relationship?.friendship ?? "none",
                           },
                         });
@@ -1152,6 +1212,7 @@ function ProfileDetailPage({
                   차단
                 </button>
               )}
+              {profile.relationship?.isBlockedByTarget && <span>상대가 회원님을 차단한 상태입니다.</span>}
               <button className="danger" onClick={() => void online.reportUser(profile.id)}>
                 <ShieldAlert size={15} />
                 신고
@@ -1713,6 +1774,7 @@ function GomokuGame({
   const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const previousOnlineMoveCountRef = useRef<number | null>(null);
+  useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-gomoku");
 
   const forbiddenMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -1875,6 +1937,12 @@ function GomokuGame({
           }
           result={resultView}
         />
+        <MatchEndNotice
+          result={resultView}
+          playerSide={playerSide}
+          mode={mode}
+          rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
+        />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
@@ -1955,6 +2023,7 @@ function ChessGame({
   const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const previousOnlineHistoryLengthRef = useRef<number | null>(null);
+  useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-chess");
 
   const legalMoves = useMemo(() => {
     if (!selected || resultView) {
@@ -2168,6 +2237,12 @@ function ChessGame({
           }
           result={resultView}
         />
+        <MatchEndNotice
+          result={resultView}
+          playerSide={playerSide}
+          mode={mode}
+          rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
+        />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
@@ -2245,6 +2320,68 @@ function StatusBlock({
   );
 }
 
+function MatchEndNotice({
+  result,
+  playerSide,
+  mode,
+  rankResult,
+}: {
+  result: MatchResult | null;
+  playerSide: PlayerColor;
+  mode: MatchMode;
+  rankResult?: RankResultNotice | null;
+}) {
+  if (!result) {
+    return null;
+  }
+
+  const outcome = rankResult?.outcome ?? getPlayerOutcome(result, playerSide);
+  const Icon = outcome === "win" ? Trophy : outcome === "loss" ? Flag : Medal;
+  const title = outcome === "win" ? "승리" : outcome === "loss" ? "패배" : "무승부";
+  const pointText = getMatchPointText(mode, rankResult);
+
+  return (
+    <div className={`match-end-notice ${outcome}`}>
+      <div className="match-end-icon">
+        <Icon size={22} />
+      </div>
+      <div>
+        <span>{mode === "ranked" ? "Ranked Result" : "Casual Result"}</span>
+        <strong>{title}</strong>
+        <p>{pointText}</p>
+      </div>
+      {rankResult && (
+        <em>
+          {rankResult.previousLp} → {rankResult.lp} {POINT_LABEL}
+        </em>
+      )}
+    </div>
+  );
+}
+
+function getPlayerOutcome(result: MatchResult, playerSide: PlayerColor): RankResultNotice["outcome"] {
+  if (result.winner === "draw") {
+    return "draw";
+  }
+  return result.winner === playerSide ? "win" : "loss";
+}
+
+function getMatchPointText(mode: MatchMode, rankResult?: RankResultNotice | null) {
+  if (mode !== "ranked") {
+    return "일반전은 LP 변동이 없습니다.";
+  }
+  if (!rankResult) {
+    return "LP 정산 정보를 확인 중입니다.";
+  }
+  if (rankResult.lpDelta > 0) {
+    return `${rankResult.lpDelta} ${POINT_LABEL} 획득`;
+  }
+  if (rankResult.lpDelta < 0) {
+    return `${Math.abs(rankResult.lpDelta)} ${POINT_LABEL} 감소`;
+  }
+  return `${POINT_LABEL} 변동 없음`;
+}
+
 function TurnTimerBadge({
   seconds,
   isMine,
@@ -2279,6 +2416,7 @@ function useOnlineClient(): OnlineClient {
   const [rankings, setRankings] = useState<OnlineRankings | null>(null);
   const [lobbyChat, setLobbyChat] = useState<ChatMessage[]>([]);
   const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
+  const [promotionNotice, setPromotionNotice] = useState<RankPromotionNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const sendJson = useCallback((payload: unknown) => {
@@ -2316,6 +2454,7 @@ function useOnlineClient(): OnlineClient {
       setUser(null);
       setPlayerNameState("Guest");
       setRankings(null);
+      setPromotionNotice(null);
     } finally {
       setAuthLoading(false);
     }
@@ -2355,6 +2494,7 @@ function useOnlineClient(): OnlineClient {
           setRankings(null);
           setLobbyChat([]);
           setDirectMessages([]);
+          setPromotionNotice(null);
           setPlayerNameState("Guest");
         }
       }
@@ -2410,6 +2550,8 @@ function useOnlineClient(): OnlineClient {
         setRoom({
           ...message.room,
           chat: normalizeChatMessages(message.room?.chat),
+          promotion: normalizeRankPromotionNotice(message.room?.promotion),
+          rankResult: normalizeRankResultNotice(message.room?.rankResult),
         });
         setQueueStatus("idle");
         setError(null);
@@ -2526,6 +2668,7 @@ function useOnlineClient(): OnlineClient {
     rankings,
     lobbyChat,
     directMessages,
+    promotionNotice,
     error,
     login: () => {
       window.location.href = "/auth/kakao/start";
@@ -2554,6 +2697,7 @@ function useOnlineClient(): OnlineClient {
         return;
       }
       setRoom(null);
+      setPromotionNotice(null);
       if (sendJson({ type: "queue", category, mode })) {
         setQueueStatus("waiting");
       }
@@ -2564,6 +2708,7 @@ function useOnlineClient(): OnlineClient {
         return;
       }
       setRoom(null);
+      setPromotionNotice(null);
       if (sendJson({ type: "createCasualRoom", category })) {
         setQueueStatus("room");
       }
@@ -2574,6 +2719,7 @@ function useOnlineClient(): OnlineClient {
         return;
       }
       setRoom(null);
+      setPromotionNotice(null);
       sendJson({ type: "joinCasualRoom", roomId });
     },
     reportUser: async (reportedUserId, matchId) => {
@@ -2621,7 +2767,7 @@ function useOnlineClient(): OnlineClient {
         const payload = await postJson("/api/friends", { friendUserId });
         const relationship = payload.relationship as ProfileRelationship | undefined;
         setError(getFriendshipActionMessage(relationship?.friendship ?? "sent"));
-        return relationship ?? { isSelf: false, isBlockedByViewer: false, friendship: "sent" };
+        return relationship ?? { isSelf: false, isBlockedByViewer: false, isBlockedByTarget: false, friendship: "sent" };
       } catch (err) {
         setError(err instanceof Error ? err.message : "친구 요청을 보내지 못했습니다.");
         throw err;
@@ -2679,8 +2825,14 @@ function useOnlineClient(): OnlineClient {
       setQueueStatus("idle");
     },
     leaveRoom: () => {
+      if (room?.promotion) {
+        setPromotionNotice(room.promotion);
+      }
       setRoom(null);
       setQueueStatus("idle");
+    },
+    dismissPromotionNotice: () => {
+      setPromotionNotice(null);
     },
     sendGomokuMove: (row, col) => {
       sendJson({ type: "move", row, col });
@@ -2788,6 +2940,91 @@ function appendUniqueDirectMessage(current: DirectMessage[], message: DirectMess
   return [...current, message].slice(-60);
 }
 
+function normalizeRankPromotionNotice(value: unknown): RankPromotionNotice | null {
+  const notice = value as Partial<RankPromotionNotice> | null;
+  if (
+    !notice ||
+    !isCategory(notice.category) ||
+    !isTier(notice.fromTier) ||
+    !isTier(notice.toTier) ||
+    typeof notice.previousLp !== "number" ||
+    typeof notice.lp !== "number" ||
+    typeof notice.rank !== "number"
+  ) {
+    return null;
+  }
+  return {
+    category: notice.category,
+    fromTier: notice.fromTier,
+    toTier: notice.toTier,
+    previousLp: notice.previousLp,
+    lp: notice.lp,
+    rank: notice.rank,
+  };
+}
+
+function normalizeRankResultNotice(value: unknown): RankResultNotice | null {
+  const notice = value as Partial<RankResultNotice> | null;
+  if (
+    !notice ||
+    !isCategory(notice.category) ||
+    !isRankOutcome(notice.outcome) ||
+    !isTier(notice.tier) ||
+    typeof notice.lpDelta !== "number" ||
+    typeof notice.previousLp !== "number" ||
+    typeof notice.lp !== "number" ||
+    typeof notice.rank !== "number"
+  ) {
+    return null;
+  }
+  return {
+    category: notice.category,
+    outcome: notice.outcome,
+    lpDelta: notice.lpDelta,
+    previousLp: notice.previousLp,
+    lp: notice.lp,
+    rank: notice.rank,
+    tier: notice.tier,
+  };
+}
+
+function isRankOutcome(value: unknown): value is RankResultNotice["outcome"] {
+  return value === "win" || value === "loss" || value === "draw";
+}
+
+function isTier(value: unknown): value is Tier {
+  const tier = value as Partial<Tier> | null;
+  return Boolean(
+    tier &&
+      typeof tier.name === "string" &&
+      typeof tier.min === "number" &&
+      typeof tier.accent === "string",
+  );
+}
+
+function isCategory(value: unknown): value is GameCategory {
+  return value === "gomoku" || value === "chess";
+}
+
+function useMatchEndSound(result: MatchResult | null, playerSide: PlayerColor, scope: string) {
+  const playedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!result) {
+      playedKeyRef.current = null;
+      return;
+    }
+
+    const key = `${scope}:${result.winner}:${result.title}:${result.detail}`;
+    if (playedKeyRef.current === key) {
+      return;
+    }
+
+    playedKeyRef.current = key;
+    playMatchEndSound(getPlayerOutcome(result, playerSide));
+  }, [playerSide, result, scope]);
+}
+
 function useTurnTimer(expiresAt?: string | null) {
   const [seconds, setSeconds] = useState<number | null>(() => getRemainingSeconds(expiresAt));
 
@@ -2845,7 +3082,7 @@ function playTableMoveSound() {
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(900, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.24, now + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
 
     oscillator.connect(filter);
@@ -2854,6 +3091,58 @@ function playTableMoveSound() {
     oscillator.start(now);
     oscillator.stop(now + 0.095);
     window.setTimeout(() => void context.close().catch(() => {}), 180);
+  } catch {
+    // Browsers can block audio until a user gesture; silently skip in that case.
+  }
+}
+
+function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
+  const AudioContextClass =
+    window.AudioContext ??
+    (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextClass) {
+    return;
+  }
+
+  try {
+    const context = new AudioContextClass();
+    const now = context.currentTime;
+    const master = context.createGain();
+    const filter = context.createBiquadFilter();
+    const compressor = context.createDynamicsCompressor();
+    const frequencies =
+      outcome === "win"
+        ? [146.83, 196, 246.94, 392]
+        : outcome === "loss"
+          ? [174.61, 146.83, 110]
+          : [146.83, 196, 293.66];
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1200, now);
+    filter.frequency.exponentialRampToValueAtTime(620, now + 0.72);
+    master.gain.setValueAtTime(0.0001, now);
+    master.gain.exponentialRampToValueAtTime(outcome === "loss" ? 0.18 : 0.24, now + 0.05);
+    master.gain.exponentialRampToValueAtTime(0.0001, now + 0.86);
+
+    frequencies.forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const voiceGain = context.createGain();
+      oscillator.type = index === 0 ? "sawtooth" : "triangle";
+      oscillator.frequency.setValueAtTime(frequency, now + index * 0.035);
+      oscillator.frequency.exponentialRampToValueAtTime(frequency * (outcome === "loss" ? 0.92 : 1.08), now + 0.48);
+      voiceGain.gain.setValueAtTime(0.0001, now);
+      voiceGain.gain.exponentialRampToValueAtTime(0.16 / frequencies.length, now + 0.06 + index * 0.035);
+      voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.84);
+      oscillator.connect(voiceGain);
+      voiceGain.connect(filter);
+      oscillator.start(now + index * 0.035);
+      oscillator.stop(now + 0.9);
+    });
+
+    filter.connect(master);
+    master.connect(compressor);
+    compressor.connect(context.destination);
+    window.setTimeout(() => void context.close().catch(() => {}), 1100);
   } catch {
     // Browsers can block audio until a user gesture; silently skip in that case.
   }
