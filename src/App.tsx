@@ -1349,7 +1349,6 @@ function RankedMatchPanel({
       {placement && !placement.complete ? (
         <>
           <div className="placement-lobby-intro">
-            <span>Placement Evaluation</span>
             <strong>배치 평가 진행 중</strong>
             <p>6게임 동안 전적, 승률, 빠른 정상 승리 기록을 반영해 최대 Emerald까지 배치됩니다.</p>
           </div>

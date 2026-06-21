@@ -460,6 +460,13 @@ body {
 .profile-detail-actions span,
 .profile-rank-card p,
 .promotion-notice-card p,
+.ranked-lobby p,
+.placement-lobby-intro strong,
+.placement-lobby-intro p,
+.placement-lobby-stats span,
+.placement-summary-card span,
+.placement-summary-card p,
+.placement-note,
 .match-end-notice p,
 .match-end-notice .match-end-detail,
 .toast-alert {
