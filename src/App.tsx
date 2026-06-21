@@ -996,7 +996,7 @@ function CasualRoomBrowser({
         </div>
         <span className="room-count">{rooms.length}</span>
       </div>
-      <div className="room-list expanded">
+      <div className={`room-list expanded ${rooms.length > 0 ? "has-rooms" : "is-empty"}`}>
         {rooms.length > 0 ? (
           rooms.map((room) => {
             const isOwnRoom = room.hostId === online.playerId;

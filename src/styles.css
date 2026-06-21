@@ -1013,14 +1013,21 @@ body {
 }
 
 .room-list.expanded {
-  min-height: clamp(246px, 29vh, 322px);
-  max-height: min(39vh, 360px);
-  gap: 10px;
+  min-height: clamp(214px, 24vh, 280px);
+  max-height: min(35vh, 320px);
+  align-content: start;
+  grid-auto-rows: max-content;
+  gap: 8px;
+}
+
+.room-list.expanded.is-empty {
+  display: flex;
 }
 
 .room-list.expanded .room-row {
-  min-height: 64px;
-  padding: 12px 12px 12px 14px;
+  align-self: start;
+  min-height: 58px;
+  padding: 10px 12px 10px 14px;
 }
 
 .room-list.expanded .room-row strong {
@@ -1028,7 +1035,9 @@ body {
 }
 
 .room-empty.large {
-  min-height: clamp(226px, 27vh, 302px);
+  min-height: 0;
+  flex: 1;
+  width: 100%;
   gap: 8px;
   text-align: center;
 }
