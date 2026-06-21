@@ -26,6 +26,8 @@ const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 90_000);
 const CHAT_HISTORY_LIMIT = 80;
 const CHAT_BODY_LIMIT = 300;
 const PROFILE_SEARCH_LIMIT = 12;
+const MAX_WS_CONNECTIONS_PER_IP = Number(process.env.MAX_WS_CONNECTIONS_PER_IP ?? 24);
+const MAX_WS_CONNECTIONS_PER_USER = Number(process.env.MAX_WS_CONNECTIONS_PER_USER ?? 4);
 const appOrigin = new URL(appBaseUrl).origin;
 const allowedOrigins = new Set(
   [appOrigin, ...(process.env.ALLOWED_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean)],
@@ -123,6 +125,7 @@ const mimeTypes = {
   ".ico": "image/x-icon",
 };
 
+assertRuntimeConfig();
 const store = await createStore({ dataDir, rankingPath });
 const data = store.data;
 
@@ -153,6 +156,22 @@ function readBooleanEnv(key, defaultValue) {
     return defaultValue;
   }
   return !["0", "false", "no", "off"].includes(value.trim().toLowerCase());
+}
+
+function assertRuntimeConfig() {
+  if (!isProductionRuntime) {
+    return;
+  }
+  if (!appBaseUrl.startsWith("https://")) {
+    throw new Error("APP_BASE_URL must use https:// in production.");
+  }
+  if (
+    !process.env.SESSION_SECRET ||
+    sessionSecret === "local-dev-session-secret" ||
+    sessionSecret.length < 32
+  ) {
+    throw new Error("SESSION_SECRET must be set to a strong value in production.");
+  }
 }
 
 const clients = new Map();
@@ -187,7 +206,7 @@ async function handleHttpRequest(req, res) {
       rooms: rooms.size,
       casualRooms: casualRooms.size,
       storage: store.mode,
-      databaseError: store.databaseError,
+      databaseError: store.databaseError ? (isProductionRuntime ? true : store.databaseError) : null,
       authConfigured: getAuthProviderStatus().some((provider) => provider.configured),
       authProviders: getAuthProviderStatus(),
     });
@@ -205,7 +224,7 @@ async function handleHttpRequest(req, res) {
     return;
   }
 
-  if (url.pathname === "/auth/logout") {
+  if (url.pathname === "/auth/logout" && req.method === "POST") {
     await logout(req, res);
     return;
   }
@@ -351,6 +370,11 @@ async function handleHttpRequest(req, res) {
     return;
   }
 
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {
+    sendJsonResponse(res, 404, { ok: false, message: "Not found." });
+    return;
+  }
+
   await serveStatic(req, res, url);
 }
 
@@ -429,17 +453,36 @@ function assertTrustedOrigin(req) {
     return;
   }
 
-  const origin = req.headers.origin;
-  if (!origin || isAllowedOrigin(origin)) {
+  const requestOrigin = getTrustedRequestOrigin(req);
+  if (requestOrigin && isAllowedOrigin(requestOrigin)) {
+    return;
+  }
+  if (!requestOrigin && !isProductionRuntime) {
     return;
   }
 
   throw Object.assign(new Error("허용되지 않은 요청 출처입니다."), { status: 403 });
 }
 
+function getTrustedRequestOrigin(req) {
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin.trim()) {
+    return origin;
+  }
+  const referer = req.headers.referer;
+  if (typeof referer !== "string" || !referer.trim()) {
+    return null;
+  }
+  try {
+    return new URL(referer).origin;
+  } catch {
+    return null;
+  }
+}
+
 function isAllowedOrigin(origin) {
   if (!origin) {
-    return true;
+    return !isProductionRuntime;
   }
 
   try {
@@ -483,6 +526,23 @@ function getClientIp(req) {
   return forwarded || req.socket.remoteAddress || "unknown";
 }
 
+function countOpenConnections({ ip = null, userId = null }) {
+  let count = 0;
+  for (const client of clients.values()) {
+    if (client.ws.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+    if (ip && client.ip === ip) {
+      count += 1;
+      continue;
+    }
+    if (userId && client.id === userId) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 const wss = new WebSocketServer({
   server,
   path: "/ws",
@@ -493,11 +553,21 @@ const wss = new WebSocketServer({
 
 wss.on("connection", (ws, req) => {
   const user = getRequestUser(req);
+  const ip = getClientIp(req);
+  if (countOpenConnections({ ip }) >= MAX_WS_CONNECTIONS_PER_IP) {
+    ws.close(1013, "Too many connections");
+    return;
+  }
+  if (user && countOpenConnections({ userId: user.id }) >= MAX_WS_CONNECTIONS_PER_USER) {
+    ws.close(1013, "Too many sessions");
+    return;
+  }
   const client = {
     ws,
     user,
     id: user?.id ?? "",
     name: user?.nickname ?? "Guest",
+    ip,
     roomId: null,
     queueKey: null,
     waitingRoomId: null,
@@ -1127,6 +1197,13 @@ function handleRoomChat(client, message) {
     return;
   }
 
+  const opponentColor = color === "black" ? "white" : "black";
+  const opponent = room.players[opponentColor];
+  if (opponent && store.hasBlockBetween(client.id, opponent.id)) {
+    send(client.ws, { type: "error", message: "차단 관계에서는 대국 채팅을 사용할 수 없습니다." });
+    return;
+  }
+
   const body = sanitizeChatBody(message.body);
   if (!body) {
     send(client.ws, { type: "error", message: "채팅 내용을 입력하세요." });
@@ -1297,7 +1374,7 @@ function joinCasualRoom(client, roomId) {
     return;
   }
 
-  const host = findClientById(waitingRoom.hostId);
+  const host = findWaitingCasualRoomHost(waitingRoom.hostId, roomId);
   if (!host || host.ws.readyState !== WebSocket.OPEN || host.roomId) {
     casualRooms.delete(roomId);
     send(client.ws, { type: "error", message: "방장이 더 이상 대기 중이 아닙니다." });
@@ -1821,7 +1898,7 @@ function getRankingSnapshot(category, playerId) {
 function getCasualRoomSnapshot() {
   const snapshot = { gomoku: [], chess: [] };
   for (const room of casualRooms.values()) {
-    const host = findClientById(room.hostId);
+    const host = findWaitingCasualRoomHost(room.hostId, room.id);
     if (!host || host.ws.readyState !== WebSocket.OPEN || host.roomId) {
       casualRooms.delete(room.id);
       continue;
@@ -1837,9 +1914,14 @@ function getCasualRoomSnapshot() {
   return snapshot;
 }
 
-function findClientById(playerId) {
+function findWaitingCasualRoomHost(playerId, roomId) {
   for (const client of clients.values()) {
-    if (client.id === playerId) {
+    if (
+      client.id === playerId &&
+      client.waitingRoomId === roomId &&
+      client.ws.readyState === WebSocket.OPEN &&
+      !client.roomId
+    ) {
       return client;
     }
   }

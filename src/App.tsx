@@ -35,6 +35,7 @@ import {
   UserRound,
   Users,
   Wifi,
+  X,
 } from "lucide-react";
 
 type GameCategory = "gomoku" | "chess";
@@ -328,14 +329,15 @@ const CHALLENGER_LIMIT = 3;
 const POINT_LABEL = "LP";
 const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
   { id: "kakao", label: "Kakao", configured: true },
-  { id: "discord", label: "Discord", configured: false },
-  { id: "google", label: "Google", configured: false },
+  { id: "discord", label: "Discord", configured: true },
+  { id: "google", label: "Google", configured: true },
 ];
 
 const EMPTY_CASUAL_ROOMS: CasualRooms = {
   gomoku: [],
   chess: [],
 };
+const PRIVACY_POLICY_PATH = "/privacy";
 
 const CHESS_GLYPHS: Record<Color, Record<PieceSymbol, string>> = {
   w: {
@@ -370,6 +372,8 @@ function App() {
   const [mode, setMode] = useState<MatchMode>("casual");
   const [profileId, setProfileId] = useState<string | null>(null);
   const [messageTarget, setMessageTarget] = useState<SocialTarget | null>(null);
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(() => isPrivacyPolicyPath());
   const online = useOnlineClient();
 
   const serverSnapshot = online.rankings?.[category] ?? null;
@@ -414,8 +418,36 @@ function App() {
     }
   }, [online.room]);
 
+  useEffect(() => {
+    if (online.authenticated) {
+      setAuthDialogOpen(false);
+    }
+  }, [online.authenticated]);
+
+  useEffect(() => {
+    function handlePopState() {
+      setPrivacyOpen(isPrivacyPolicyPath());
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
   function openProfile(nextProfileId: string) {
     setProfileId(nextProfileId);
+  }
+
+  function openPrivacyPolicy() {
+    if (!isPrivacyPolicyPath()) {
+      window.history.pushState({ panel: "privacy" }, "", PRIVACY_POLICY_PATH);
+    }
+    setPrivacyOpen(true);
+  }
+
+  function closePrivacyPolicy() {
+    setPrivacyOpen(false);
+    if (isPrivacyPolicyPath()) {
+      window.history.pushState({}, "", "/");
+    }
   }
 
   function applyRankedResult(_winner: MatchWinner) {
@@ -500,10 +532,21 @@ function App() {
               </button>
             </>
           ) : (
-            <AuthProviderButtons online={online} />
+            <button
+              className="auth-button login-entry-button"
+              onClick={() => setAuthDialogOpen(true)}
+              disabled={online.authLoading}
+            >
+              <LogIn size={17} />
+              로그인
+            </button>
           )}
         </div>
       </header>
+
+      {!online.authenticated && authDialogOpen && (
+        <AuthProviderDialog online={online} onClose={() => setAuthDialogOpen(false)} />
+      )}
 
       <main className={`arena ${activeOnlineRoom ? "match-arena" : "lobby-arena"}`}>
         {activeOnlineRoom ? (
@@ -666,9 +709,138 @@ function App() {
           onClose={() => setMessageTarget(null)}
         />
       )}
+      <SiteFooter onOpenPrivacy={openPrivacyPolicy} />
+      {privacyOpen && <PrivacyPolicyDialog onClose={closePrivacyPolicy} />}
     </div>
   );
 
+}
+
+function isPrivacyPolicyPath() {
+  return typeof window !== "undefined" && window.location.pathname.replace(/\/+$/, "") === PRIVACY_POLICY_PATH;
+}
+
+function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
+  return (
+    <footer className="site-footer">
+      <div>
+        <strong>2026 Table Tactics.</strong>
+        <span>All rights reserved.</span>
+      </div>
+      <div className="site-footer-actions">
+        <span>문의는 디스코드로 thilde_7</span>
+        <a
+          href={PRIVACY_POLICY_PATH}
+          onClick={(event) => {
+            event.preventDefault();
+            onOpenPrivacy();
+          }}
+        >
+          개인정보처리방침
+        </a>
+      </div>
+    </footer>
+  );
+}
+
+function PrivacyPolicyDialog({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  return (
+    <div className="privacy-backdrop" role="presentation" onMouseDown={onClose}>
+      <section
+        className="privacy-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="privacy-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <button type="button" className="privacy-close" onClick={onClose} aria-label="개인정보처리방침 닫기">
+          <X size={18} />
+        </button>
+        <div className="privacy-heading">
+          <span>Table Tactics</span>
+          <h2 id="privacy-title">개인정보처리방침</h2>
+          <p>시행일: 2026년 6월 21일</p>
+        </div>
+
+        <div className="privacy-body">
+          <section>
+            <h3>1. 처리하는 개인정보 항목</h3>
+            <p>
+              Table Tactics는 로그인과 온라인 대국 제공을 위해 OAuth 제공자 식별자, 닉네임,
+              서비스 내부 회원 ID, 세션 쿠키, 랭크/LP/승무패/연승 기록, 대국 기록, 신고/차단/친구요청,
+              로비 채팅, 대국 채팅, 쪽지 내용을 처리합니다.
+            </p>
+            <p>
+              서비스 보안과 오남용 방지를 위해 접속 IP, 접속 시각, 브라우저 정보, 요청 기록이 일시적으로
+              처리될 수 있습니다.
+            </p>
+          </section>
+
+          <section>
+            <h3>2. 개인정보 처리 목적</h3>
+            <p>
+              회원 식별, 로그인 유지, 온라인 대국 매칭, 랭킹 산정, 프로필 표시, 채팅/쪽지/친구 기능 제공,
+              부정행위 신고 및 차단 정책 운영, 비정상 접속과 서비스 남용 방지를 위해 개인정보를 처리합니다.
+            </p>
+          </section>
+
+          <section>
+            <h3>3. 보유 및 이용 기간</h3>
+            <p>
+              회원 정보와 랭크 기록은 서비스 이용 기간 동안 보관합니다. 로비 채팅은 최근 80건, 쪽지는 최근
+              500건 범위로 보관되며, 신고/차단/대국 기록은 분쟁 대응과 서비스 안정성 유지를 위해 필요한
+              기간 동안 보관할 수 있습니다.
+            </p>
+          </section>
+
+          <section>
+            <h3>4. 외부 서비스 및 제3자 제공</h3>
+            <p>
+              Table Tactics는 로그인 처리를 위해 카카오, Discord, Google OAuth를 사용할 수 있습니다.
+              각 제공자는 로그인 인증 과정에서 자체 정책에 따라 정보를 처리합니다. 법령상 요구가 있거나
+              이용자의 동의가 있는 경우를 제외하고 개인정보를 임의로 제3자에게 판매하거나 제공하지 않습니다.
+            </p>
+          </section>
+
+          <section>
+            <h3>5. 개인정보의 안전성 확보 조치</h3>
+            <p>
+              세션 쿠키는 HttpOnly와 SameSite 속성을 사용하며, 운영 환경에서는 HTTPS와 Secure 쿠키를
+              사용합니다. 서버는 Origin 검증, 요청 빈도 제한, WebSocket 연결 제한, 차단 관계 반영,
+              데이터베이스 접근 제한을 통해 개인정보와 대국 환경을 보호합니다.
+            </p>
+          </section>
+
+          <section>
+            <h3>6. 이용자의 권리</h3>
+            <p>
+              이용자는 본인 프로필 확인, 닉네임 변경, 차단 해제, 쪽지 및 친구 요청 관리, 개인정보 처리 관련
+              문의를 할 수 있습니다. 개인정보 열람, 정정, 삭제 또는 처리 정지 요청은 아래 문의 창구로
+              요청할 수 있습니다.
+            </p>
+          </section>
+
+          <section>
+            <h3>7. 문의 및 개인정보 보호 담당</h3>
+            <p>
+              개인정보 처리 관련 문의, 신고, 삭제 요청은 Discord <strong>thilde_7</strong>로 연락해 주세요.
+              요청 내용 확인을 위해 본인 계정 식별이 필요한 경우 추가 정보를 요청할 수 있습니다.
+            </p>
+          </section>
+        </div>
+      </section>
+    </div>
+  );
 }
 
 function LobbyActions({
@@ -943,14 +1115,36 @@ function ProfilePanel({
       <div className="rank-meter" aria-label="티어 진행도">
         <div style={{ width: `${progress}%` }} />
       </div>
-      <div className="rank-stats">
-        <span>{totalMatches}전</span>
-        <span>{currentRecord.wins}승</span>
-        <span>{currentRecord.draws}무</span>
-        <span>{currentRecord.losses}패</span>
-        <span>{currentRecord.winStreak ?? 0}연승</span>
-      </div>
+      <RecordStrip
+        className="rank-stats"
+        stats={[
+          { label: "전", value: totalMatches },
+          { label: "승", value: currentRecord.wins },
+          { label: "무", value: currentRecord.draws },
+          { label: "패", value: currentRecord.losses },
+          { label: "연승", value: currentRecord.winStreak ?? 0 },
+        ]}
+      />
     </section>
+  );
+}
+
+function RecordStrip({
+  stats,
+  className = "",
+}: {
+  stats: Array<{ label: string; value: number }>;
+  className?: string;
+}) {
+  return (
+    <div className={`record-strip ${className}`} aria-label="전적 요약">
+      {stats.map((stat) => (
+        <div className="record-strip-item" key={stat.label}>
+          <strong>{stat.value}</strong>
+          <span>{stat.label}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -1254,23 +1448,21 @@ function ProfileDetailPage({
             </div>
           )}
 
-          <div className="profile-total-grid">
-            <div>
+          <div className="profile-total-summary">
+            <div className="profile-total-lp">
               <span>총 LP</span>
               <strong>{profile.totals.lp}</strong>
             </div>
-            <div>
-              <span>승</span>
-              <strong>{profile.totals.wins}</strong>
-            </div>
-            <div>
-              <span>무</span>
-              <strong>{profile.totals.draws}</strong>
-            </div>
-            <div>
-              <span>패</span>
-              <strong>{profile.totals.losses}</strong>
-            </div>
+            <RecordStrip
+              className="profile-total-record"
+              stats={[
+                { label: "전", value: profile.totals.wins + profile.totals.draws + profile.totals.losses },
+                { label: "승", value: profile.totals.wins },
+                { label: "무", value: profile.totals.draws },
+                { label: "패", value: profile.totals.losses },
+                { label: "연승", value: profile.totals.winStreak },
+              ]}
+            />
           </div>
 
           <div className="profile-rank-grid">
@@ -1285,9 +1477,16 @@ function ProfileDetailPage({
                   <span>{profileCategory === "gomoku" ? "오목" : "체스"}</span>
                   <strong>{rank.tier.name}</strong>
                   <p>#{rank.rank} · {rank.lp} {POINT_LABEL}</p>
-                  <div>
-                    {rank.wins + rank.draws + rank.losses}전 · {rank.wins}승 · {rank.draws}무 · {rank.losses}패 · {rank.winStreak}연승
-                  </div>
+                  <RecordStrip
+                    className="profile-rank-record"
+                    stats={[
+                      { label: "전", value: rank.wins + rank.draws + rank.losses },
+                      { label: "승", value: rank.wins },
+                      { label: "무", value: rank.draws },
+                      { label: "패", value: rank.losses },
+                      { label: "연승", value: rank.winStreak },
+                    ]}
+                  />
                 </div>
               );
             })}
@@ -1431,36 +1630,93 @@ function QuickMessageDialog({
   );
 }
 
-function AuthProviderButtons({ online }: { online: OnlineClient }) {
-  const providers = online.authProviders.filter((provider) => provider.configured);
-  if (providers.length === 0) {
-    return (
-      <button className="auth-button secondary" disabled>
-        <LogIn size={17} />
-        로그인 설정 필요
-      </button>
-    );
-  }
+function AuthProviderDialog({ online, onClose }: { online: OnlineClient; onClose: () => void }) {
+  const providers = getOrderedAuthProviders(online.authProviders);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   return (
-    <div className="auth-provider-group" aria-label="로그인 선택">
-      {providers.map((provider) => {
-        const Icon =
-          provider.id === "discord" ? MessageCircle : provider.id === "google" ? Search : LogIn;
-        return (
-          <button
-            className={`auth-button provider-${provider.id}`}
-            key={provider.id}
-            onClick={() => online.login(provider.id)}
-            disabled={online.authLoading}
-          >
-            <Icon size={17} />
-            {provider.label}
-          </button>
-        );
-      })}
+    <div className="auth-dialog-backdrop" role="presentation" onMouseDown={onClose}>
+      <section
+        className="auth-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-dialog-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <button type="button" className="auth-dialog-close" onClick={onClose} aria-label="로그인 창 닫기">
+          <X size={18} />
+        </button>
+        <div className="auth-dialog-heading">
+          <span>Table Tactics</span>
+          <h2 id="auth-dialog-title">로그인</h2>
+        </div>
+
+        {providers.length > 0 ? (
+          <div className="auth-provider-list" aria-label="로그인 선택">
+            {providers.map((provider) => {
+              const Icon = getAuthProviderIcon(provider.id);
+              return (
+                <button
+                  className={`auth-provider-option provider-${provider.id}`}
+                  key={provider.id}
+                  onClick={() => online.login(provider.id)}
+                  disabled={online.authLoading}
+                >
+                  <Icon size={19} />
+                  <span>{getAuthProviderLabel(provider)}</span>
+                  <ChevronRight size={17} />
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="auth-provider-empty">
+            <LogIn size={18} />
+            <span>로그인 설정 필요</span>
+          </div>
+        )}
+      </section>
     </div>
   );
+}
+
+function getOrderedAuthProviders(providers: AuthProvider[]) {
+  const order: AuthProviderId[] = ["kakao", "google", "discord"];
+  return providers
+    .filter((provider) => provider.configured)
+    .sort((left, right) => order.indexOf(left.id) - order.indexOf(right.id));
+}
+
+function getAuthProviderIcon(providerId: AuthProviderId) {
+  if (providerId === "discord") {
+    return MessageCircle;
+  }
+  if (providerId === "google") {
+    return Search;
+  }
+  return LogIn;
+}
+
+function getAuthProviderLabel(provider: AuthProvider) {
+  if (provider.id === "kakao") {
+    return "Kakao";
+  }
+  if (provider.id === "google") {
+    return "Google";
+  }
+  if (provider.id === "discord") {
+    return "Discord";
+  }
+  return provider.label;
 }
 
 function NotificationMenu({
@@ -2939,7 +3195,12 @@ function useOnlineClient(): OnlineClient {
       window.location.href = `/auth/${provider}/start`;
     },
     logout: () => {
-      window.location.href = "/auth/logout";
+      void fetch("/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      }).finally(() => {
+        window.location.href = "/";
+      });
     },
     setPlayerName: setPlayerNameState,
     saveNickname: async () => {

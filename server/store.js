@@ -383,6 +383,8 @@ export async function createStore({ dataDir, rankingPath }) {
       createdAt: data.blocks[key]?.createdAt ?? new Date().toISOString(),
     };
     data.blocks[key] = block;
+    const friendshipId = makeFriendshipId(blockerUserId, blockedUserId);
+    delete data.friends[friendshipId];
     if (pool) {
       await pool.query(
         `insert into blocks (blocker_user_id, blocked_user_id, created_at)
@@ -390,6 +392,7 @@ export async function createStore({ dataDir, rankingPath }) {
          on conflict (blocker_user_id, blocked_user_id) do nothing`,
         [blockerUserId, blockedUserId, block.createdAt],
       );
+      await pool.query(`delete from friendships where id = $1`, [friendshipId]);
     } else {
       await persistJson();
     }
