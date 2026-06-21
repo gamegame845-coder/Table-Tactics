@@ -2842,40 +2842,39 @@ function LeaderboardPanel({
           <span className="section-label">실시간 유저 랭킹</span>
           <strong>{category === "gomoku" ? "Renju Ladder" : "Chess Ladder"}</strong>
         </div>
-        <span className="live-pill">LIVE</span>
+        <span className="live-pill" aria-label="실시간 랭킹" title="실시간 랭킹" />
       </div>
       {hasServerRanking ? (
         <div className="leaderboard-list">
-          {leaderboard.slice(0, 100).map((entry) => {
-            const total = entry.wins + entry.draws + entry.losses;
-            return (
-              <button
-                className={`leaderboard-row ${entry.isCurrent ? "current" : ""}`}
-                key={entry.id}
-                onClick={() => onOpenProfile(entry.id)}
-                style={{ "--tier": entry.tier.accent } as React.CSSProperties}
-              >
-                <span className="rank-number">#{entry.rank}</span>
-                <div className="rank-user">
-                  <strong>{entry.name}</strong>
-                  <span>{getRankTierLabel(entry)}</span>
-                </div>
-                <div className="leaderboard-season-record" aria-label="이번 시즌 전적">
-                  <span><strong>{total}</strong>전</span>
-                  <span><strong>{entry.wins}</strong>승</span>
-                  <span><strong>{entry.draws}</strong>무</span>
-                  <span><strong>{entry.losses}</strong>패</span>
-                </div>
-                <div className="leaderboard-lp">
-                  <span className={`presence-pill ${entry.online ? "online" : "offline"}`}>
-                    <i />
-                    {entry.online ? "Live" : "Offline"}
-                  </span>
-                  <em>{entry.rp} {POINT_LABEL}</em>
-                </div>
-              </button>
-            );
-          })}
+          {leaderboard.slice(0, 100).map((entry) => (
+            <button
+              className={`leaderboard-row ${entry.isCurrent ? "current" : ""}`}
+              key={entry.id}
+              onClick={() => onOpenProfile(entry.id)}
+              style={{ "--tier": entry.tier.accent } as React.CSSProperties}
+            >
+              <span className="rank-number">#{entry.rank}</span>
+              <div className="rank-user">
+                <strong>{entry.name}</strong>
+                <span>{getRankTierLabel(entry)}</span>
+              </div>
+              <div className="leaderboard-season-record" aria-label="이번 시즌 승무패">
+                <span><strong>{entry.wins}</strong>승</span>
+                <span><strong>{entry.draws}</strong>무</span>
+                <span><strong>{entry.losses}</strong>패</span>
+              </div>
+              <div className="leaderboard-lp">
+                <em>{entry.rp} {POINT_LABEL}</em>
+                <span
+                  className={`presence-pill ${entry.online ? "online" : "offline"}`}
+                  aria-label={entry.online ? "접속 중" : "오프라인"}
+                  title={entry.online ? "접속 중" : "오프라인"}
+                >
+                  <i />
+                </span>
+              </div>
+            </button>
+          ))}
         </div>
       ) : (
         <div className="leaderboard-empty">
