@@ -358,6 +358,7 @@ type OnlineClient = {
   onlineCount: number;
   queueStatus: "idle" | "waiting" | "room";
   room: OnlineRoom | null;
+  reconnectDeadlineAt: string | null;
   casualRooms: CasualRooms;
   rankedActivity: RankedActivity;
   rankings: OnlineRankings | null;
@@ -463,6 +464,7 @@ const MATCH_END_EFFECT_VOLUME = 0.44;
 const MATCH_END_VOICE_VOLUME = 0.26;
 const CHAT_NOTIFICATION_VOLUME = 0.24;
 const MAX_PENDING_AUDIO_PLAYS = 6;
+const ROOM_RECONNECT_VIEW_GRACE_MS = 17_000;
 const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
   { id: "kakao", label: "Kakao", configured: true },
   { id: "discord", label: "Discord", configured: true },
@@ -936,6 +938,9 @@ function App() {
           </>
         )}
       </main>
+      {activeOnlineRoom && online.reconnectDeadlineAt && (
+        <ReconnectNoticeModal deadlineAt={online.reconnectDeadlineAt} />
+      )}
       {activeOnlineRoom && profileId && (
         <div className="profile-overlay-backdrop" role="presentation" onMouseDown={() => setProfileId(null)}>
           <div className="profile-overlay-panel" onMouseDown={(event) => event.stopPropagation()}>
@@ -4218,6 +4223,26 @@ function MatchEndNotice({
   );
 }
 
+function ReconnectNoticeModal({ deadlineAt }: { deadlineAt: string }) {
+  const remainingSeconds = useTurnTimer(deadlineAt) ?? 0;
+
+  return (
+    <div className="notice-modal-backdrop reconnect-modal-backdrop" role="dialog" aria-modal="true">
+      <section className="reconnect-notice-card">
+        <div className="reconnect-icon">
+          <Wifi size={24} />
+        </div>
+        <div>
+          <span>재접속 중</span>
+          <strong>대국을 복구하고 있습니다</strong>
+          <p>일시적으로 연결이 끊겼습니다. 대국 화면을 유지한 채 서버와 다시 연결을 시도합니다.</p>
+        </div>
+        <em>{remainingSeconds}초</em>
+      </section>
+    </div>
+  );
+}
+
 function getPlayerOutcome(result: MatchResult, playerSide: PlayerColor): RankResultNotice["outcome"] {
   if (result.winner === "draw") {
     return "draw";
@@ -4311,6 +4336,8 @@ function DrawOfferControls({
 function useOnlineClient(): OnlineClient {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<number | null>(null);
+  const activeRoomRef = useRef<OnlineRoom | null>(null);
+  const roomReconnectClearRef = useRef<number | null>(null);
   const shouldReconnectRef = useRef(true);
   const [connected, setConnected] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -4321,6 +4348,7 @@ function useOnlineClient(): OnlineClient {
   const [onlineCount, setOnlineCount] = useState(0);
   const [queueStatus, setQueueStatus] = useState<"idle" | "waiting" | "room">("idle");
   const [room, setRoom] = useState<OnlineRoom | null>(null);
+  const [reconnectDeadlineAt, setReconnectDeadlineAt] = useState<string | null>(null);
   const [casualRooms, setCasualRooms] = useState<CasualRooms>(EMPTY_CASUAL_ROOMS);
   const [rankedActivity, setRankedActivity] = useState<RankedActivity>(EMPTY_RANKED_ACTIVITY);
   const [rankings, setRankings] = useState<OnlineRankings | null>(null);
@@ -4331,6 +4359,18 @@ function useOnlineClient(): OnlineClient {
   const [placementNotice, setPlacementNotice] = useState<PlacementNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastRoomChatSoundRef = useRef<{ roomId: string; messageId: string } | null>(null);
+
+  useEffect(() => {
+    activeRoomRef.current = room;
+  }, [room]);
+
+  const clearRoomReconnectTimer = useCallback(() => {
+    if (roomReconnectClearRef.current) {
+      window.clearTimeout(roomReconnectClearRef.current);
+      roomReconnectClearRef.current = null;
+    }
+    setReconnectDeadlineAt(null);
+  }, []);
 
   useEffect(() => {
     if (!room) {
@@ -4502,6 +4542,7 @@ function useOnlineClient(): OnlineClient {
       }
 
       if (message.type === "room") {
+        clearRoomReconnectTimer();
         if (!message.room) {
           setRoom(null);
           setQueueStatus("idle");
@@ -4552,9 +4593,25 @@ function useOnlineClient(): OnlineClient {
       if (wsRef.current === ws) {
         wsRef.current = null;
       }
+      const hadActiveRoom = Boolean(activeRoomRef.current);
       setConnected(false);
       setQueueStatus("idle");
-      setRoom(null);
+      if (hadActiveRoom && shouldReconnectRef.current) {
+        const reconnectDeadline = new Date(Date.now() + ROOM_RECONNECT_VIEW_GRACE_MS).toISOString();
+        setError("대국 서버 연결이 끊겨 재접속 중입니다. 잠시만 기다려주세요.");
+        clearRoomReconnectTimer();
+        setReconnectDeadlineAt(reconnectDeadline);
+        roomReconnectClearRef.current = window.setTimeout(() => {
+          setRoom(null);
+          setQueueStatus("idle");
+          setError("재접속 유예 시간이 지나 로비로 돌아왔습니다.");
+          setReconnectDeadlineAt(null);
+          roomReconnectClearRef.current = null;
+        }, ROOM_RECONNECT_VIEW_GRACE_MS);
+      } else {
+        clearRoomReconnectTimer();
+        setRoom(null);
+      }
       setCasualRooms(EMPTY_CASUAL_ROOMS);
       setRankedActivity(EMPTY_RANKED_ACTIVITY);
       setLobbyChat([]);
@@ -4566,7 +4623,7 @@ function useOnlineClient(): OnlineClient {
     ws.onerror = () => {
       setError("온라인 서버 연결을 확인하세요.");
     };
-  }, []);
+  }, [clearRoomReconnectTimer]);
 
   useEffect(() => {
     shouldReconnectRef.current = true;
@@ -4574,6 +4631,7 @@ function useOnlineClient(): OnlineClient {
     connect();
     return () => {
       shouldReconnectRef.current = false;
+      clearRoomReconnectTimer();
       if (reconnectRef.current) {
         window.clearTimeout(reconnectRef.current);
         reconnectRef.current = null;
@@ -4582,7 +4640,7 @@ function useOnlineClient(): OnlineClient {
       wsRef.current = null;
       ws?.close();
     };
-  }, [connect, loadMe]);
+  }, [clearRoomReconnectTimer, connect, loadMe]);
 
   useEffect(() => {
     if (!authenticated) {
@@ -4654,6 +4712,7 @@ function useOnlineClient(): OnlineClient {
     onlineCount,
     queueStatus,
     room,
+    reconnectDeadlineAt,
     casualRooms,
     rankedActivity,
     rankings,

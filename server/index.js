@@ -1268,7 +1268,10 @@ async function handleMessage(client, message) {
       onlineCount: getOnlineUserCount(),
     });
     if (client.user) {
-      resumeDisconnectedRoom(client);
+      const resumed = resumeDisconnectedRoom(client);
+      if (!resumed) {
+        send(client.ws, { type: "room", room: null });
+      }
     }
     broadcastLobby();
     return;
@@ -1544,6 +1547,10 @@ function closeUserSockets(userId) {
 }
 
 function prepareSingleActiveClient(client) {
+  if (resumeDisconnectedRoom(client, { allowOpenTakeover: true })) {
+    return false;
+  }
+
   let changed = false;
   for (const other of clients.values()) {
     if (other === client || other.id !== client.id || other.ws.readyState !== WebSocket.OPEN) {
@@ -2044,7 +2051,8 @@ function findOpenClientForReconnect(userId, exceptClient = null) {
   return null;
 }
 
-function resumeDisconnectedRoom(client) {
+function resumeDisconnectedRoom(client, options = {}) {
+  const allowOpenTakeover = options.allowOpenTakeover === true;
   if (!client.user || !client.id) {
     return false;
   }
@@ -2064,7 +2072,7 @@ function resumeDisconnectedRoom(client) {
     if (previousClient === client) {
       return true;
     }
-    if (previousIsOpen && !hasPendingReconnect) {
+    if (previousIsOpen && !hasPendingReconnect && !allowOpenTakeover) {
       return false;
     }
 
@@ -2072,6 +2080,13 @@ function resumeDisconnectedRoom(client) {
     room.disconnectedAt[color] = null;
     if (previousClient) {
       previousClient.roomId = null;
+      previousClient.queueKey = null;
+      previousClient.waitingRoomId = null;
+      previousClient.spectatingRoomId = null;
+      if (previousIsOpen && previousClient !== client) {
+        send(previousClient.ws, { type: "room", room: null });
+        previousClient.ws.close(4000, "Session resumed elsewhere");
+      }
     }
     leaveQueue(client);
     leaveCasualRoom(client);
