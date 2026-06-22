@@ -309,6 +309,7 @@ type CasualRooms = Record<GameCategory, CasualRoomSummary[]>;
 type RankedActivitySummary = {
   rooms: number;
   players: number;
+  waiting: number;
 };
 
 type RankedActivity = Record<GameCategory, RankedActivitySummary>;
@@ -420,7 +421,7 @@ type PendingPromotion = {
 
 const GAME_CATEGORIES: GameCategory[] = ["gomoku", "chess", "baduk"];
 const BOARD_SIZE = 15;
-const BADUK_BOARD_SIZE = 19;
+const BADUK_BOARD_SIZE = 9;
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 const DIRECTIONS = [
   [1, 0],
@@ -439,6 +440,7 @@ const TIERS: Tier[] = [
   { name: "Master", min: 600, accent: "#c77dff" },
   { name: "Grandmaster", min: 700, accent: "#ff6b6b" },
   { name: "Challenger", min: 800, accent: "#f8f1b8" },
+  { name: "Pro", min: 900, accent: "#9fdcff" },
 ];
 
 const UNRANKED_TIER: Tier = { name: "Unranked", min: 0, accent: "#9b9286" };
@@ -446,6 +448,7 @@ const RANK_SYSTEM_TIERS: Tier[] = [UNRANKED_TIER, ...TIERS];
 
 const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
+const PRO_LIMIT = 1;
 const POINT_LABEL = "LP";
 const SITE_EFFECT_VOLUME = 0.3;
 const SITE_EFFECT_VOICE_VOLUME = 0.18;
@@ -463,9 +466,9 @@ const EMPTY_CASUAL_ROOMS: CasualRooms = {
   baduk: [],
 };
 const EMPTY_RANKED_ACTIVITY: RankedActivity = {
-  gomoku: { rooms: 0, players: 0 },
-  chess: { rooms: 0, players: 0 },
-  baduk: { rooms: 0, players: 0 },
+  gomoku: { rooms: 0, players: 0, waiting: 0 },
+  chess: { rooms: 0, players: 0, waiting: 0 },
+  baduk: { rooms: 0, players: 0, waiting: 0 },
 };
 const PRIVACY_POLICY_PATH = "/privacy";
 const PROFILE_RECORD_SCOPE_OPTIONS: Array<{ id: ProfileRecordScope; label: string }> = [
@@ -657,7 +660,7 @@ function App() {
         </button>
 
         <div className="top-controls">
-          <div className="segmented top-segmented" aria-label="게임 선택">
+          <div className="segmented top-segmented top-game-segmented" aria-label="게임 선택">
             <button
               className={category === "gomoku" ? "active" : ""}
               onClick={() => setCategory("gomoku")}
@@ -680,11 +683,11 @@ function App() {
               disabled={selectionLocked}
             >
               <Circle size={18} />
-              바둑
+              미니 바둑
             </button>
           </div>
 
-          <div className="segmented top-segmented" aria-label="모드 선택">
+          <div className="segmented top-segmented top-mode-segmented" aria-label="모드 선택">
             <button
               className={mode === "casual" ? "active" : ""}
               onClick={() => setMode("casual")}
@@ -995,7 +998,7 @@ function getCategoryLabel(category: GameCategory) {
   if (category === "chess") {
     return "체스";
   }
-  return "바둑";
+  return "미니 바둑";
 }
 
 function getCategoryRankLabel(category: GameCategory) {
@@ -1005,7 +1008,7 @@ function getCategoryRankLabel(category: GameCategory) {
   if (category === "chess") {
     return "Chess";
   }
-  return "Baduk";
+  return "미니 바둑";
 }
 
 function getCategoryLadderLabel(category: GameCategory) {
@@ -1015,7 +1018,7 @@ function getCategoryLadderLabel(category: GameCategory) {
   if (category === "chess") {
     return "Chess Ladder";
   }
-  return "Baduk Ladder";
+  return "미니 바둑 래더";
 }
 
 function getCategoryRuleLabel(category: GameCategory) {
@@ -1025,7 +1028,7 @@ function getCategoryRuleLabel(category: GameCategory) {
   if (category === "chess") {
     return "FIDE Chess";
   }
-  return "Baduk Rule";
+  return "미니 바둑 규칙";
 }
 
 function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
@@ -1459,7 +1462,7 @@ function RankedMatchPanel({
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
   const projectedTier = placement ? getPlacementProjectedTier(placement) : null;
-  const rankedActivity = online.rankedActivity[category] ?? { rooms: 0, players: 0 };
+  const rankedActivity = online.rankedActivity[category] ?? { rooms: 0, players: 0, waiting: 0 };
   return (
     <section className="ranked-lobby lobby-card" style={{ "--tier": currentEntry.tier.accent } as React.CSSProperties}>
       <div className="panel-heading">
@@ -1523,9 +1526,10 @@ function RankedMatchPanel({
       )}
       <div className="ranked-activity-strip">
         <Swords size={15} />
-        <span>현재 랭크 대국 중</span>
-        <strong>{rankedActivity.players}명</strong>
+        <span>현재 랭크 활동</span>
+        <strong>{rankedActivity.players}명 대국 중</strong>
         <em>{rankedActivity.rooms}개 대국</em>
+        <strong className="ranked-waiting-count">{rankedActivity.waiting}명 매칭 대기중</strong>
       </div>
     </section>
   );
@@ -3220,7 +3224,7 @@ function RulePanel({ category }: { category: GameCategory }) {
         </ul>
       ) : (
         <ul>
-          <li>19x19 바둑판, 흑 선공, 백 6.5집 덤</li>
+          <li>9x9 미니 바둑판, 흑 선공, 백 5.5집 덤</li>
           <li>포획, 자살수 금지, 단순 패 금지 적용</li>
           <li>양측 연속 패스 시 영역 집계로 승패 판정</li>
         </ul>
@@ -3501,7 +3505,7 @@ function BadukGame({
   const turnView = isOnline ? onlineRoom.turn ?? "black" : "black";
   const movesView = isOnline ? onlineRoom.moves ?? [] : [];
   const resultView = isOnline ? onlineRoom.result ?? null : null;
-  const badukState = onlineRoom?.baduk ?? { captures: { black: 0, white: 0 }, komi: 6.5, passCount: 0 };
+  const badukState = onlineRoom?.baduk ?? { captures: { black: 0, white: 0 }, komi: 5.5, passCount: 0 };
   const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const lastBoardMove = movesView.filter((move) => !move.pass).at(-1) ?? null;
@@ -4746,6 +4750,7 @@ function normalizeRankedActivitySummary(value: Partial<RankedActivitySummary> | 
   return {
     rooms: normalizeRoomCount(value?.rooms, 0, 0),
     players: normalizeRoomCount(value?.players, 0, 0),
+    waiting: normalizeRoomCount(value?.waiting, 0, 0),
   };
 }
 
@@ -5386,6 +5391,10 @@ function getEmptyDistribution(): DistributionRow[] {
 }
 
 function getTier(rp: number, rank = Number.POSITIVE_INFINITY) {
+  if (rp >= 900 && rank <= PRO_LIMIT) {
+    return getTierByName("Pro");
+  }
+
   if (rp >= 800 && rank <= CHALLENGER_LIMIT) {
     return getTierByName("Challenger");
   }
@@ -5398,7 +5407,10 @@ function getTier(rp: number, rank = Number.POSITIVE_INFINITY) {
     return getTierByName("Master");
   }
 
-  return TIERS.reduce((current, tier) => (rp >= tier.min ? tier : current), TIERS[0]);
+  return TIERS.filter((tier) => tier.min < 600).reduce(
+    (current, tier) => (rp >= tier.min ? tier : current),
+    TIERS[0],
+  );
 }
 
 function getTierByName(name: string) {
@@ -5410,7 +5422,17 @@ function getRankTarget(entry: LeaderboardEntry) {
     return `배치 ${entry.placement.games}/${entry.placement.required}`;
   }
 
+  if (entry.tier.name === "Pro") {
+    return `Top ${PRO_LIMIT} 유지 중`;
+  }
+
   if (entry.tier.name === "Challenger") {
+    if (entry.rp < 900) {
+      return `Pro까지 ${900 - entry.rp} ${POINT_LABEL} + Top ${PRO_LIMIT}`;
+    }
+    if (entry.rank > PRO_LIMIT) {
+      return `Pro까지 ${entry.rank - PRO_LIMIT}위 상승 필요`;
+    }
     return `Top ${CHALLENGER_LIMIT} 유지 중`;
   }
 
@@ -5499,8 +5521,15 @@ function getTierProgress(entry: LeaderboardEntry) {
     return Math.round((entry.placement.games / entry.placement.required) * 100);
   }
 
-  if (entry.tier.name === "Challenger") {
+  if (entry.tier.name === "Pro") {
     return 100;
+  }
+
+  if (entry.tier.name === "Challenger") {
+    if (entry.rp < 900) {
+      return Math.round(((entry.rp - 800) / 100) * 100);
+    }
+    return Math.max(20, Math.round((PRO_LIMIT / entry.rank) * 100));
   }
 
   if (entry.rp < 600) {
@@ -5549,7 +5578,7 @@ function isStarPoint(row: number, col: number) {
 }
 
 function isBadukStarPoint(row: number, col: number) {
-  const points = [3, 9, 15];
+  const points = [2, 4, 6];
   return points.includes(row) && points.includes(col);
 }
 

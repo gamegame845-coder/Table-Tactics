@@ -177,12 +177,20 @@ body {
 }
 
 .top-segmented {
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-  width: min(100%, 310px);
   padding: 4px;
   border: 1px solid rgba(244, 239, 228, 0.1);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.04);
+}
+
+.top-game-segmented {
+  grid-template-columns: repeat(3, minmax(82px, 1fr));
+  width: min(100%, 372px);
+}
+
+.top-mode-segmented {
+  grid-template-columns: repeat(2, minmax(86px, 1fr));
+  width: min(100%, 246px);
 }
 
 .top-segmented button {
@@ -1448,7 +1456,7 @@ body {
 
 .ranked-activity-strip {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 8px;
   margin-top: 12px;
@@ -1468,12 +1476,17 @@ body {
 .ranked-activity-strip strong {
   color: #fff4d8;
   font-size: 0.86rem;
+  white-space: nowrap;
 }
 
 .ranked-activity-strip em {
   color: rgba(244, 239, 228, 0.44);
   font-style: normal;
   white-space: nowrap;
+}
+
+.ranked-waiting-count {
+  color: #bfe8c5;
 }
 
 .profile-panel {
@@ -3744,9 +3757,9 @@ body {
 }
 
 .baduk-board {
-  grid-template-columns: repeat(19, 1fr);
-  grid-template-rows: repeat(19, 1fr);
-  padding: 3.6%;
+  grid-template-columns: repeat(9, 1fr);
+  grid-template-rows: repeat(9, 1fr);
+  padding: 5.2%;
   background:
     radial-gradient(circle at 18% 22%, rgba(255, 242, 197, 0.18), transparent 18rem),
     repeating-linear-gradient(8deg, rgba(66, 37, 13, 0.2) 0 1px, transparent 1px 7px),
@@ -3833,8 +3846,8 @@ body {
 }
 
 .baduk-cell .stone-piece {
-  width: clamp(12px, 3.5vw, 30px);
-  max-width: 88%;
+  width: clamp(18px, 6vw, 43px);
+  max-width: 86%;
 }
 
 .last-move-dot {
@@ -4750,6 +4763,14 @@ body {
     width: 100%;
   }
 
+  .top-game-segmented {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .top-mode-segmented {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .top-segmented button {
     min-height: 36px;
     font-size: 0.82rem;
@@ -4866,6 +4887,18 @@ body {
     grid-column: 3;
     grid-row: 1;
     min-width: 0;
+  }
+
+  .ranked-activity-strip {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .ranked-activity-strip em {
+    grid-column: 2 / 3;
+  }
+
+  .ranked-waiting-count {
+    grid-column: 2 / 4;
   }
 
   .match-kicker {

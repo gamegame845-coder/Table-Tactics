@@ -81,10 +81,11 @@ const oauthProviders = {
 
 const GAME_CATEGORIES = ["gomoku", "chess", "baduk"];
 const BOARD_SIZE = 15;
-const BADUK_BOARD_SIZE = 19;
-const BADUK_KOMI = 6.5;
+const BADUK_BOARD_SIZE = 9;
+const BADUK_KOMI = 5.5;
 const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
+const PRO_LIMIT = 1;
 const POINT_LABEL = "LP";
 const RANK_WIN_LP = 17;
 const RANK_DRAW_LP = 6;
@@ -131,6 +132,7 @@ const TIERS = [
   { name: "Master", min: 600, accent: "#c77dff" },
   { name: "Grandmaster", min: 700, accent: "#ff6b6b" },
   { name: "Challenger", min: 800, accent: "#f8f1b8" },
+  { name: "Pro", min: 900, accent: "#9fdcff" },
 ];
 
 const UNRANKED_TIER = { name: "Unranked", min: 0, accent: "#9b9286" };
@@ -1453,9 +1455,7 @@ function joinQueue(client, category, mode) {
   queues.set(key, queue);
   client.queueKey = key;
   send(client.ws, { type: "queue", status: "waiting", category, mode });
-  if (removedCasualRoom) {
-    broadcastLobby();
-  }
+  broadcastLobby();
 }
 
 function leaveQueue(client) {
@@ -2637,7 +2637,9 @@ function getCasualRoomSnapshot(onlineUserIds = getOnlineUserIds()) {
 }
 
 function getRankedActivitySnapshot() {
-  const snapshot = Object.fromEntries(GAME_CATEGORIES.map((category) => [category, { rooms: 0, players: 0 }]));
+  const snapshot = Object.fromEntries(
+    GAME_CATEGORIES.map((category) => [category, { rooms: 0, players: 0, waiting: 0 }]),
+  );
   for (const room of rooms.values()) {
     if (room.mode !== "ranked" || room.finished) {
       continue;
@@ -2645,6 +2647,12 @@ function getRankedActivitySnapshot() {
     const category = room.category;
     snapshot[category].rooms += 1;
     snapshot[category].players += Object.values(room.players).filter(Boolean).length;
+  }
+  for (const category of GAME_CATEGORIES) {
+    const queue = queues.get(`${category}:ranked`) ?? [];
+    snapshot[category].waiting = queue.filter(
+      (client) => client.ws.readyState === WebSocket.OPEN && !client.roomId && client.queueKey === `${category}:ranked`,
+    ).length;
   }
   return snapshot;
 }
@@ -2900,8 +2908,10 @@ function getCutlines(leaderboard) {
   const placedLeaderboard = leaderboard.filter((entry) => entry.tier.name !== UNRANKED_TIER.name);
   const gmEntry = placedLeaderboard[GRANDMASTER_LIMIT - 1];
   const challengerEntry = placedLeaderboard[CHALLENGER_LIMIT - 1];
+  const proEntry = placedLeaderboard[PRO_LIMIT - 1];
   byName.set("Grandmaster", Math.max(700, gmEntry?.lp ?? 700));
   byName.set("Challenger", Math.max(800, challengerEntry?.lp ?? 800));
+  byName.set("Pro", Math.max(900, proEntry?.lp ?? 900));
   return TIERS.map((tier) => ({
     name: tier.name,
     lp: byName.get(tier.name) ?? tier.min,
@@ -2922,6 +2932,9 @@ function getDistribution(leaderboard) {
 }
 
 function getTier(lp, rank = Number.POSITIVE_INFINITY) {
+  if (lp >= 900 && rank <= PRO_LIMIT) {
+    return getTierByName("Pro");
+  }
   if (lp >= 800 && rank <= CHALLENGER_LIMIT) {
     return getTierByName("Challenger");
   }
@@ -2931,7 +2944,10 @@ function getTier(lp, rank = Number.POSITIVE_INFINITY) {
   if (lp >= 600) {
     return getTierByName("Master");
   }
-  return TIERS.reduce((current, tier) => (lp >= tier.min ? tier : current), TIERS[0]);
+  return TIERS.filter((tier) => tier.min < 600).reduce(
+    (current, tier) => (lp >= tier.min ? tier : current),
+    TIERS[0],
+  );
 }
 
 function getTierByName(name) {
