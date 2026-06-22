@@ -23,6 +23,7 @@ const sessionCookieName = "tt_session";
 const oauthStateCookieName = "tt_oauth_state";
 const sessionMaxAgeSeconds = 30 * 24 * 60 * 60;
 const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 25_000);
+const chessTurnTimeoutMs = Number(process.env.CHESS_TURN_TIMEOUT_MS ?? 45_000);
 const reconnectGraceMs = Number(process.env.RECONNECT_GRACE_MS ?? 15_000);
 const CHAT_HISTORY_LIMIT = 80;
 const CHAT_BODY_LIMIT = 300;
@@ -1768,12 +1769,13 @@ function createRoom(category, mode, a, b) {
 
 function scheduleTurnTimeout(room) {
   clearTurnTimeout(room);
-  if (room.finished || !room.turn || turnTimeoutMs <= 0) {
+  const timeoutMs = getTurnTimeoutMs(room.category);
+  if (room.finished || !room.turn || timeoutMs <= 0) {
     room.turnExpiresAt = null;
     return;
   }
 
-  room.turnExpiresAt = new Date(Date.now() + turnTimeoutMs).toISOString();
+  room.turnExpiresAt = new Date(Date.now() + timeoutMs).toISOString();
   room.turnTimer = setTimeout(() => {
     const loser = room.turn;
     if (!loser || room.finished) {
@@ -1786,7 +1788,7 @@ function scheduleTurnTimeout(room) {
       detail: `${formatPlayer(loser)}의 제한 시간이 초과되었습니다.`,
       endReason: "timeout",
     }).catch(() => {});
-  }, turnTimeoutMs);
+  }, timeoutMs);
 }
 
 function clearTurnTimeout(room) {
@@ -1794,6 +1796,10 @@ function clearTurnTimeout(room) {
     clearTimeout(room.turnTimer);
     room.turnTimer = null;
   }
+}
+
+function getTurnTimeoutMs(category) {
+  return category === "chess" ? chessTurnTimeoutMs : turnTimeoutMs;
 }
 
 async function handleMove(client, message) {
