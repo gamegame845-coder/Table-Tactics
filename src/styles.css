@@ -4537,7 +4537,8 @@ body {
   background: rgba(255, 255, 255, 0.055);
 }
 
-.turn-timer {
+.turn-timer,
+.match-elapsed {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -4551,11 +4552,13 @@ body {
   box-shadow: inset 0 0 20px rgba(215, 180, 106, 0.04);
 }
 
-.turn-timer svg {
+.turn-timer svg,
+.match-elapsed svg {
   color: var(--gold);
 }
 
-.turn-timer span {
+.turn-timer span,
+.match-elapsed span {
   overflow: hidden;
   color: rgba(244, 239, 228, 0.62);
   font-size: 0.76rem;
@@ -4564,7 +4567,8 @@ body {
   white-space: nowrap;
 }
 
-.turn-timer strong {
+.turn-timer strong,
+.match-elapsed strong {
   color: #fff4d8;
   font-size: 0.92rem;
   font-variant-numeric: tabular-nums;

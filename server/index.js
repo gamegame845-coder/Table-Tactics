@@ -22,7 +22,7 @@ const sessionSecret = process.env.SESSION_SECRET ?? "local-dev-session-secret";
 const sessionCookieName = "tt_session";
 const oauthStateCookieName = "tt_oauth_state";
 const sessionMaxAgeSeconds = 30 * 24 * 60 * 60;
-const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 90_000);
+const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 25_000);
 const reconnectGraceMs = Number(process.env.RECONNECT_GRACE_MS ?? 15_000);
 const CHAT_HISTORY_LIMIT = 80;
 const CHAT_BODY_LIMIT = 300;
@@ -98,17 +98,19 @@ const LOSS_STREAK_COMEBACK_STEP = 2;
 const LOSS_STREAK_COMEBACK_CAP = 10;
 const RANKED_BASE_TIER_GAP = 2;
 const RANKED_STREAK_TIER_GAP = 3;
-const RANKED_STREAK_WIDE_MATCH_THRESHOLD = 3;
+const RANKED_STREAK_WIDE_MATCH_THRESHOLD = 5;
 const PLACEMENT_MATCHES = 6;
 const PLACEMENT_MAX_LP = 499;
 const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
 const PLACEMENT_MATCH_BACKTRACK_GAP = 2;
 const PLACEMENT_OPPONENT_SCORE_MATCH_STEP = 36;
-const PLACEMENT_STREAK_MATCH_THRESHOLD = 3;
+const PLACEMENT_STREAK_MATCH_THRESHOLD = 5;
 const PLACEMENT_STREAK_MATCH_BONUS = 1;
 const PLACEMENT_OPPONENT_TIER_BONUS_STEP = 12;
 const PLACEMENT_OPPONENT_TIER_BONUS_PER_MATCH_CAP = 48;
 const PLACEMENT_OPPONENT_SCORE_CAP = 120;
+const PLACEMENT_HIGH_PREVIOUS_TIER_NAME = "Diamond";
+const PLACEMENT_HIGH_PREVIOUS_TIER_GAP = 2;
 const DIRECTIONS = [
   [1, 0],
   [0, 1],
@@ -2194,6 +2196,7 @@ function serializeRoom(room, yourColor, role = "player") {
     category: room.category,
     mode: room.mode,
     role,
+    createdAt: room.createdAt,
     yourColor,
     turn: room.turn,
     turnExpiresAt: room.turnExpiresAt,
@@ -2873,6 +2876,11 @@ function isPlacementEntry(entry) {
 }
 
 function getPlacementMatchRange(entry) {
+  const previousTierRange = getHighPreviousPlacementMatchRange(entry);
+  if (previousTierRange) {
+    return previousTierRange;
+  }
+
   const bronzeIndex = getTierIndex("Bronze");
   const emeraldIndex = getTierIndex("Emerald");
   const provisionalIndex = getPlacementProvisionalTierIndex(entry);
@@ -2880,6 +2888,27 @@ function getPlacementMatchRange(entry) {
     min: Math.max(bronzeIndex, provisionalIndex - PLACEMENT_MATCH_BACKTRACK_GAP),
     max: Math.min(emeraldIndex, provisionalIndex),
   };
+}
+
+function getHighPreviousPlacementMatchRange(entry) {
+  const previousTierIndex = getPlacementPreviousTierIndex(entry);
+  const diamondIndex = getTierIndex(PLACEMENT_HIGH_PREVIOUS_TIER_NAME);
+  if (previousTierIndex < diamondIndex) {
+    return null;
+  }
+
+  return {
+    min: Math.max(getTierIndex("Bronze"), previousTierIndex - PLACEMENT_HIGH_PREVIOUS_TIER_GAP),
+    max: Math.min(getTierIndex("Pro"), previousTierIndex + PLACEMENT_HIGH_PREVIOUS_TIER_GAP),
+  };
+}
+
+function getPlacementPreviousTierIndex(entry) {
+  const previousLp = Math.max(0, entry?.placement?.previousLp ?? entry?.placementPreviousLp ?? 0);
+  if (previousLp <= 0) {
+    return getTierIndex(UNRANKED_TIER.name);
+  }
+  return getTierIndex(getTierByRawLp(previousLp).name);
 }
 
 function getPlacementProvisionalTierIndex(entry) {
@@ -2896,6 +2925,10 @@ function getPlacementProvisionalTierIndex(entry) {
     (entry?.winStreak ?? 0) >= PLACEMENT_STREAK_MATCH_THRESHOLD ? PLACEMENT_STREAK_MATCH_BONUS : 0;
   const performanceBoost = wins + Math.floor(draws / 2) + baseLpBoost + opponentBoost + streakBoost;
   return Math.min(emeraldIndex, bronzeIndex + performanceBoost);
+}
+
+function getTierByRawLp(lp) {
+  return TIERS.reduce((current, tier) => (lp >= tier.min ? tier : current), TIERS[0]);
 }
 
 function getTierIndex(name) {

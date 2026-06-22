@@ -329,6 +329,7 @@ type OnlineRoom = {
   category: GameCategory;
   mode: MatchMode;
   role?: "player" | "spectator";
+  createdAt?: string;
   yourColor: PlayerColor | null;
   turn: PlayerColor | null;
   turnExpiresAt?: string | null;
@@ -3361,6 +3362,7 @@ function GomokuGame({
   const isSpectator = isOnline && onlineRoom.role === "spectator";
   const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const elapsedSeconds = useElapsedMatchSeconds(isOnline && !resultView ? onlineRoom.createdAt : null);
   const lastGomokuMove = movesView.at(-1) ?? null;
   const previousOnlineMoveCountRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-gomoku");
@@ -3543,6 +3545,7 @@ function GomokuGame({
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
+        {isOnline && !resultView && <MatchElapsedBadge seconds={elapsedSeconds} />}
         {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="console-actions">
           {resultView ? (
@@ -3621,6 +3624,7 @@ function BadukGame({
   const isSpectator = isOnline && onlineRoom.role === "spectator";
   const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const elapsedSeconds = useElapsedMatchSeconds(isOnline && !resultView ? onlineRoom.createdAt : null);
   const lastBoardMove = movesView.filter((move) => !move.pass).at(-1) ?? null;
   const previousOnlineMoveCountRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-baduk");
@@ -3721,6 +3725,7 @@ function BadukGame({
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
+        {isOnline && !resultView && <MatchElapsedBadge seconds={elapsedSeconds} />}
         {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="captured-panel baduk-score-panel">
           <div>
@@ -3824,6 +3829,7 @@ function ChessGame({
   const boardPerspective: PlayerColor = isOnline ? onlineRoom.yourColor ?? "white" : playerSide;
   const isBoardFlipped = boardPerspective === "black";
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const elapsedSeconds = useElapsedMatchSeconds(isOnline && !resultView ? onlineRoom.createdAt : null);
   const previousOnlineHistoryLengthRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-chess");
 
@@ -4067,6 +4073,7 @@ function ChessGame({
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
+        {isOnline && !resultView && <MatchElapsedBadge seconds={elapsedSeconds} />}
         {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="console-actions">
           {resultView ? (
@@ -4281,6 +4288,16 @@ function TurnTimerBadge({
       <Clock size={17} />
       <span>{isMine ? "내 제한 시간" : "상대 제한 시간"}</span>
       <strong>{formatTurnSeconds(safeSeconds)}</strong>
+    </div>
+  );
+}
+
+function MatchElapsedBadge({ seconds }: { seconds: number | null }) {
+  return (
+    <div className="match-elapsed">
+      <Clock size={17} />
+      <span>대국 진행 시간</span>
+      <strong>{formatRoomElapsed(seconds ?? 0)}</strong>
     </div>
   );
 }
@@ -4548,6 +4565,7 @@ function useOnlineClient(): OnlineClient {
         setRoom({
           ...message.room,
           role: message.room.role === "spectator" ? "spectator" : "player",
+          createdAt: typeof message.room.createdAt === "string" ? message.room.createdAt : undefined,
           yourColor: message.room.yourColor === "black" || message.room.yourColor === "white" ? message.room.yourColor : null,
           chat: normalizeChatMessages(message.room?.chat),
           drawOffer: normalizeDrawOffer(message.room?.drawOffer),
@@ -5406,6 +5424,36 @@ function useTurnTimer(expiresAt?: string | null) {
   }, [expiresAt]);
 
   return seconds;
+}
+
+function useElapsedMatchSeconds(startedAt?: string | null) {
+  const [seconds, setSeconds] = useState<number | null>(() => getElapsedSeconds(startedAt));
+
+  useEffect(() => {
+    setSeconds(getElapsedSeconds(startedAt));
+    if (!startedAt) {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      setSeconds(getElapsedSeconds(startedAt));
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [startedAt]);
+
+  return seconds;
+}
+
+function getElapsedSeconds(startedAt?: string | null) {
+  if (!startedAt) {
+    return null;
+  }
+  const startedTime = new Date(startedAt).getTime();
+  if (Number.isNaN(startedTime)) {
+    return null;
+  }
+  return Math.max(0, Math.floor((Date.now() - startedTime) / 1000));
 }
 
 function getRemainingSeconds(expiresAt?: string | null) {
