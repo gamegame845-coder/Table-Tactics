@@ -3527,6 +3527,11 @@ function GomokuGame({
               <DoorOpen size={18} />
               로비로 돌아가기
             </button>
+          ) : isSpectator ? (
+            <button onClick={online.leaveRoom}>
+              <DoorOpen size={18} />
+              관전 나가기
+            </button>
           ) : (
             <>
               {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
@@ -3713,6 +3718,11 @@ function BadukGame({
               <DoorOpen size={18} />
               로비로 돌아가기
             </button>
+          ) : isSpectator ? (
+            <button onClick={online.leaveRoom}>
+              <DoorOpen size={18} />
+              관전 나가기
+            </button>
           ) : (
             <>
               {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
@@ -3787,6 +3797,8 @@ function ChessGame({
   const resultView = isOnline ? onlineRoom.result ?? null : result;
   const isSpectator = isOnline && onlineRoom.role === "spectator";
   const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+  const boardPerspective: PlayerColor = isOnline ? onlineRoom.yourColor ?? "white" : playerSide;
+  const isBoardFlipped = boardPerspective === "black";
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const previousOnlineHistoryLengthRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-chess");
@@ -3810,6 +3822,7 @@ function ChessGame({
     return move ? { from: move.from, to: move.to } : null;
   }, [isOnline, lastMove, moveHistory]);
   const captured = useMemo(() => getCapturedPieces(moveHistory), [moveHistory]);
+  const boardMatrix = displayGame.board();
 
   useEffect(() => {
     if (!isOnline) {
@@ -3942,10 +3955,14 @@ function ChessGame({
       <section className="board-stage" aria-label="체스 보드">
         <div className="wood-frame chess-frame">
           <div className="chess-board">
-            {displayGame.board().map((rank, rowIndex) =>
-              rank.map((piece, colIndex) => {
-                const square = `${FILES[colIndex]}${8 - rowIndex}` as Square;
-                const isLight = (rowIndex + colIndex) % 2 === 0;
+            {boardMatrix.map((_, rowIndex) =>
+              FILES.map((__, colIndex) => {
+                const boardRowIndex = isBoardFlipped ? 7 - rowIndex : rowIndex;
+                const fileIndex = isBoardFlipped ? 7 - colIndex : colIndex;
+                const piece = boardMatrix[boardRowIndex][fileIndex];
+                const rankLabel = 8 - boardRowIndex;
+                const square = `${FILES[fileIndex]}${rankLabel}` as Square;
+                const isLight = (boardRowIndex + fileIndex) % 2 === 0;
                 const isSelected = selected === square;
                 const isLegal = legalMoves.some((move) => move.to === square);
                 const isLast = displayedLastMove?.from === square || displayedLastMove?.to === square;
@@ -3974,8 +3991,8 @@ function ChessGame({
                         {CHESS_GLYPHS[piece.color][piece.type]}
                       </span>
                     )}
-                    {rowIndex === 7 && <span className="file-label">{FILES[colIndex]}</span>}
-                    {colIndex === 0 && <span className="rank-label">{8 - rowIndex}</span>}
+                    {rowIndex === 7 && <span className="file-label">{FILES[fileIndex]}</span>}
+                    {colIndex === 0 && <span className="rank-label">{rankLabel}</span>}
                     {isLastTo && <span className="chess-last-move-dot" aria-hidden="true" />}
                   </button>
                 );
@@ -4031,6 +4048,11 @@ function ChessGame({
             <button onClick={online.leaveRoom}>
               <DoorOpen size={18} />
               로비로 돌아가기
+            </button>
+          ) : isSpectator ? (
+            <button onClick={online.leaveRoom}>
+              <DoorOpen size={18} />
+              관전 나가기
             </button>
           ) : (
             <>

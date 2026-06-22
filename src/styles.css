@@ -2891,6 +2891,8 @@ body {
 }
 
 .room-profile-mini {
+  display: grid;
+  gap: 3px;
   min-width: 0;
   padding: 8px 9px;
   border: 1px solid rgba(255, 244, 216, 0.11);
@@ -2899,13 +2901,21 @@ body {
 }
 
 .room-profile-mini strong {
+  display: block;
+  overflow: hidden;
   color: #fff4d8;
   font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .room-profile-mini span {
+  display: block;
+  overflow: hidden;
   color: rgba(244, 239, 228, 0.54);
   font-size: 0.66rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .spectator-strip .room-profile-mini {
