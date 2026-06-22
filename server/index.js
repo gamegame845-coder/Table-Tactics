@@ -632,6 +632,7 @@ wss.on("connection", (ws, req) => {
     name: user?.nickname ?? "Guest",
     ip,
     roomId: null,
+    spectatingRoomId: null,
     queueKey: null,
     waitingRoomId: null,
     messageTimes: [],
@@ -670,6 +671,7 @@ wss.on("connection", (ws, req) => {
   ws.on("close", () => {
     leaveQueue(client);
     leaveCasualRoom(client);
+    leaveSpectatorRoom(client);
     if (!shuttingDown) {
       resolveDisconnect(client).catch(() => {});
     }
@@ -1310,9 +1312,21 @@ async function handleMessage(client, message) {
     return;
   }
 
+  if (message.type === "spectateRoom") {
+    const roomId = typeof message.roomId === "string" ? message.roomId : "";
+    joinSpectatorRoom(client, roomId);
+    return;
+  }
+
+  if (message.type === "leaveRoom") {
+    leaveSpectatorRoom(client);
+    return;
+  }
+
   if (message.type === "cancelQueue") {
     leaveQueue(client);
     leaveCasualRoom(client);
+    leaveSpectatorRoom(client);
     send(client.ws, { type: "queue", status: "idle" });
     broadcastLobby();
     return;
@@ -1419,6 +1433,10 @@ function handleRoomChat(client, message) {
 }
 
 function joinQueue(client, category, mode) {
+  if (mode !== "ranked") {
+    send(client.ws, { type: "error", message: "일반전은 방 목록에서 열린 방을 선택하거나 방을 만들어 진행하세요." });
+    return;
+  }
   if (client.roomId) {
     send(client.ws, { type: "error", message: "이미 온라인 대국 중입니다." });
     return;
@@ -1429,6 +1447,7 @@ function joinQueue(client, category, mode) {
 
   leaveQueue(client);
   const removedCasualRoom = leaveCasualRoom(client);
+  leaveSpectatorRoom(client);
   const key = `${category}:${mode}`;
   const queue = queues.get(key) ?? [];
   const opponentIndex = queue.findIndex(
@@ -1509,6 +1528,7 @@ function removeUserFromWaitingStates(userId) {
     if (client.id === userId) {
       client.queueKey = null;
       leaveCasualRoom(client);
+      leaveSpectatorRoom(client);
       send(client.ws, { type: "queue", status: "idle" });
       send(client.ws, { type: "casualRoom", status: "idle" });
     }
@@ -1545,6 +1565,11 @@ function prepareSingleActiveClient(client) {
       send(other.ws, { type: "casualRoom", status: "idle" });
       changed = true;
     }
+    if (other.spectatingRoomId) {
+      leaveSpectatorRoom(other);
+      send(other.ws, { type: "room", room: null });
+      changed = true;
+    }
   }
 
   if (changed) {
@@ -1563,6 +1588,7 @@ function createCasualRoom(client, category) {
   }
 
   leaveQueue(client);
+  leaveSpectatorRoom(client);
   leaveCasualRoom(client);
   const id = `casual-${randomUUID()}`;
   casualRooms.set(id, {
@@ -1586,6 +1612,7 @@ function joinCasualRoom(client, roomId) {
     return;
   }
 
+  leaveSpectatorRoom(client);
   const waitingRoom = casualRooms.get(roomId);
   if (!waitingRoom) {
     send(client.ws, { type: "error", message: "이미 사라진 방입니다." });
@@ -1628,6 +1655,61 @@ function leaveCasualRoom(client) {
   return true;
 }
 
+function joinSpectatorRoom(client, roomId) {
+  if (client.roomId) {
+    send(client.ws, { type: "error", message: "대국 중에는 관전할 수 없습니다." });
+    return;
+  }
+  if (!prepareSingleActiveClient(client)) {
+    return;
+  }
+
+  const room = rooms.get(roomId);
+  if (!room || room.finished || room.mode !== "casual") {
+    send(client.ws, { type: "error", message: "관전할 수 있는 일반전 방이 없습니다." });
+    broadcastLobby();
+    return;
+  }
+  if (room.colorsById[client.id]) {
+    send(client.ws, { type: "error", message: "참가 중인 대국은 관전으로 입장할 수 없습니다." });
+    return;
+  }
+  if (Object.values(room.players).some((player) => player && store.hasBlockBetween(client.id, player.id))) {
+    send(client.ws, { type: "error", message: "차단 관계가 있는 대국은 관전할 수 없습니다." });
+    return;
+  }
+
+  leaveQueue(client);
+  leaveCasualRoom(client);
+  leaveSpectatorRoom(client);
+
+  room.spectators ??= new Map();
+  const previousSpectator = room.spectators.get(client.id);
+  if (previousSpectator && previousSpectator !== client) {
+    previousSpectator.spectatingRoomId = null;
+    send(previousSpectator.ws, { type: "room", room: null });
+  }
+  room.spectators.set(client.id, client);
+  client.spectatingRoomId = room.id;
+  sendRoom(room);
+  broadcastLobby();
+}
+
+function leaveSpectatorRoom(client) {
+  if (!client.spectatingRoomId) {
+    return false;
+  }
+
+  const room = rooms.get(client.spectatingRoomId);
+  const removed = Boolean(room?.spectators?.delete(client.id));
+  client.spectatingRoomId = null;
+  if (removed && room && !room.finished) {
+    sendRoom(room);
+    broadcastLobby();
+  }
+  return removed;
+}
+
 function createRoom(category, mode, a, b) {
   const id = `room-${randomUUID()}`;
   const firstColor = category === "chess" ? "white" : "black";
@@ -1662,6 +1744,7 @@ function createRoom(category, mode, a, b) {
     turnExpiresAt: null,
     reconnectTimers: {},
     disconnectedAt: {},
+    spectators: new Map(),
   };
 
   rooms.set(id, room);
@@ -2056,6 +2139,10 @@ async function finishRoom(room, result) {
   for (const client of Object.values(room.players)) {
     client.roomId = null;
   }
+  for (const spectator of getRoomSpectators(room)) {
+    spectator.spectatingRoomId = null;
+  }
+  room.spectators?.clear();
   rooms.delete(room.id);
   broadcastLobby();
 }
@@ -2073,13 +2160,25 @@ function sendRoom(room) {
       rankings: rankingsByUserId.get(client.id),
     });
   }
+  for (const spectator of getRoomSpectators(room)) {
+    if (!rankingsByUserId.has(spectator.id)) {
+      rankingsByUserId.set(spectator.id, getRankingsFor(spectator.id, onlineUserIds));
+    }
+    send(spectator.ws, {
+      type: "room",
+      room: serializeRoom(room, null, "spectator"),
+      rankings: rankingsByUserId.get(spectator.id),
+    });
+  }
 }
 
-function serializeRoom(room, yourColor) {
+function serializeRoom(room, yourColor, role = "player") {
+  const playerClient = yourColor ? room.players[yourColor] : null;
   return {
     id: room.id,
     category: room.category,
     mode: room.mode,
+    role,
     yourColor,
     turn: room.turn,
     turnExpiresAt: room.turnExpiresAt,
@@ -2094,14 +2193,24 @@ function serializeRoom(room, yourColor) {
     history: room.category === "chess" ? room.chess.history({ verbose: true }) : undefined,
     chat: room.chat,
     drawOffer: serializeDrawOffer(room),
+    spectators: serializeSpectators(room),
+    spectatorCount: getRoomSpectators(room).length,
     result: room.result,
-    promotion: room.rankPromotions?.[room.players[yourColor]?.id] ?? null,
-    rankResult: room.rankResults?.[room.players[yourColor]?.id] ?? null,
+    promotion: playerClient ? room.rankPromotions?.[playerClient.id] ?? null : null,
+    rankResult: playerClient ? room.rankResults?.[playerClient.id] ?? null : null,
   };
 }
 
 function serializePlayer(client) {
   return client ? { id: client.id, name: client.name } : null;
+}
+
+function getRoomSpectators(room) {
+  return [...(room.spectators?.values() ?? [])].filter((client) => client.ws.readyState === WebSocket.OPEN);
+}
+
+function serializeSpectators(room) {
+  return getRoomSpectators(room).map((client) => serializeCasualRoomParticipant(client, room.category));
 }
 
 function serializeBadukState(room) {
@@ -2602,6 +2711,8 @@ function getCasualRoomSnapshot(onlineUserIds = getOnlineUserIds()) {
       playerCount: participants.length,
       capacity: 2,
       participants,
+      spectatorCount: 0,
+      spectators: [],
     });
   }
   for (const room of rooms.values()) {
@@ -2613,6 +2724,9 @@ function getCasualRoomSnapshot(onlineUserIds = getOnlineUserIds()) {
       .map((client) => serializeCasualRoomParticipant(client, room.category, onlineUserIds));
     const primaryPlayer = room.players.black ?? room.players.white;
     const primaryParticipant = participants[0];
+    const spectators = getRoomSpectators(room).map((client) =>
+      serializeCasualRoomParticipant(client, room.category, onlineUserIds),
+    );
     snapshot[room.category].push({
       id: room.id,
       category: room.category,
@@ -2623,6 +2737,8 @@ function getCasualRoomSnapshot(onlineUserIds = getOnlineUserIds()) {
       playerCount: participants.length,
       capacity: 2,
       participants,
+      spectatorCount: spectators.length,
+      spectators,
     });
   }
   for (const category of Object.keys(snapshot)) {

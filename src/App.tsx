@@ -15,6 +15,7 @@ import {
   Clock,
   Crown,
   DoorOpen,
+  Eye,
   Flag,
   History,
   Info,
@@ -302,6 +303,8 @@ type CasualRoomSummary = {
   playerCount: number;
   capacity: number;
   participants: CasualRoomParticipant[];
+  spectatorCount: number;
+  spectators: CasualRoomParticipant[];
 };
 
 type CasualRooms = Record<GameCategory, CasualRoomSummary[]>;
@@ -325,7 +328,8 @@ type OnlineRoom = {
   id: string;
   category: GameCategory;
   mode: MatchMode;
-  yourColor: PlayerColor;
+  role?: "player" | "spectator";
+  yourColor: PlayerColor | null;
   turn: PlayerColor | null;
   turnExpiresAt?: string | null;
   players: Record<PlayerColor, { id: string; name: string } | null>;
@@ -336,6 +340,8 @@ type OnlineRoom = {
   history?: ChessHistoryMove[];
   chat?: ChatMessage[];
   drawOffer?: DrawOffer | null;
+  spectators?: CasualRoomParticipant[];
+  spectatorCount?: number;
   result?: MatchResult | null;
   promotion?: RankPromotionNotice | null;
   rankResult?: RankResultNotice | null;
@@ -369,6 +375,7 @@ type OnlineClient = {
   findMatch: (category: GameCategory, mode: MatchMode) => void;
   createCasualRoom: (category: GameCategory) => void;
   joinCasualRoom: (roomId: string) => void;
+  spectateCasualRoom: (roomId: string) => void;
   reportUser: (reportedUserId: string, matchId?: string, reasons?: ReportReasonId[], detail?: string) => Promise<void>;
   blockUser: (blockedUserId: string) => Promise<void>;
   unblockUser: (blockedUserId: string) => Promise<void>;
@@ -554,9 +561,10 @@ function App() {
   const progress = getTierProgress(currentEntry);
   const totalMatches = currentRecord.wins + currentRecord.draws + currentRecord.losses;
   const activeOnlineRoom = online.room;
+  const isSpectatingRoom = activeOnlineRoom?.role === "spectator";
   const playerSide = activeOnlineRoom?.yourColor ?? (category === "chess" ? "white" : "black");
   const activeOpponentColor = activeOnlineRoom?.yourColor === "black" ? "white" : "black";
-  const activeOpponent = activeOnlineRoom ? activeOnlineRoom.players[activeOpponentColor] : null;
+  const activeOpponent = activeOnlineRoom && !isSpectatingRoom ? activeOnlineRoom.players[activeOpponentColor] : null;
   const nicknameDirty = online.user ? online.playerName.trim() !== online.user.nickname : false;
   const visibleCasualRooms = online.casualRooms[category];
   const selectionLocked = Boolean(activeOnlineRoom) || online.queueStatus !== "idle";
@@ -856,7 +864,7 @@ function App() {
                 <h1>{mode === "casual" ? "공개 방에서 상대를 선택하세요" : "비슷한 티어와 랭크 매칭"}</h1>
                 <p>
                   {mode === "casual"
-                    ? "일반 대국은 공개 방 입장, 방 만들기, 실시간 매칭을 모두 지원합니다."
+                    ? "일반 대국은 방을 만들거나 공개 방 목록에서 열린 방을 골라 입장하는 방식으로 진행됩니다."
                     : "랭크 대국은 방 선택 없이 현재 티어와 LP가 가까운 유저와만 랜덤 매칭됩니다."}
                 </p>
               </div>
@@ -1198,24 +1206,18 @@ function LobbyActions({
   return (
     <div className="lobby-action-card">
       <strong>{roomCount}개 공개 방</strong>
-      <span>방을 골라 입장하거나 바로 상대를 찾을 수 있습니다. 흑/백은 서버가 랜덤 배정합니다.</span>
+      <span>열린 방을 골라 입장하거나 직접 방을 만들어 상대를 기다릴 수 있습니다. 흑/백은 서버가 랜덤 배정합니다.</span>
       <div className="lobby-action-row">
         {online.queueStatus !== "idle" ? (
           <button onClick={online.cancelQueue}>
             <Users size={17} />
-            대기 취소
+            방 대기 취소
           </button>
         ) : (
-          <>
-            <button onClick={() => online.findMatch(category, "casual")} disabled={!online.connected}>
-              <Search size={17} />
-              실시간 매칭
-            </button>
-            <button className="secondary" onClick={() => online.createCasualRoom(category)} disabled={!online.connected}>
-              <ListPlus size={17} />
-              방 만들기
-            </button>
-          </>
+          <button onClick={() => online.createCasualRoom(category)} disabled={!online.connected}>
+            <ListPlus size={17} />
+            방 만들기
+          </button>
         )}
       </div>
     </div>
@@ -1353,6 +1355,7 @@ function CasualRoomBrowser({
 }) {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [profileRoomId, setProfileRoomId] = useState<string | null>(null);
+  const [spectatorRoomId, setSpectatorRoomId] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
@@ -1375,6 +1378,7 @@ function CasualRoomBrowser({
             const isWaiting = room.status === "waiting";
             const isOwnWaitingRoom = isWaiting && room.hostId === online.playerId;
             const showProfiles = profileRoomId === room.id;
+            const showSpectators = spectatorRoomId === room.id;
             const participantNames = room.participants.map((participant) => participant.name).join(" vs ");
             return (
               <div
@@ -1404,6 +1408,20 @@ function CasualRoomBrowser({
                     <Users size={14} />
                     <span>{room.playerCount}/{room.capacity}</span>
                   </div>
+                  {!isWaiting && (
+                    <div
+                      className="room-occupancy room-spectator-count"
+                      tabIndex={0}
+                      onFocus={() => setSpectatorRoomId(room.id)}
+                      onBlur={() => setSpectatorRoomId(null)}
+                      onMouseEnter={() => setSpectatorRoomId(room.id)}
+                      onMouseLeave={() => setSpectatorRoomId(null)}
+                      aria-label={`${room.spectatorCount}명 관전 중`}
+                    >
+                      <Eye size={14} />
+                      <span>{room.spectatorCount}</span>
+                    </div>
+                  )}
                   {isWaiting ? (
                     <button
                       onClick={() => online.joinCasualRoom(room.id)}
@@ -1413,10 +1431,19 @@ function CasualRoomBrowser({
                       {isOwnWaitingRoom ? "대기 중" : "입장"}
                     </button>
                   ) : (
-                    <span className="room-status-pill">
-                      <Swords size={14} />
-                      대국 중
-                    </span>
+                    <>
+                      <span className="room-status-pill">
+                        <Swords size={14} />
+                        대국 중
+                      </span>
+                      <button
+                        onClick={() => online.spectateCasualRoom(room.id)}
+                        disabled={!online.authenticated || !online.connected || online.queueStatus !== "idle"}
+                      >
+                        <Eye size={15} />
+                        관전
+                      </button>
+                    </>
                   )}
                 </div>
                 {showProfiles && room.participants.length > 0 && (
@@ -1431,6 +1458,25 @@ function CasualRoomBrowser({
                     ))}
                   </div>
                 )}
+                {showSpectators && (
+                  <div className="room-profile-strip spectator-strip">
+                    {room.spectators.length > 0 ? (
+                      room.spectators.map((spectator) => (
+                        <div className="room-profile-mini" key={spectator.id}>
+                          <strong>{spectator.name}</strong>
+                          <span>
+                            {spectator.tier} · {spectator.rank > 0 ? `#${spectator.rank}` : "Unranked"} · {spectator.lp} {POINT_LABEL}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="room-profile-mini empty-spectator">
+                        <strong>관전 중인 유저 없음</strong>
+                        <span>첫 관전자가 될 수 있습니다.</span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })
@@ -1438,7 +1484,7 @@ function CasualRoomBrowser({
           <div className="room-empty large">
             <LayoutGrid size={22} />
             <strong>열린 방이 없습니다</strong>
-            <span>방을 만들거나 실시간 매칭으로 상대를 찾아보세요.</span>
+            <span>방을 만들고 상대가 들어오길 기다리거나, 열린 방을 선택해 입장하세요.</span>
           </div>
         )}
       </div>
@@ -3012,13 +3058,46 @@ function MatchChatPanel({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           maxLength={300}
-          placeholder={disabled ? "대국 중에만 채팅 가능" : "상대에게 메시지 보내기"}
+          placeholder={room.role === "spectator" ? "관전 중에는 1대1 채팅 제한" : disabled ? "대국 중에만 채팅 가능" : "상대에게 메시지 보내기"}
           disabled={disabled}
         />
         <button disabled={disabled || !draft.trim()} aria-label="대국 채팅 보내기">
           <Send size={16} />
         </button>
       </form>
+    </div>
+  );
+}
+
+function SpectatorPanel({ room }: { room: OnlineRoom }) {
+  const spectators = room.spectators ?? [];
+  return (
+    <div className="spectator-panel">
+      <div
+        className="spectator-count-badge"
+        tabIndex={0}
+        aria-label={`${room.spectatorCount ?? spectators.length}명 관전 중`}
+      >
+        <Eye size={16} />
+        <span>관전 {room.spectatorCount ?? spectators.length}명</span>
+      </div>
+      <div className="spectator-popover">
+        {spectators.length > 0 ? (
+          spectators.map((spectator) => (
+            <div className="room-profile-mini" key={spectator.id}>
+              <strong>{spectator.name}</strong>
+              <span>
+                {spectator.tier} · {spectator.rank > 0 ? `#${spectator.rank}` : "Unranked"} · {spectator.lp} {POINT_LABEL}
+              </span>
+            </div>
+          ))
+        ) : (
+          <div className="room-profile-mini empty-spectator">
+            <strong>관전 중인 유저 없음</strong>
+            <span>일반전만 관전 인원이 표시됩니다.</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -3257,7 +3336,8 @@ function GomokuGame({
   const turnView = isOnline ? onlineRoom.turn ?? "black" : turn;
   const movesView = isOnline ? onlineRoom.moves ?? [] : moves;
   const resultView = isOnline ? onlineRoom.result ?? null : result;
-  const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+  const isSpectator = isOnline && onlineRoom.role === "spectator";
+  const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const lastGomokuMove = movesView.at(-1) ?? null;
   const previousOnlineMoveCountRef = useRef<number | null>(null);
@@ -3419,8 +3499,10 @@ function GomokuGame({
           detail={
             resultView
               ? resultView.detail
+              : isSpectator
+                ? "관전 중 · 착수와 1대1 채팅은 제한됩니다."
               : isOnline
-                ? `${formatPlayer(onlineRoom.yourColor)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
+                ? `${formatPlayer(onlineRoom.yourColor ?? playerSide)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
                 : mode === "ranked"
                 ? `${formatPlayer(playerSide)} 기준으로 랭크가 반영됩니다.`
                 : "일반 대국은 랭크 변동 없이 진행됩니다."
@@ -3433,10 +3515,12 @@ function GomokuGame({
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
           onReturnToLobby={isOnline ? online.leaveRoom : undefined}
+          isSpectator={isSpectator}
         />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
+        {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="console-actions">
           {resultView ? (
             <button onClick={online.leaveRoom}>
@@ -3445,8 +3529,8 @@ function GomokuGame({
             </button>
           ) : (
             <>
-              {isOnline && onlineRoom && <DrawOfferControls room={onlineRoom} online={online} />}
-              <button onClick={resignGame} disabled={!isOnline}>
+              {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
+              <button onClick={resignGame} disabled={!isOnline || isSpectator}>
                 <Flag size={18} />
                 기권
               </button>
@@ -3479,7 +3563,7 @@ function GomokuGame({
           </div>
         </div>
         {isOnline && onlineRoom && (
-          <MatchChatPanel online={online} room={onlineRoom} disabled={Boolean(resultView)} />
+          <MatchChatPanel online={online} room={onlineRoom} disabled={Boolean(resultView) || isSpectator} />
         )}
       </aside>
     </div>
@@ -3506,7 +3590,8 @@ function BadukGame({
   const movesView = isOnline ? onlineRoom.moves ?? [] : [];
   const resultView = isOnline ? onlineRoom.result ?? null : null;
   const badukState = onlineRoom?.baduk ?? { captures: { black: 0, white: 0 }, komi: 5.5, passCount: 0 };
-  const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+  const isSpectator = isOnline && onlineRoom.role === "spectator";
+  const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const lastBoardMove = movesView.filter((move) => !move.pass).at(-1) ?? null;
   const previousOnlineMoveCountRef = useRef<number | null>(null);
@@ -3586,8 +3671,10 @@ function BadukGame({
           detail={
             resultView
               ? resultView.detail
+              : isSpectator
+                ? "관전 중 · 착수와 1대1 채팅은 제한됩니다."
               : isOnline
-                ? `${formatPlayer(onlineRoom.yourColor)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
+                ? `${formatPlayer(onlineRoom.yourColor ?? playerSide)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
                 : mode === "ranked"
                   ? `${formatPlayer(playerSide)} 기준으로 랭크가 반영됩니다.`
                   : "일반 대국은 랭크 변화 없이 진행됩니다."
@@ -3600,10 +3687,12 @@ function BadukGame({
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
           onReturnToLobby={isOnline ? online.leaveRoom : undefined}
+          isSpectator={isSpectator}
         />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
+        {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="captured-panel baduk-score-panel">
           <div>
             <span>포획</span>
@@ -3626,12 +3715,12 @@ function BadukGame({
             </button>
           ) : (
             <>
-              {isOnline && onlineRoom && <DrawOfferControls room={onlineRoom} online={online} />}
+              {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
               <button onClick={passTurn} disabled={!isMyOnlineTurn}>
                 <Check size={18} />
                 패스
               </button>
-              <button onClick={online.resign} disabled={!isOnline}>
+              <button onClick={online.resign} disabled={!isOnline || isSpectator}>
                 <Flag size={18} />
                 기권
               </button>
@@ -3662,7 +3751,7 @@ function BadukGame({
           </div>
         </div>
         {isOnline && onlineRoom && (
-          <MatchChatPanel online={online} room={onlineRoom} disabled={Boolean(resultView)} />
+          <MatchChatPanel online={online} room={onlineRoom} disabled={Boolean(resultView) || isSpectator} />
         )}
       </aside>
     </div>
@@ -3696,7 +3785,8 @@ function ChessGame({
     return new Chess(onlineRoom.fen);
   }, [game, isOnline, onlineRoom]);
   const resultView = isOnline ? onlineRoom.result ?? null : result;
-  const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+  const isSpectator = isOnline && onlineRoom.role === "spectator";
+  const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const previousOnlineHistoryLengthRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-chess");
@@ -3912,10 +4002,12 @@ function ChessGame({
           detail={
             resultView
               ? resultView.detail
+              : isSpectator
+                ? "관전 중 · 착수와 1대1 채팅은 제한됩니다."
               : displayGame.isCheck()
                 ? "체크 상태입니다."
                 : isOnline
-                  ? `${formatPlayer(onlineRoom.yourColor)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
+                  ? `${formatPlayer(onlineRoom.yourColor ?? playerSide)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
                 : mode === "ranked"
                   ? `${formatPlayer(playerSide)} 기준으로 랭크가 반영됩니다.`
                   : "일반 대국은 랭크 변동 없이 진행됩니다."
@@ -3928,10 +4020,12 @@ function ChessGame({
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
           onReturnToLobby={isOnline ? online.leaveRoom : undefined}
+          isSpectator={isSpectator}
         />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
+        {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="console-actions">
           {resultView ? (
             <button onClick={online.leaveRoom}>
@@ -3940,8 +4034,8 @@ function ChessGame({
             </button>
           ) : (
             <>
-              {isOnline && onlineRoom && <DrawOfferControls room={onlineRoom} online={online} />}
-              <button onClick={resignGame} disabled={!isOnline}>
+              {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
+              <button onClick={resignGame} disabled={!isOnline || isSpectator}>
                 <Flag size={18} />
                 기권
               </button>
@@ -3982,7 +4076,7 @@ function ChessGame({
           </div>
         </div>
         {isOnline && onlineRoom && (
-          <MatchChatPanel online={online} room={onlineRoom} disabled={Boolean(resultView)} />
+          <MatchChatPanel online={online} room={onlineRoom} disabled={Boolean(resultView) || isSpectator} />
         )}
       </aside>
     </div>
@@ -4015,12 +4109,14 @@ function MatchEndNotice({
   mode,
   rankResult,
   onReturnToLobby,
+  isSpectator = false,
 }: {
   result: MatchResult | null;
   playerSide: PlayerColor;
   mode: MatchMode;
   rankResult?: RankResultNotice | null;
   onReturnToLobby?: () => void;
+  isSpectator?: boolean;
 }) {
   const resultKey = result ? `${result.winner}:${result.title}:${result.detail}` : null;
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
@@ -4035,9 +4131,9 @@ function MatchEndNotice({
     return null;
   }
 
-  const outcome = rankResult?.outcome ?? getPlayerOutcome(result, playerSide);
+  const outcome = isSpectator ? "draw" : rankResult?.outcome ?? getPlayerOutcome(result, playerSide);
   const Icon = outcome === "win" ? Trophy : outcome === "loss" ? Flag : Medal;
-  const title = outcome === "win" ? "승리" : outcome === "loss" ? "패배" : "무승부";
+  const title = isSpectator ? "대국 종료" : outcome === "win" ? "승리" : outcome === "loss" ? "패배" : "무승부";
   const pointText = getMatchPointText(mode, rankResult);
 
   return (
@@ -4335,10 +4431,21 @@ function useOnlineClient(): OnlineClient {
       }
 
       if (message.type === "room") {
+        if (!message.room) {
+          setRoom(null);
+          setQueueStatus("idle");
+          setError(null);
+          return;
+        }
+        const spectators = normalizeCasualRoomParticipants(message.room.spectators);
         setRoom({
           ...message.room,
+          role: message.room.role === "spectator" ? "spectator" : "player",
+          yourColor: message.room.yourColor === "black" || message.room.yourColor === "white" ? message.room.yourColor : null,
           chat: normalizeChatMessages(message.room?.chat),
           drawOffer: normalizeDrawOffer(message.room?.drawOffer),
+          spectators,
+          spectatorCount: normalizeRoomCount(message.room.spectatorCount, spectators.length, 0),
           promotion: normalizeRankPromotionNotice(message.room?.promotion),
           rankResult: normalizeRankResultNotice(message.room?.rankResult),
         });
@@ -4536,6 +4643,10 @@ function useOnlineClient(): OnlineClient {
         setError("로그인 후 이용할 수 있습니다.");
         return;
       }
+      if (mode === "casual") {
+        setError("일반전은 방 목록에서 열린 방을 선택하거나 방을 만들어 진행하세요.");
+        return;
+      }
       setRoom(null);
       setPromotionNotice(null);
       setPlacementNotice(null);
@@ -4564,6 +4675,18 @@ function useOnlineClient(): OnlineClient {
       setPromotionNotice(null);
       setPlacementNotice(null);
       sendJson({ type: "joinCasualRoom", roomId });
+    },
+    spectateCasualRoom: (roomId) => {
+      if (!authenticated) {
+        setError("로그인 후 이용할 수 있습니다.");
+        return;
+      }
+      setRoom(null);
+      setPromotionNotice(null);
+      setPlacementNotice(null);
+      if (sendJson({ type: "spectateRoom", roomId })) {
+        setQueueStatus("idle");
+      }
     },
     reportUser: async (reportedUserId, matchId, reasons = ["cheating"], detail) => {
       try {
@@ -4666,6 +4789,10 @@ function useOnlineClient(): OnlineClient {
         setError("진행 중인 대국에서만 채팅할 수 있습니다.");
         return false;
       }
+      if (room.role === "spectator") {
+        setError("관전 중에는 1대1 채팅을 사용할 수 없습니다.");
+        return false;
+      }
       return sendJson({ type: "roomChat", body });
     },
     cancelQueue: () => {
@@ -4673,6 +4800,9 @@ function useOnlineClient(): OnlineClient {
       setQueueStatus("idle");
     },
     leaveRoom: () => {
+      if (room?.role === "spectator") {
+        sendJson({ type: "leaveRoom" });
+      }
       if (room?.rankResult?.placementCompleted && room.rankResult.placement) {
         setPlacementNotice({
           category: room.rankResult.category,
@@ -5263,6 +5393,8 @@ function normalizeCasualRoomList(value: unknown, category: GameCategory): Casual
       playerCount?: unknown;
       capacity?: unknown;
       participants?: unknown;
+      spectatorCount?: unknown;
+      spectators?: unknown;
     };
     if (
       typeof room.id !== "string" ||
@@ -5275,6 +5407,7 @@ function normalizeCasualRoomList(value: unknown, category: GameCategory): Casual
     const status: CasualRoomStatus = room.status === "playing" ? "playing" : "waiting";
     const capacity = normalizeRoomCount(room.capacity, 2, 1);
     const participants = normalizeCasualRoomParticipants(room.participants);
+    const spectators = normalizeCasualRoomParticipants(room.spectators);
     const normalizedParticipants = participants.length > 0
       ? participants
       : [
@@ -5288,6 +5421,7 @@ function normalizeCasualRoomList(value: unknown, category: GameCategory): Casual
         ];
     const fallbackPlayerCount = status === "waiting" ? 1 : normalizedParticipants.length;
     const playerCount = Math.min(capacity, normalizeRoomCount(room.playerCount, fallbackPlayerCount, 0));
+    const spectatorCount = normalizeRoomCount(room.spectatorCount, spectators.length, 0);
 
     return [
       {
@@ -5301,6 +5435,8 @@ function normalizeCasualRoomList(value: unknown, category: GameCategory): Casual
         playerCount,
         capacity,
         participants: normalizedParticipants,
+        spectatorCount,
+        spectators,
       },
     ];
   });

@@ -1663,6 +1663,14 @@ body {
   gap: 8px;
 }
 
+.segmented.top-game-segmented {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.segmented.top-mode-segmented {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .segmented button,
 .side-pick button,
 .console-actions button,
@@ -2848,6 +2856,12 @@ body {
   font-size: inherit;
 }
 
+.room-spectator-count {
+  border-color: rgba(123, 205, 186, 0.24);
+  color: rgba(190, 239, 227, 0.86);
+  background: rgba(123, 205, 186, 0.075);
+}
+
 .room-status-pill {
   display: inline-flex;
   align-items: center;
@@ -2892,6 +2906,17 @@ body {
 .room-profile-mini span {
   color: rgba(244, 239, 228, 0.54);
   font-size: 0.66rem;
+}
+
+.spectator-strip .room-profile-mini {
+  border-color: rgba(123, 205, 186, 0.14);
+  background:
+    linear-gradient(135deg, rgba(123, 205, 186, 0.08), rgba(255, 255, 255, 0.025)),
+    rgba(7, 6, 5, 0.28);
+}
+
+.empty-spectator {
+  grid-column: 1 / -1;
 }
 
 .room-row strong,
@@ -3773,9 +3798,14 @@ body {
   min-width: 0;
   min-height: 0;
   place-items: center;
+  padding: 0;
   border: 0;
+  appearance: none;
+  -webkit-appearance: none;
   background: transparent;
   cursor: pointer;
+  line-height: 1;
+  touch-action: manipulation;
 }
 
 .gomoku-cell::before,
@@ -3784,20 +3814,59 @@ body {
 .baduk-cell::after {
   content: "";
   position: absolute;
-  inset: auto;
+  z-index: 0;
   background: rgba(45, 28, 15, 0.76);
+  pointer-events: none;
 }
 
 .gomoku-cell::before,
 .baduk-cell::before {
-  width: 100%;
+  top: 50%;
+  right: 0;
+  left: 0;
   height: 1px;
+  transform: translateY(-50%);
 }
 
 .gomoku-cell::after,
 .baduk-cell::after {
+  top: 0;
+  bottom: 0;
+  left: 50%;
   width: 1px;
-  height: 100%;
+  transform: translateX(-50%);
+}
+
+.gomoku-cell:nth-child(15n + 1)::before {
+  left: 50%;
+}
+
+.gomoku-cell:nth-child(15n)::before {
+  right: 50%;
+}
+
+.gomoku-cell:nth-child(-n + 15)::after {
+  top: 50%;
+}
+
+.gomoku-cell:nth-last-child(-n + 15)::after {
+  bottom: 50%;
+}
+
+.baduk-cell:nth-child(9n + 1)::before {
+  left: 50%;
+}
+
+.baduk-cell:nth-child(9n)::before {
+  right: 50%;
+}
+
+.baduk-cell:nth-child(-n + 9)::after {
+  top: 50%;
+}
+
+.baduk-cell:nth-last-child(-n + 9)::after {
+  bottom: 50%;
 }
 
 .stone-piece {
@@ -3834,11 +3903,20 @@ body {
 
 .move-index {
   position: absolute;
-  z-index: 2;
+  top: 50%;
+  left: 50%;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25em;
   color: rgba(255, 255, 255, 0.74);
   font-size: clamp(0.46rem, 1.5vw, 0.68rem);
   font-weight: 900;
+  line-height: 1;
   pointer-events: none;
+  text-align: center;
+  transform: translate(-50%, -50%);
 }
 
 .gomoku-cell.white .move-index {
@@ -3852,7 +3930,7 @@ body {
 
 .last-move-dot {
   position: absolute;
-  bottom: 24%;
+  top: 50%;
   left: 50%;
   z-index: 3;
   width: clamp(5px, 1.25vw, 8px);
@@ -3864,7 +3942,7 @@ body {
     0 0 0 2px rgba(66, 12, 9, 0.22),
     0 0 11px rgba(199, 48, 43, 0.72);
   pointer-events: none;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
 }
 
 .star-dot {
@@ -4334,6 +4412,66 @@ body {
 .turn-timer.urgent svg,
 .turn-timer.urgent strong {
   color: #f0b4ad;
+}
+
+.spectator-panel {
+  position: relative;
+  display: grid;
+}
+
+.spectator-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(123, 205, 186, 0.24);
+  border-radius: 8px;
+  color: #beefe3;
+  background:
+    linear-gradient(135deg, rgba(123, 205, 186, 0.11), rgba(255, 255, 255, 0.025)),
+    rgba(12, 14, 12, 0.42);
+  cursor: default;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.spectator-count-badge svg {
+  color: #8fe7d4;
+}
+
+.spectator-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  display: grid;
+  width: min(320px, 86vw);
+  max-height: 220px;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid rgba(255, 244, 216, 0.14);
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, rgba(37, 31, 25, 0.96), rgba(18, 15, 12, 0.98)),
+    rgba(16, 13, 10, 0.96);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.36);
+  opacity: 0;
+  overflow: auto;
+  pointer-events: none;
+  transform: translateY(5px) scale(0.98);
+  transform-origin: bottom right;
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+}
+
+.spectator-panel:hover .spectator-popover,
+.spectator-panel:focus-within .spectator-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
 }
 
 .console-actions {
