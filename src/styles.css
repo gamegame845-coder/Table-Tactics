@@ -31,8 +31,10 @@
 html,
 body,
 #root {
+  width: 100%;
   min-height: 100%;
   margin: 0;
+  overflow-x: hidden;
 }
 
 button {
@@ -175,7 +177,8 @@ body {
 }
 
 .top-segmented {
-  width: min(100%, 250px);
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  width: min(100%, 310px);
   padding: 4px;
   border: 1px solid rgba(244, 239, 228, 0.1);
   border-radius: 8px;
@@ -184,6 +187,7 @@ body {
 
 .top-segmented button {
   min-height: 38px;
+  min-width: 0;
   white-space: nowrap;
 }
 
@@ -534,8 +538,8 @@ body {
 
 .auth-dialog {
   position: relative;
-  width: min(100%, 380px);
-  padding: 26px;
+  width: min(100%, 420px);
+  padding: 30px;
   border: 1px solid rgba(215, 180, 106, 0.28);
   border-radius: 8px;
   background:
@@ -668,6 +672,134 @@ body {
   font-weight: 900;
 }
 
+.account-modal-backdrop {
+  z-index: 92;
+}
+
+.account-modal {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  width: min(100%, 510px);
+  padding: 28px;
+  border: 1px solid rgba(215, 180, 106, 0.3);
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(38, 30, 22, 0.98), rgba(18, 15, 12, 0.98)),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.032) 0 1px, transparent 1px 16px);
+  box-shadow: 0 28px 86px rgba(0, 0, 0, 0.56);
+  animation: modalRise 260ms cubic-bezier(0.2, 0.78, 0.24, 1) both;
+}
+
+.account-modal-icon {
+  display: grid;
+  width: 48px;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid rgba(215, 180, 106, 0.46);
+  border-radius: 8px;
+  color: #171411;
+  background: linear-gradient(180deg, #fff4c9, #d7b46a);
+  box-shadow: 0 0 24px rgba(215, 180, 106, 0.18);
+}
+
+.account-modal-icon.danger {
+  border-color: rgba(204, 106, 95, 0.46);
+  background: linear-gradient(180deg, #ffd6d1, #cc6a5f);
+  box-shadow: 0 0 24px rgba(204, 106, 95, 0.18);
+}
+
+.account-modal-heading {
+  display: grid;
+  gap: 6px;
+  padding-right: 36px;
+}
+
+.nickname-setup-dialog .account-modal-heading {
+  padding-right: 0;
+}
+
+.account-modal-heading span {
+  color: rgba(215, 180, 106, 0.78);
+  font-family: var(--notice-copy-font);
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.account-modal-heading strong {
+  color: #fff4d8;
+  font-family: var(--brand-serif);
+  font-size: clamp(1.28rem, 2.8vw, 1.74rem);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.08;
+}
+
+.account-modal-heading p {
+  margin: 0;
+  color: rgba(244, 239, 228, 0.68);
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1.52;
+}
+
+.account-name-field {
+  min-width: 0;
+}
+
+.account-modal-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.nickname-setup-dialog .account-modal-actions {
+  grid-template-columns: 1fr;
+}
+
+.account-modal-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(215, 180, 106, 0.34);
+  border-radius: 8px;
+  color: #171411;
+  background: linear-gradient(180deg, #f0d99d, #cda65b);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 900;
+  transition:
+    border-color 180ms ease,
+    opacity 180ms ease,
+    transform 180ms ease;
+}
+
+.account-modal-actions button.secondary {
+  color: #fff4d8;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.account-modal-actions button.danger {
+  border-color: rgba(204, 106, 95, 0.42);
+  color: #fff4d8;
+  background: rgba(204, 106, 95, 0.16);
+}
+
+.account-modal-actions button:hover {
+  transform: translateY(-1px);
+}
+
+.account-modal-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  transform: none;
+}
+
 .privacy-backdrop {
   position: fixed;
   inset: 0;
@@ -686,8 +818,8 @@ body {
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  width: min(760px, calc(100vw - 32px));
-  max-height: min(82vh, 760px);
+  width: min(820px, calc(100vw - 32px));
+  max-height: min(84vh, 800px);
   overflow: hidden;
   border: 1px solid rgba(215, 180, 106, 0.28);
   border-radius: 8px;
@@ -897,10 +1029,10 @@ body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
-  width: min(560px, calc(100vw - 32px));
+  gap: 16px;
+  width: min(620px, calc(100vw - 32px));
   overflow: hidden;
-  padding: 18px 18px;
+  padding: 22px;
   border: 1px solid color-mix(in srgb, var(--tier) 38%, rgba(255, 255, 255, 0.12));
   border-radius: 8px;
   background:
@@ -1869,6 +2001,16 @@ body {
   background: rgba(121, 182, 129, 0.075);
 }
 
+.profile-actions:has(.account-delete-button) .friend-list-button {
+  grid-column: auto;
+}
+
+.profile-actions .account-delete-button {
+  border-color: rgba(204, 106, 95, 0.28);
+  color: #f0b4ad;
+  background: rgba(204, 106, 95, 0.08);
+}
+
 .profile-note {
   padding: 8px 10px;
   border: 1px solid rgba(215, 180, 106, 0.14);
@@ -2040,7 +2182,7 @@ body {
 }
 
 .friend-list-dialog {
-  width: min(460px, calc(100vw - 28px));
+  width: min(520px, calc(100vw - 28px));
 }
 
 .friend-list-content {
@@ -2280,9 +2422,9 @@ body {
 
 .quick-message-dialog {
   display: grid;
-  gap: 12px;
-  width: min(440px, 100%);
-  padding: 16px;
+  gap: 14px;
+  width: min(500px, 100%);
+  padding: 20px;
   border: 1px solid rgba(215, 180, 106, 0.28);
   border-radius: 8px;
   background:
@@ -2347,7 +2489,7 @@ body {
 }
 
 .quick-message-dialog textarea {
-  min-height: 130px;
+  min-height: 150px;
   resize: vertical;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
@@ -2365,7 +2507,7 @@ body {
 }
 
 .report-dialog {
-  width: min(520px, 100%);
+  width: min(580px, 100%);
 }
 
 .report-reason-list {
@@ -2446,10 +2588,10 @@ body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
-  width: min(520px, calc(100vw - 32px));
+  gap: 16px;
+  width: min(580px, calc(100vw - 32px));
   overflow: hidden;
-  padding: 18px;
+  padding: 22px;
   border: 1px solid color-mix(in srgb, var(--tone) 42%, rgba(255, 255, 255, 0.12));
   border-radius: 8px;
   background:
@@ -3574,6 +3716,7 @@ body {
 }
 
 .gomoku-board,
+.baduk-board,
 .chess-board {
   position: relative;
   display: grid;
@@ -3594,7 +3737,24 @@ body {
     linear-gradient(135deg, #c78b4e, #a46a38 48%, #be8147);
 }
 
-.gomoku-cell {
+.baduk-frame {
+  background:
+    linear-gradient(135deg, rgba(255, 245, 208, 0.13), transparent 20%, rgba(0, 0, 0, 0.28) 54%, rgba(255, 255, 255, 0.08)),
+    repeating-linear-gradient(88deg, #7b4a25 0 13px, #936034 13px 25px, #653719 25px 42px);
+}
+
+.baduk-board {
+  grid-template-columns: repeat(19, 1fr);
+  grid-template-rows: repeat(19, 1fr);
+  padding: 3.6%;
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 242, 197, 0.18), transparent 18rem),
+    repeating-linear-gradient(8deg, rgba(66, 37, 13, 0.2) 0 1px, transparent 1px 7px),
+    linear-gradient(135deg, #c88c4f, #a76c38 48%, #c38448);
+}
+
+.gomoku-cell,
+.baduk-cell {
   position: relative;
   display: grid;
   min-width: 0;
@@ -3606,19 +3766,23 @@ body {
 }
 
 .gomoku-cell::before,
-.gomoku-cell::after {
+.gomoku-cell::after,
+.baduk-cell::before,
+.baduk-cell::after {
   content: "";
   position: absolute;
   inset: auto;
   background: rgba(45, 28, 15, 0.76);
 }
 
-.gomoku-cell::before {
+.gomoku-cell::before,
+.baduk-cell::before {
   width: 100%;
   height: 1px;
 }
 
-.gomoku-cell::after {
+.gomoku-cell::after,
+.baduk-cell::after {
   width: 1px;
   height: 100%;
 }
@@ -3633,7 +3797,8 @@ body {
   animation: stoneDrop 280ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
 
-.gomoku-cell.black .stone-piece {
+.gomoku-cell.black .stone-piece,
+.baduk-cell.black .stone-piece {
   background:
     radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.18), transparent 0.42rem),
     radial-gradient(circle at 62% 68%, #080706, #211f1d 58%, #040403);
@@ -3643,7 +3808,8 @@ body {
     0 8px 11px rgba(0, 0, 0, 0.34);
 }
 
-.gomoku-cell.white .stone-piece {
+.gomoku-cell.white .stone-piece,
+.baduk-cell.white .stone-piece {
   background:
     radial-gradient(circle at 30% 22%, #fffef8, transparent 0.56rem),
     radial-gradient(circle at 64% 72%, #b9b0a2, #f7eedf 64%, #d7cbb8);
@@ -3664,6 +3830,11 @@ body {
 
 .gomoku-cell.white .move-index {
   color: rgba(18, 14, 10, 0.58);
+}
+
+.baduk-cell .stone-piece {
+  width: clamp(12px, 3.5vw, 30px);
+  max-width: 88%;
 }
 
 .last-move-dot {
@@ -3956,11 +4127,11 @@ body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 13px;
-  width: min(560px, calc(100vw - 32px));
-  min-height: 76px;
+  gap: 16px;
+  width: min(620px, calc(100vw - 32px));
+  min-height: 86px;
   overflow: hidden;
-  padding: 19px;
+  padding: 23px;
   border: 1px solid rgba(215, 180, 106, 0.34);
   border-radius: 8px;
   color: #f4efe4;
@@ -4200,6 +4371,10 @@ body {
   display: grid;
   gap: 10px;
   padding: 14px;
+}
+
+.baduk-score-panel {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .captured-panel div {
@@ -4452,6 +4627,12 @@ body {
     grid-template-columns: 1fr;
   }
 
+  .lobby-shell,
+  .lobby-arena,
+  .match-arena {
+    max-width: 100%;
+  }
+
   .top-nav {
     grid-template-columns: 1fr;
     position: relative;
@@ -4466,6 +4647,10 @@ body {
   .lobby-hero,
   .lobby-grid {
     grid-template-columns: 1fr;
+  }
+
+  .lobby-side-panel {
+    width: 100%;
   }
 
   .promotion-notice-card {
@@ -4517,11 +4702,27 @@ body {
 
 @media (max-width: 700px) {
   .top-nav {
-    padding: 16px 14px;
+    gap: 12px;
+    padding: 14px 12px;
+  }
+
+  .brand-lockup {
+    justify-content: center;
+    width: 100%;
+    transform: none;
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-wordmark {
+    padding-bottom: 8px;
+    font-size: clamp(1.45rem, 8vw, 2.1rem);
   }
 
   .top-controls,
-  .top-auth,
   .lobby-action-row,
   .ranked-lobby-body {
     display: grid;
@@ -4529,8 +4730,29 @@ body {
     width: 100%;
   }
 
+  .top-auth {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .top-auth .nav-profile,
+  .top-auth .auth-button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .top-auth .login-entry-button {
+    justify-content: center;
+  }
+
   .top-segmented {
     width: 100%;
+  }
+
+  .top-segmented button {
+    min-height: 36px;
+    font-size: 0.82rem;
   }
 
   .nav-profile {
@@ -4574,8 +4796,29 @@ body {
     padding: 18px 14px;
   }
 
+  .lobby-hero h1 {
+    font-size: clamp(1.45rem, 7vw, 2.12rem);
+  }
+
+  .lobby-hero p {
+    font-size: 0.86rem;
+  }
+
   .lobby-side-panel {
     min-width: 0;
+  }
+
+  .lobby-card,
+  .rank-panel,
+  .leaderboard-panel,
+  .online-panel,
+  .rule-panel {
+    padding: 14px;
+  }
+
+  .room-list.expanded {
+    min-height: 180px;
+    max-height: 46vh;
   }
 
   .room-row {
@@ -4584,6 +4827,7 @@ body {
 
   .room-meta {
     justify-content: flex-start;
+    flex-wrap: wrap;
   }
 
   .room-profile-strip {
@@ -4596,7 +4840,9 @@ body {
   }
 
   .leaderboard-row {
-    grid-template-columns: 38px minmax(0, 1fr) auto;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    gap: 7px;
+    padding: 8px;
   }
 
   .rank-number {
@@ -4613,6 +4859,7 @@ body {
     grid-row: 2;
     justify-self: end;
     min-width: 0;
+    gap: 6px;
   }
 
   .leaderboard-lp {
@@ -4624,6 +4871,12 @@ body {
   .match-kicker {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .moderation-actions.compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
   }
 
   .control-rail {
@@ -4639,6 +4892,11 @@ body {
   }
 
   .match-console {
+    grid-template-columns: 1fr;
+  }
+
+  .draw-offer-response,
+  .account-modal-actions {
     grid-template-columns: 1fr;
   }
 
@@ -4669,5 +4927,53 @@ body {
 
   .profile-detail-hero h1 {
     font-size: 2.3rem;
+  }
+
+  .record-strip {
+    overflow-x: auto;
+  }
+
+  .record-strip-item {
+    min-width: 58px;
+  }
+
+  .account-modal-backdrop {
+    padding: 12px;
+  }
+
+  .account-modal {
+    width: 100%;
+    padding: 22px;
+  }
+}
+
+@media (max-width: 420px) {
+  .arena {
+    padding: 16px 10px;
+  }
+
+  .top-auth {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .top-auth .connection-dot,
+  .top-auth .notification-menu {
+    justify-self: stretch;
+  }
+
+  .notification-trigger {
+    width: 100%;
+  }
+
+  .room-empty.large span {
+    white-space: normal;
+  }
+
+  .wood-frame {
+    padding: 8px;
+  }
+
+  .chess-piece {
+    font-size: clamp(1.52rem, 10vw, 3.2rem);
   }
 }

@@ -11,7 +11,7 @@ const DEFAULT_DATA = {
   rankSeasonBase: null,
   rankSeasonArchive: {},
   rankPlacementVersion: null,
-  players: { gomoku: {}, chess: {} },
+  players: { gomoku: {}, chess: {}, baduk: {} },
   matches: {},
   reports: {},
   blocks: {},
@@ -20,7 +20,7 @@ const DEFAULT_DATA = {
   lobbyChat: [],
 };
 
-const CATEGORIES = ["gomoku", "chess"];
+const CATEGORIES = ["gomoku", "chess", "baduk"];
 const NICKNAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 const KOREA_TIME_OFFSET_MS = 9 * 60 * 60 * 1000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -87,10 +87,13 @@ export async function createStore({ dataDir, rankingPath }) {
 
     const now = new Date().toISOString();
     const cleanNickname = sanitizeNickname(nickname);
+    const preferredNickname = cleanNickname || `Player-${randomUUID().slice(0, 4)}`;
+    const needsNicknameSetup = !cleanNickname || (await isNicknameTaken(preferredNickname));
     const user = {
       id: `user-${randomUUID()}`,
-      nickname: await makeUniqueNickname(cleanNickname || `Player-${randomUUID().slice(0, 4)}`),
+      nickname: await makeUniqueNickname(preferredNickname),
       nicknameChangedAt: null,
+      needsNicknameSetup,
       status: "active",
       createdAt: now,
       updatedAt: now,
@@ -101,10 +104,18 @@ export async function createStore({ dataDir, rankingPath }) {
 
     if (pool) {
       await pool.query(
-        `insert into users (id, nickname, nickname_changed_at, status, created_at, updated_at)
-         values ($1, $2, $3, $4, $5, $6)
+        `insert into users (id, nickname, nickname_changed_at, needs_nickname_setup, status, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7)
          on conflict (id) do update set nickname = excluded.nickname, updated_at = excluded.updated_at`,
-        [user.id, user.nickname, user.nicknameChangedAt, user.status, user.createdAt, user.updatedAt],
+        [
+          user.id,
+          user.nickname,
+          user.nicknameChangedAt,
+          user.needsNicknameSetup,
+          user.status,
+          user.createdAt,
+          user.updatedAt,
+        ],
       );
       await pool.query(
         `insert into auth_identities (provider, provider_user_id, user_id)
@@ -139,7 +150,7 @@ export async function createStore({ dataDir, rankingPath }) {
 
     const lastChanged = user.nicknameChangedAt ? new Date(user.nicknameChangedAt).getTime() : 0;
     const nowMs = Date.now();
-    if (lastChanged && nowMs - lastChanged < NICKNAME_COOLDOWN_MS) {
+    if (!user.needsNicknameSetup && lastChanged && nowMs - lastChanged < NICKNAME_COOLDOWN_MS) {
       const nextAt = new Date(lastChanged + NICKNAME_COOLDOWN_MS).toISOString();
       throw makeHttpError(429, "닉네임은 30일에 한 번만 변경할 수 있습니다.", { nextNicknameChangeAt: nextAt });
     }
@@ -147,6 +158,7 @@ export async function createStore({ dataDir, rankingPath }) {
     const now = new Date().toISOString();
     user.nickname = clean;
     user.nicknameChangedAt = now;
+    user.needsNicknameSetup = false;
     user.updatedAt = now;
     for (const category of CATEGORIES) {
       const record = await ensureRankRecord(user.id, category, clean);
@@ -156,7 +168,12 @@ export async function createStore({ dataDir, rankingPath }) {
 
     if (pool) {
       await pool.query(
-        `update users set nickname = $2, nickname_changed_at = $3, updated_at = $3 where id = $1`,
+        `update users
+         set nickname = $2,
+             nickname_changed_at = $3,
+             needs_nickname_setup = false,
+             updated_at = $3
+         where id = $1`,
         [user.id, clean, now],
       );
       for (const category of CATEGORIES) {
@@ -257,6 +274,93 @@ export async function createStore({ dataDir, rankingPath }) {
     } else {
       await persistJson();
     }
+  }
+
+  async function deleteUserAccount(userId) {
+    const user = data.users[userId];
+    if (!user || user.status !== "active") {
+      throw makeHttpError(404, "사용자를 찾을 수 없습니다.");
+    }
+
+    const now = new Date().toISOString();
+    const deletedNickname = `Deleted-${userId.slice(-8)}`;
+    user.nickname = deletedNickname;
+    user.nicknameChangedAt = null;
+    user.needsNicknameSetup = false;
+    user.status = "deleted";
+    user.updatedAt = now;
+
+    for (const [key, identityUserId] of Object.entries(data.identities)) {
+      if (identityUserId === userId) {
+        delete data.identities[key];
+      }
+    }
+    for (const [key, session] of Object.entries(data.sessions)) {
+      if (session?.userId === userId) {
+        delete data.sessions[key];
+      }
+    }
+    for (const category of CATEGORIES) {
+      delete data.players[category]?.[userId];
+    }
+    for (const key of Object.keys(data.blocks)) {
+      const block = data.blocks[key];
+      if (block?.blockerUserId === userId || block?.blockedUserId === userId) {
+        delete data.blocks[key];
+      }
+    }
+    for (const key of Object.keys(data.friends)) {
+      const friendship = data.friends[key];
+      if (friendship?.requesterUserId === userId || friendship?.addresseeUserId === userId) {
+        delete data.friends[key];
+      }
+    }
+    for (const key of Object.keys(data.reports)) {
+      const report = data.reports[key];
+      if (report?.reporterUserId === userId || report?.reportedUserId === userId) {
+        delete data.reports[key];
+      }
+    }
+    data.directMessages = data.directMessages.filter(
+      (message) => message.senderUserId !== userId && message.receiverUserId !== userId,
+    );
+    data.lobbyChat = data.lobbyChat.filter((message) => message.userId !== userId);
+
+    if (pool) {
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query(
+          `update users
+           set nickname = $2,
+               nickname_changed_at = null,
+               needs_nickname_setup = false,
+               status = 'deleted',
+               updated_at = $3
+           where id = $1`,
+          [userId, deletedNickname, now],
+        );
+        await client.query(`delete from auth_identities where user_id = $1`, [userId]);
+        await client.query(`delete from sessions where user_id = $1`, [userId]);
+        await client.query(`delete from rank_records where user_id = $1`, [userId]);
+        await client.query(`delete from rank_record_snapshots where user_id = $1`, [userId]);
+        await client.query(`delete from reports where reporter_user_id = $1 or reported_user_id = $1`, [userId]);
+        await client.query(`delete from blocks where blocker_user_id = $1 or blocked_user_id = $1`, [userId]);
+        await client.query(`delete from friendships where requester_user_id = $1 or addressee_user_id = $1`, [userId]);
+        await client.query(`delete from direct_messages where sender_user_id = $1 or receiver_user_id = $1`, [userId]);
+        await client.query(`delete from chat_messages where user_id = $1`, [userId]);
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    } else {
+      await persistJson();
+    }
+
+    return user;
   }
 
   function getUserBySessionHash(tokenHash) {
@@ -664,7 +768,7 @@ export async function createStore({ dataDir, rankingPath }) {
       await archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt);
     }
 
-    data.players = { gomoku: {}, chess: {} };
+    data.players = createEmptyPlayers();
     data.rankSeason = currentSeason;
 
     if (!pool) {
@@ -757,6 +861,7 @@ export async function createStore({ dataDir, rankingPath }) {
     databaseError,
     upsertOAuthUser,
     updateNickname,
+    deleteUserAccount,
     createSession,
     deleteSession,
     getUserBySessionHash,
@@ -908,6 +1013,10 @@ function stampRankRecordsWithSeason(players, seasonId) {
   }
 }
 
+function createEmptyPlayers() {
+  return Object.fromEntries(CATEGORIES.map((category) => [category, {}]));
+}
+
 function archiveJsonRankSeason(data, previousSeason, archivedAt) {
   if (!previousSeason) {
     return;
@@ -956,11 +1065,17 @@ async function loadJsonData(dataDir, rankingPath) {
     data.rankSeasonArchive = parsed.rankSeasonArchive ?? {};
     data.rankPlacementVersion = parsed.rankPlacementVersion ?? null;
     data.users = parsed.users ?? {};
+    for (const user of Object.values(data.users)) {
+      if (user) {
+        user.needsNicknameSetup = Boolean(user.needsNicknameSetup);
+      }
+    }
     data.identities = parsed.identities ?? {};
     data.sessions = parsed.sessions ?? {};
     data.players = {
       gomoku: parsed.players?.gomoku ?? {},
       chess: parsed.players?.chess ?? {},
+      baduk: parsed.players?.baduk ?? {},
     };
     data.matches = parsed.matches ?? {};
     data.reports = parsed.reports ?? {};
@@ -990,6 +1105,7 @@ async function initPostgres(pool) {
       id text primary key,
       nickname text not null,
       nickname_changed_at timestamptz,
+      needs_nickname_setup boolean not null default false,
       status text not null default 'active',
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now()
@@ -1109,6 +1225,7 @@ async function initPostgres(pool) {
       created_at timestamptz not null default now()
     );
   `);
+  await pool.query(`alter table users add column if not exists needs_nickname_setup boolean not null default false`);
   await pool.query(`alter table rank_records add column if not exists win_streak integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists loss_streak integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists season_id text`);
@@ -1252,7 +1369,7 @@ async function loadPostgresData(pool, data) {
   data.rankSeason = getCurrentRankSeasonId();
   data.rankSeasonBase = data.rankSeason;
   data.rankSeasonArchive = {};
-  data.players = { gomoku: {}, chess: {} };
+  data.players = createEmptyPlayers();
   data.matches = {};
   data.reports = {};
   data.blocks = {};
@@ -1266,6 +1383,7 @@ async function loadPostgresData(pool, data) {
       id: row.id,
       nickname: row.nickname,
       nicknameChangedAt: row.nickname_changed_at?.toISOString?.() ?? row.nickname_changed_at ?? null,
+      needsNicknameSetup: Boolean(row.needs_nickname_setup),
       status: row.status,
       createdAt: row.created_at?.toISOString?.() ?? row.created_at,
       updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,

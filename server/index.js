@@ -79,7 +79,10 @@ const oauthProviders = {
   },
 };
 
+const GAME_CATEGORIES = ["gomoku", "chess", "baduk"];
 const BOARD_SIZE = 15;
+const BADUK_BOARD_SIZE = 19;
+const BADUK_KOMI = 6.5;
 const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
 const POINT_LABEL = "LP";
@@ -98,6 +101,10 @@ const RANKED_STREAK_WIDE_MATCH_THRESHOLD = 3;
 const PLACEMENT_MATCHES = 6;
 const PLACEMENT_MAX_LP = 499;
 const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
+const PLACEMENT_MATCH_BACKTRACK_GAP = 2;
+const PLACEMENT_OPPONENT_SCORE_MATCH_STEP = 36;
+const PLACEMENT_STREAK_MATCH_THRESHOLD = 3;
+const PLACEMENT_STREAK_MATCH_BONUS = 1;
 const PLACEMENT_OPPONENT_TIER_BONUS_STEP = 12;
 const PLACEMENT_OPPONENT_TIER_BONUS_PER_MATCH_CAP = 48;
 const PLACEMENT_OPPONENT_SCORE_CAP = 120;
@@ -106,6 +113,12 @@ const DIRECTIONS = [
   [0, 1],
   [1, 1],
   [1, -1],
+];
+const ORTHOGONAL_DIRECTIONS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
 ];
 
 const TIERS = [
@@ -293,6 +306,21 @@ async function handleHttpRequest(req, res) {
       user: serializeUser(updated),
       rankings: getRankingsFor(updated.id),
     });
+    return;
+  }
+
+  if (url.pathname === "/api/account" && req.method === "DELETE") {
+    const user = requireRequestUser(req);
+    if (isUserInActiveRoom(user.id)) {
+      throw Object.assign(new Error("대국 중에는 탈퇴할 수 없습니다. 대국 종료 후 다시 시도하세요."), { status: 409 });
+    }
+    removeUserFromWaitingStates(user.id);
+    await store.deleteUserAccount(user.id);
+    invalidateRankingCache();
+    clearCookie(res, sessionCookieName);
+    closeUserSockets(user.id);
+    broadcastLobby();
+    sendJsonResponse(res, 200, { ok: true });
     return;
   }
 
@@ -979,13 +1007,15 @@ async function readJsonBody(req) {
 function serializeUser(user) {
   const last = user.nicknameChangedAt ? new Date(user.nicknameChangedAt).getTime() : 0;
   const nextNicknameChangeAt = last ? new Date(last + 30 * 24 * 60 * 60 * 1000).toISOString() : null;
+  const needsNicknameSetup = Boolean(user.needsNicknameSetup);
   return {
     id: user.id,
     nickname: user.nickname,
     status: user.status,
     nicknameChangedAt: user.nicknameChangedAt,
+    needsNicknameSetup,
     nextNicknameChangeAt,
-    canChangeNickname: !nextNicknameChangeAt || Date.now() >= new Date(nextNicknameChangeAt).getTime(),
+    canChangeNickname: needsNicknameSetup || !nextNicknameChangeAt || Date.now() >= new Date(nextNicknameChangeAt).getTime(),
   };
 }
 
@@ -1054,13 +1084,10 @@ function getFriendProfiles(viewerId) {
 }
 
 function buildPublicProfile(user, { compact, viewerId = null }) {
-  const ranks = {
-    gomoku: getPublicRank("gomoku", user.id),
-    chess: getPublicRank("chess", user.id),
-  };
+  const ranks = Object.fromEntries(GAME_CATEGORIES.map((category) => [category, getPublicRank(category, user.id)]));
   const records = getProfileRecords(user.id, ranks);
   const totals = {
-    lp: ranks.gomoku.lp + ranks.chess.lp,
+    lp: Object.values(ranks).reduce((sum, rank) => sum + rank.lp, 0),
     wins: records.total.wins,
     draws: records.total.draws,
     losses: records.total.losses,
@@ -1081,21 +1108,22 @@ function buildPublicProfile(user, { compact, viewerId = null }) {
 }
 
 function getPrimaryTier(ranks) {
-  const entries = [ranks.gomoku, ranks.chess];
+  const entries = Object.values(ranks);
   const rankedEntries = entries.filter((entry) => entry.tier.name !== UNRANKED_TIER.name);
   return (rankedEntries.length ? rankedEntries : entries).reduce((best, entry) => (entry.lp > best.lp ? entry : best)).tier;
 }
 
 function getProfileRecords(userId, ranks) {
   const casualCategories = getMatchRecordCategories(userId, "casual");
-  const rankedCategories = {
-    gomoku: getRecordStatsFromRank(ranks.gomoku),
-    chess: getRecordStatsFromRank(ranks.chess),
-  };
-  const totalCategories = {
-    gomoku: mergeRecordStats(casualCategories.gomoku, rankedCategories.gomoku),
-    chess: mergeRecordStats(casualCategories.chess, rankedCategories.chess),
-  };
+  const rankedCategories = Object.fromEntries(
+    GAME_CATEGORIES.map((category) => [category, getRecordStatsFromRank(ranks[category])]),
+  );
+  const totalCategories = Object.fromEntries(
+    GAME_CATEGORIES.map((category) => [
+      category,
+      mergeRecordStats(casualCategories[category], rankedCategories[category]),
+    ]),
+  );
 
   return {
     total: makeRecordSummary(totalCategories),
@@ -1105,10 +1133,7 @@ function getProfileRecords(userId, ranks) {
 }
 
 function getMatchRecordCategories(userId, mode) {
-  const categories = {
-    gomoku: makeEmptyRecordStats(),
-    chess: makeEmptyRecordStats(),
-  };
+  const categories = Object.fromEntries(GAME_CATEGORIES.map((category) => [category, makeEmptyRecordStats()]));
   const matches = Object.values(data.matches)
     .filter((match) => match?.mode === mode && isCategory(match.category))
     .sort((a, b) => new Date(a.finishedAt ?? a.createdAt ?? 0).getTime() - new Date(b.finishedAt ?? b.createdAt ?? 0).getTime());
@@ -1149,7 +1174,7 @@ function getRecordStatsFromRank(rank) {
 }
 
 function makeRecordSummary(categories) {
-  const merged = mergeRecordStats(categories.gomoku, categories.chess);
+  const merged = mergeRecordStats(...Object.values(categories));
   return {
     ...merged,
     categories,
@@ -1217,7 +1242,7 @@ async function handleMessage(client, message) {
     client.id = client.user?.id ?? "";
     client.name = client.user?.nickname ?? "Guest";
     if (client.user) {
-      const hadRankRecords = ["gomoku", "chess"].every((category) => data.players[category]?.[client.id]);
+      const hadRankRecords = GAME_CATEGORIES.every((category) => data.players[category]?.[client.id]);
       await store.ensureAllRankRecords(client.id, client.name);
       if (!hadRankRecords) {
         invalidateRankingCache();
@@ -1247,6 +1272,12 @@ async function handleMessage(client, message) {
 
   if (!client.user) {
     send(client.ws, { type: "error", message: "로그인 후 이용할 수 있습니다." });
+    return;
+  }
+
+  if (client.user.needsNicknameSetup) {
+    send(client.ws, { type: "error", message: "닉네임 설정 후 이용할 수 있습니다." });
+    send(client.ws, { type: "hello", user: serializeUser(client.user) });
     return;
   }
 
@@ -1458,6 +1489,40 @@ function removeBlockedQueuePairs(blockerUserId, blockedUserId) {
   broadcastLobby();
 }
 
+function isUserInActiveRoom(userId) {
+  for (const room of rooms.values()) {
+    if (!room.finished && room.colorsById[userId]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function removeUserFromWaitingStates(userId) {
+  for (const [key, queue] of queues.entries()) {
+    queues.set(
+      key,
+      queue.filter((client) => client.id !== userId),
+    );
+  }
+  for (const client of clients.values()) {
+    if (client.id === userId) {
+      client.queueKey = null;
+      leaveCasualRoom(client);
+      send(client.ws, { type: "queue", status: "idle" });
+      send(client.ws, { type: "casualRoom", status: "idle" });
+    }
+  }
+}
+
+function closeUserSockets(userId) {
+  for (const client of clients.values()) {
+    if (client.id === userId && client.ws.readyState === WebSocket.OPEN) {
+      client.ws.close(1008, "Account deleted");
+    }
+  }
+}
+
 function prepareSingleActiveClient(client) {
   let changed = false;
   for (const other of clients.values()) {
@@ -1584,9 +1649,10 @@ function createRoom(category, mode, a, b) {
       [second.id]: secondColor,
     },
     turn: firstColor,
-    board: createEmptyGomokuBoard(),
+    board: createEmptyBoard(category === "baduk" ? BADUK_BOARD_SIZE : BOARD_SIZE),
     moves: [],
-    chess: new Chess(),
+    chess: category === "chess" ? new Chess() : null,
+    baduk: category === "baduk" ? createBadukState() : null,
     chat: [],
     drawOffer: null,
     result: null,
@@ -1675,6 +1741,42 @@ async function handleMove(client, message) {
       await finishRoom(room, { ...result, endReason: "normal" });
       return;
     }
+    room.turn = color === "black" ? "white" : "black";
+    scheduleTurnTimeout(room);
+    sendRoom(room);
+    return;
+  }
+
+  if (room.category === "baduk") {
+    if (message.pass === true) {
+      room.moves.push({ color, number: room.moves.length + 1, pass: true });
+      room.baduk.passCount = (room.baduk.passCount ?? 0) + 1;
+      if (room.baduk.passCount >= 2) {
+        await finishRoom(room, { ...evaluateBadukResult(room.board), endReason: "normal" });
+        return;
+      }
+      room.turn = color === "black" ? "white" : "black";
+      scheduleTurnTimeout(room);
+      sendRoom(room);
+      return;
+    }
+
+    const row = Number(message.row);
+    const col = Number(message.col);
+    const moveResult = applyBadukMove(room, color, row, col);
+    if (!moveResult.ok) {
+      send(client.ws, { type: "error", message: moveResult.message });
+      return;
+    }
+
+    room.moves.push({
+      row,
+      col,
+      color,
+      number: room.moves.length + 1,
+      captures: moveResult.captures,
+    });
+    room.baduk.passCount = 0;
     room.turn = color === "black" ? "white" : "black";
     scheduleTurnTimeout(room);
     sendRoom(room);
@@ -1985,8 +2087,9 @@ function serializeRoom(room, yourColor) {
       black: serializePlayer(room.players.black),
       white: serializePlayer(room.players.white),
     },
-    board: room.category === "gomoku" ? room.board : undefined,
-    moves: room.category === "gomoku" ? room.moves : undefined,
+    board: room.category === "gomoku" || room.category === "baduk" ? room.board : undefined,
+    moves: room.category === "gomoku" || room.category === "baduk" ? room.moves : undefined,
+    baduk: room.category === "baduk" ? serializeBadukState(room) : undefined,
     fen: room.category === "chess" ? room.chess.fen() : undefined,
     history: room.category === "chess" ? room.chess.history({ verbose: true }) : undefined,
     chat: room.chat,
@@ -1999,6 +2102,14 @@ function serializeRoom(room, yourColor) {
 
 function serializePlayer(client) {
   return client ? { id: client.id, name: client.name } : null;
+}
+
+function serializeBadukState(room) {
+  return {
+    captures: room.baduk?.captures ?? { black: 0, white: 0 },
+    komi: BADUK_KOMI,
+    passCount: room.baduk?.passCount ?? 0,
+  };
 }
 
 function serializeDrawOffer(room) {
@@ -2273,7 +2384,7 @@ function getPlacementOpponentTierIndex(entry) {
 }
 
 function getRankedMoveCount(room) {
-  if (room.category === "gomoku") {
+  if (room.category === "gomoku" || room.category === "baduk") {
     return room.moves.length;
   }
   return room.chess.history().length;
@@ -2453,10 +2564,9 @@ function sanitizeChatBody(value) {
 }
 
 function getRankingsFor(playerId, onlineUserIds = getOnlineUserIds()) {
-  return {
-    gomoku: getRankingSnapshot("gomoku", playerId, onlineUserIds),
-    chess: getRankingSnapshot("chess", playerId, onlineUserIds),
-  };
+  return Object.fromEntries(
+    GAME_CATEGORIES.map((category) => [category, getRankingSnapshot(category, playerId, onlineUserIds)]),
+  );
 }
 
 function getRankingSnapshot(category, playerId, onlineUserIds = getOnlineUserIds()) {
@@ -2473,7 +2583,7 @@ function getRankingSnapshot(category, playerId, onlineUserIds = getOnlineUserIds
 }
 
 function getCasualRoomSnapshot(onlineUserIds = getOnlineUserIds()) {
-  const snapshot = { gomoku: [], chess: [] };
+  const snapshot = Object.fromEntries(GAME_CATEGORIES.map((category) => [category, []]));
   const now = Date.now();
   for (const room of casualRooms.values()) {
     const host = findWaitingCasualRoomHost(room.hostId, room.id);
@@ -2527,10 +2637,7 @@ function getCasualRoomSnapshot(onlineUserIds = getOnlineUserIds()) {
 }
 
 function getRankedActivitySnapshot() {
-  const snapshot = {
-    gomoku: { rooms: 0, players: 0 },
-    chess: { rooms: 0, players: 0 },
-  };
+  const snapshot = Object.fromEntries(GAME_CATEGORIES.map((category) => [category, { rooms: 0, players: 0 }]));
   for (const room of rooms.values()) {
     if (room.mode !== "ranked" || room.finished) {
       continue;
@@ -2578,6 +2685,13 @@ function findWaitingCasualRoomHost(playerId, roomId) {
 function canRankedMatch(a, b, category) {
   const aEntry = getLeaderboardEntryBase(category, a.id);
   const bEntry = getLeaderboardEntryBase(category, b.id);
+  const aPlacement = isPlacementEntry(aEntry);
+  const bPlacement = isPlacementEntry(bEntry);
+
+  if (aPlacement || bPlacement) {
+    return canPlacementRankedMatch(aEntry, bEntry, { aPlacement, bPlacement });
+  }
+
   const aTierIndex = getMatchTierIndex(aEntry);
   const bTierIndex = getMatchTierIndex(bEntry);
   const tierGap = Math.abs(aTierIndex - bTierIndex);
@@ -2597,6 +2711,54 @@ function canRankedMatch(a, b, category) {
   return tierGap <= maxTierGap;
 }
 
+function canPlacementRankedMatch(aEntry, bEntry, { aPlacement, bPlacement }) {
+  if (aPlacement && bPlacement) {
+    const aRange = getPlacementMatchRange(aEntry);
+    const bRange = getPlacementMatchRange(bEntry);
+    return rangesOverlap(aRange, bRange);
+  }
+
+  const placementEntry = aPlacement ? aEntry : bEntry;
+  const placedEntry = aPlacement ? bEntry : aEntry;
+  const placedTierIndex = getMatchTierIndex(placedEntry);
+  const placementRange = getPlacementMatchRange(placementEntry);
+  return placedTierIndex >= placementRange.min && placedTierIndex <= placementRange.max;
+}
+
+function rangesOverlap(a, b) {
+  return a.min <= b.max && b.min <= a.max;
+}
+
+function isPlacementEntry(entry) {
+  return Boolean(entry?.placement && !entry.placement.complete);
+}
+
+function getPlacementMatchRange(entry) {
+  const bronzeIndex = getTierIndex("Bronze");
+  const emeraldIndex = getTierIndex("Emerald");
+  const provisionalIndex = getPlacementProvisionalTierIndex(entry);
+  return {
+    min: Math.max(bronzeIndex, provisionalIndex - PLACEMENT_MATCH_BACKTRACK_GAP),
+    max: Math.min(emeraldIndex, provisionalIndex),
+  };
+}
+
+function getPlacementProvisionalTierIndex(entry) {
+  const bronzeIndex = getTierIndex("Bronze");
+  const emeraldIndex = getTierIndex("Emerald");
+  const placement = entry?.placement ?? getPlacementSummary(entry ?? {});
+  const wins = Math.max(0, placement.wins ?? 0);
+  const draws = Math.max(0, placement.draws ?? 0);
+  const baseLpBoost = Math.floor(Math.max(0, placement.baseLp ?? 0) / 100);
+  const opponentBoost = Math.floor(
+    Math.max(0, placement.opponentScore ?? 0) / PLACEMENT_OPPONENT_SCORE_MATCH_STEP,
+  );
+  const streakBoost =
+    (entry?.winStreak ?? 0) >= PLACEMENT_STREAK_MATCH_THRESHOLD ? PLACEMENT_STREAK_MATCH_BONUS : 0;
+  const performanceBoost = wins + Math.floor(draws / 2) + baseLpBoost + opponentBoost + streakBoost;
+  return Math.min(emeraldIndex, bronzeIndex + performanceBoost);
+}
+
 function getTierIndex(name) {
   return Math.max(0, RANK_SYSTEM_TIERS.findIndex((tier) => tier.name === name));
 }
@@ -2609,6 +2771,9 @@ function getDisplayTier(entry, rank = Number.POSITIVE_INFINITY) {
 }
 
 function getMatchTierIndex(entry) {
+  if (isPlacementEntry(entry)) {
+    return getTierIndex(UNRANKED_TIER.name);
+  }
   return getTierIndex(getTier(entry?.lp ?? 0, entry?.rank ?? Number.POSITIVE_INFINITY).name);
 }
 
@@ -2787,7 +2952,7 @@ function safeDecodeURIComponent(value) {
 }
 
 function isCategory(value) {
-  return value === "gomoku" || value === "chess";
+  return GAME_CATEGORIES.includes(value);
 }
 
 function isMode(value) {
@@ -2795,15 +2960,35 @@ function isMode(value) {
 }
 
 function createEmptyGomokuBoard() {
-  return Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill(null));
+  return createEmptyBoard(BOARD_SIZE);
+}
+
+function createEmptyBoard(size) {
+  return Array.from({ length: size }, () => Array(size).fill(null));
+}
+
+function createBadukState() {
+  return {
+    captures: { black: 0, white: 0 },
+    passCount: 0,
+    previousBoardKey: null,
+  };
 }
 
 function cloneGomokuBoard(board) {
   return board.map((row) => [...row]);
 }
 
+function cloneBoard(board) {
+  return board.map((row) => [...row]);
+}
+
 function isInside(row, col) {
   return row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE;
+}
+
+function isInsideBoard(board, row, col) {
+  return row >= 0 && row < board.length && col >= 0 && col < (board[row]?.length ?? 0);
 }
 
 function countDirection(board, row, col, dr, dc, color) {
@@ -2857,6 +3042,185 @@ function evaluateGomokuResult(board, row, col, color) {
   }
 
   return null;
+}
+
+function applyBadukMove(room, color, row, col) {
+  if (!Number.isInteger(row) || !Number.isInteger(col) || !isInsideBoard(room.board, row, col)) {
+    return { ok: false, message: "둘 수 없는 자리입니다." };
+  }
+  if (room.board[row][col]) {
+    return { ok: false, message: "이미 돌이 놓인 자리입니다." };
+  }
+
+  const opponent = getOppositeColor(color);
+  const beforeKey = getBoardKey(room.board);
+  const nextBoard = cloneBoard(room.board);
+  nextBoard[row][col] = color;
+  let captures = 0;
+  const checkedOpponentGroups = new Set();
+
+  for (const [dr, dc] of ORTHOGONAL_DIRECTIONS) {
+    const nextRow = row + dr;
+    const nextCol = col + dc;
+    if (!isInsideBoard(nextBoard, nextRow, nextCol) || nextBoard[nextRow][nextCol] !== opponent) {
+      continue;
+    }
+    const group = getBadukGroup(nextBoard, nextRow, nextCol);
+    const groupKey = group.stones.map((stone) => `${stone.row}:${stone.col}`).sort().join("|");
+    if (checkedOpponentGroups.has(groupKey)) {
+      continue;
+    }
+    checkedOpponentGroups.add(groupKey);
+    if (group.liberties.size === 0) {
+      captures += group.stones.length;
+      for (const stone of group.stones) {
+        nextBoard[stone.row][stone.col] = null;
+      }
+    }
+  }
+
+  const ownGroup = getBadukGroup(nextBoard, row, col);
+  if (ownGroup.liberties.size === 0) {
+    return { ok: false, message: "자살수는 둘 수 없습니다." };
+  }
+
+  const nextKey = getBoardKey(nextBoard);
+  if (room.baduk?.previousBoardKey && nextKey === room.baduk.previousBoardKey) {
+    return { ok: false, message: "패 규칙상 바로 되돌릴 수 없습니다." };
+  }
+
+  room.board = nextBoard;
+  room.baduk.previousBoardKey = beforeKey;
+  room.baduk.captures[color] = (room.baduk.captures[color] ?? 0) + captures;
+  return { ok: true, captures };
+}
+
+function getBadukGroup(board, startRow, startCol) {
+  const color = board[startRow]?.[startCol] ?? null;
+  const stones = [];
+  const liberties = new Set();
+  const visited = new Set();
+  const stack = [{ row: startRow, col: startCol }];
+
+  while (stack.length) {
+    const point = stack.pop();
+    const key = `${point.row}:${point.col}`;
+    if (visited.has(key)) {
+      continue;
+    }
+    visited.add(key);
+    stones.push(point);
+
+    for (const [dr, dc] of ORTHOGONAL_DIRECTIONS) {
+      const row = point.row + dr;
+      const col = point.col + dc;
+      if (!isInsideBoard(board, row, col)) {
+        continue;
+      }
+      if (board[row][col] === null) {
+        liberties.add(`${row}:${col}`);
+      } else if (board[row][col] === color) {
+        stack.push({ row, col });
+      }
+    }
+  }
+
+  return { stones, liberties };
+}
+
+function evaluateBadukResult(board) {
+  const score = calculateBadukScore(board);
+  if (score.black > score.white) {
+    return {
+      winner: "black",
+      title: "흑 승",
+      detail: `영역 집계 결과 흑 ${score.black.toFixed(1)}집, 백 ${score.white.toFixed(1)}집입니다.`,
+      badukScore: score,
+    };
+  }
+
+  return {
+    winner: "white",
+    title: "백 승",
+    detail: `영역 집계 결과 흑 ${score.black.toFixed(1)}집, 백 ${score.white.toFixed(1)}집입니다.`,
+    badukScore: score,
+  };
+}
+
+function calculateBadukScore(board) {
+  let black = 0;
+  let white = BADUK_KOMI;
+  const visited = new Set();
+
+  for (let row = 0; row < board.length; row += 1) {
+    for (let col = 0; col < board[row].length; col += 1) {
+      const stone = board[row][col];
+      if (stone === "black") {
+        black += 1;
+        continue;
+      }
+      if (stone === "white") {
+        white += 1;
+        continue;
+      }
+
+      const key = `${row}:${col}`;
+      if (visited.has(key)) {
+        continue;
+      }
+      const territory = collectBadukTerritory(board, row, col, visited);
+      if (territory.borderColors.size === 1) {
+        const owner = [...territory.borderColors][0];
+        if (owner === "black") {
+          black += territory.points;
+        } else if (owner === "white") {
+          white += territory.points;
+        }
+      }
+    }
+  }
+
+  return { black, white, komi: BADUK_KOMI };
+}
+
+function collectBadukTerritory(board, startRow, startCol, visited) {
+  const stack = [{ row: startRow, col: startCol }];
+  const borderColors = new Set();
+  let points = 0;
+
+  while (stack.length) {
+    const point = stack.pop();
+    const key = `${point.row}:${point.col}`;
+    if (visited.has(key)) {
+      continue;
+    }
+    visited.add(key);
+    points += 1;
+
+    for (const [dr, dc] of ORTHOGONAL_DIRECTIONS) {
+      const row = point.row + dr;
+      const col = point.col + dc;
+      if (!isInsideBoard(board, row, col)) {
+        continue;
+      }
+      const value = board[row][col];
+      if (value === null) {
+        stack.push({ row, col });
+      } else {
+        borderColors.add(value);
+      }
+    }
+  }
+
+  return { points, borderColors };
+}
+
+function getBoardKey(board) {
+  return board.map((row) => row.map((cell) => (cell ? cell[0] : ".")).join("")).join("/");
+}
+
+function getOppositeColor(color) {
+  return color === "black" ? "white" : "black";
 }
 
 function getForbiddenReason(board, row, col) {

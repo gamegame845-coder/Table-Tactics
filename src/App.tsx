@@ -11,6 +11,7 @@ import {
   Bell,
   Check,
   ChevronRight,
+  Circle,
   Clock,
   Crown,
   DoorOpen,
@@ -29,6 +30,7 @@ import {
   Shield,
   ShieldAlert,
   Swords,
+  Trash2,
   Trophy,
   UserPen,
   UserPlus,
@@ -38,7 +40,7 @@ import {
   X,
 } from "lucide-react";
 
-type GameCategory = "gomoku" | "chess";
+type GameCategory = "gomoku" | "chess" | "baduk";
 type MatchMode = "casual" | "ranked";
 type ProfileRecordScope = "total" | "casual" | "ranked";
 type PlayerColor = "black" | "white";
@@ -276,6 +278,7 @@ type AuthUser = {
   nicknameChangedAt: string | null;
   nextNicknameChangeAt: string | null;
   canChangeNickname: boolean;
+  needsNicknameSetup: boolean;
 };
 
 type CasualRoomStatus = "waiting" | "playing";
@@ -327,6 +330,7 @@ type OnlineRoom = {
   players: Record<PlayerColor, { id: string; name: string } | null>;
   board?: Stone[][];
   moves?: GomokuMove[];
+  baduk?: BadukRoomState;
   fen?: string;
   history?: ChessHistoryMove[];
   chat?: ChatMessage[];
@@ -360,6 +364,7 @@ type OnlineClient = {
   logout: () => void;
   setPlayerName: (name: string) => void;
   saveNickname: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   findMatch: (category: GameCategory, mode: MatchMode) => void;
   createCasualRoom: (category: GameCategory) => void;
   joinCasualRoom: (roomId: string) => void;
@@ -377,6 +382,8 @@ type OnlineClient = {
   dismissPromotionNotice: () => void;
   dismissPlacementNotice: () => void;
   sendGomokuMove: (row: number, col: number) => void;
+  sendBadukMove: (row: number, col: number) => void;
+  passBadukTurn: () => void;
   sendChessMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
   offerDraw: () => void;
   respondDrawOffer: (accept: boolean) => void;
@@ -391,10 +398,18 @@ type MatchResult = {
 };
 
 type GomokuMove = {
-  row: number;
-  col: number;
+  row?: number;
+  col?: number;
   color: PlayerColor;
   number: number;
+  pass?: boolean;
+  captures?: number;
+};
+
+type BadukRoomState = {
+  captures: Record<PlayerColor, number>;
+  komi: number;
+  passCount: number;
 };
 
 type PendingPromotion = {
@@ -403,7 +418,9 @@ type PendingPromotion = {
   color: Color;
 };
 
+const GAME_CATEGORIES: GameCategory[] = ["gomoku", "chess", "baduk"];
 const BOARD_SIZE = 15;
+const BADUK_BOARD_SIZE = 19;
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 const DIRECTIONS = [
   [1, 0],
@@ -443,10 +460,12 @@ const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
 const EMPTY_CASUAL_ROOMS: CasualRooms = {
   gomoku: [],
   chess: [],
+  baduk: [],
 };
 const EMPTY_RANKED_ACTIVITY: RankedActivity = {
   gomoku: { rooms: 0, players: 0 },
   chess: { rooms: 0, players: 0 },
+  baduk: { rooms: 0, players: 0 },
 };
 const PRIVACY_POLICY_PATH = "/privacy";
 const PROFILE_RECORD_SCOPE_OPTIONS: Array<{ id: ProfileRecordScope; label: string }> = [
@@ -500,6 +519,7 @@ function App() {
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [moderationNotice, setModerationNotice] = useState<ModerationNotice | null>(null);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
+  const [accountDeleteOpen, setAccountDeleteOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(() => isPrivacyPolicyPath());
   const online = useOnlineClient();
   useSiteAudioUnlock();
@@ -615,6 +635,7 @@ function App() {
     setReportTarget(null);
     setModerationNotice(null);
     setAuthDialogOpen(false);
+    setAccountDeleteOpen(false);
     setPrivacyOpen(false);
     if (isPrivacyPolicyPath()) {
       window.history.pushState({}, "", "/");
@@ -652,6 +673,14 @@ function App() {
             >
               <Crown size={18} />
               체스
+            </button>
+            <button
+              className={category === "baduk" ? "active" : ""}
+              onClick={() => setCategory("baduk")}
+              disabled={selectionLocked}
+            >
+              <Circle size={18} />
+              바둑
             </button>
           </div>
 
@@ -726,7 +755,7 @@ function App() {
             <div className="match-kicker">
               <div>
                 <span>{activeOnlineRoom.mode === "ranked" ? "Ranked Match" : "Casual Match"}</span>
-                <strong>{activeOnlineRoom.category === "gomoku" ? "오목" : "체스"} 온라인 대국</strong>
+                <strong>{getCategoryLabel(activeOnlineRoom.category)} 온라인 대국</strong>
               </div>
               {activeOpponent && (
                 <div className="moderation-actions compact">
@@ -778,8 +807,16 @@ function App() {
                 online={online}
                 onRankedResult={applyRankedResult}
               />
-            ) : (
+            ) : activeOnlineRoom.category === "chess" ? (
               <ChessGame
+                mode={activeOnlineRoom.mode}
+                playerSide={playerSide}
+                onlineRoom={activeOnlineRoom}
+                online={online}
+                onRankedResult={applyRankedResult}
+              />
+            ) : (
+              <BadukGame
                 mode={activeOnlineRoom.mode}
                 playerSide={playerSide}
                 onlineRoom={activeOnlineRoom}
@@ -860,6 +897,7 @@ function App() {
                   nicknameDirty={nicknameDirty}
                   onOpenProfile={openProfile}
                   onOpenFriends={() => setFriendListOpen(true)}
+                  onDeleteAccount={() => setAccountDeleteOpen(true)}
                 />
                 <ProfileSearchPanel
                   online={online}
@@ -932,6 +970,13 @@ function App() {
           onClose={() => setModerationNotice(null)}
         />
       )}
+      {online.user?.needsNicknameSetup && <NicknameSetupDialog online={online} />}
+      {accountDeleteOpen && (
+        <AccountDeleteDialog
+          online={online}
+          onClose={() => setAccountDeleteOpen(false)}
+        />
+      )}
       <SiteFooter onOpenPrivacy={openPrivacyPolicy} />
       {privacyOpen && <PrivacyPolicyDialog onClose={closePrivacyPolicy} />}
     </div>
@@ -941,6 +986,46 @@ function App() {
 
 function isPrivacyPolicyPath() {
   return typeof window !== "undefined" && window.location.pathname.replace(/\/+$/, "") === PRIVACY_POLICY_PATH;
+}
+
+function getCategoryLabel(category: GameCategory) {
+  if (category === "gomoku") {
+    return "오목";
+  }
+  if (category === "chess") {
+    return "체스";
+  }
+  return "바둑";
+}
+
+function getCategoryRankLabel(category: GameCategory) {
+  if (category === "gomoku") {
+    return "Gomoku";
+  }
+  if (category === "chess") {
+    return "Chess";
+  }
+  return "Baduk";
+}
+
+function getCategoryLadderLabel(category: GameCategory) {
+  if (category === "gomoku") {
+    return "Renju Ladder";
+  }
+  if (category === "chess") {
+    return "Chess Ladder";
+  }
+  return "Baduk Ladder";
+}
+
+function getCategoryRuleLabel(category: GameCategory) {
+  if (category === "gomoku") {
+    return "Renju Rule";
+  }
+  if (category === "chess") {
+    return "FIDE Chess";
+  }
+  return "Baduk Rule";
 }
 
 function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
@@ -1158,7 +1243,7 @@ function PromotionNotice({
           <Icon size={26} />
         </div>
         <div>
-          <span>{notice.category === "gomoku" ? "Gomoku Ranked" : "Chess Ranked"}</span>
+          <span>{getCategoryRankLabel(notice.category)} Ranked</span>
           <strong>{title}</strong>
           <p>
             {detail} {notice.previousLp} → {notice.lp} {POINT_LABEL}
@@ -1202,7 +1287,7 @@ function PlacementNoticeModal({
           <Trophy size={27} />
         </div>
         <div>
-          <span>{notice.category === "gomoku" ? "Gomoku Placement" : "Chess Placement"}</span>
+          <span>{getCategoryRankLabel(notice.category)} Placement</span>
           <strong>{notice.tier.name} 배치 완료</strong>
           <p>
             6게임 배치 평가 결과 {notice.lp} {POINT_LABEL}로 {notice.tier.name} 티어에 배치되었습니다.
@@ -1275,7 +1360,7 @@ function CasualRoomBrowser({
     <section className="room-browser lobby-card">
       <div className="panel-heading">
         <div>
-          <span className="section-label">{category === "gomoku" ? "오목 일반전" : "체스 일반전"}</span>
+          <span className="section-label">{getCategoryLabel(category)} 일반전</span>
           <strong>방 목록</strong>
         </div>
         <span className="room-count">{rooms.length}</span>
@@ -1457,6 +1542,7 @@ function ProfilePanel({
   nicknameDirty,
   onOpenProfile,
   onOpenFriends,
+  onDeleteAccount,
 }: {
   online: OnlineClient;
   currentEntry: LeaderboardEntry;
@@ -1468,6 +1554,7 @@ function ProfilePanel({
   nicknameDirty: boolean;
   onOpenProfile: (profileId: string) => void;
   onOpenFriends: () => void;
+  onDeleteAccount: () => void;
 }) {
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
@@ -1494,7 +1581,7 @@ function ProfilePanel({
           <div className="profile-actions">
             <button
               onClick={() => void online.saveNickname()}
-              disabled={!nicknameDirty || !online.user?.canChangeNickname}
+              disabled={!nicknameDirty || (!online.user?.canChangeNickname && !online.user?.needsNicknameSetup)}
             >
               <UserPen size={15} />
               저장
@@ -1507,8 +1594,12 @@ function ProfilePanel({
               <Users size={15} />
               친구 목록
             </button>
+            <button className="account-delete-button" type="button" onClick={onDeleteAccount}>
+              <Trash2 size={15} />
+              탈퇴
+            </button>
           </div>
-          {!online.user?.canChangeNickname && online.user?.nextNicknameChangeAt && (
+          {!online.user?.needsNicknameSetup && !online.user?.canChangeNickname && online.user?.nextNicknameChangeAt && (
             <div className="profile-note">
               다음 닉네임 변경: {new Date(online.user.nextNicknameChangeAt).toLocaleDateString("ko-KR")}
             </div>
@@ -1549,6 +1640,136 @@ function ProfilePanel({
   );
 }
 
+function NicknameSetupDialog({ online }: { online: OnlineClient }) {
+  const [saving, setSaving] = useState(false);
+  const currentNickname = online.user?.nickname ?? "";
+  const nextNickname = online.playerName.trim();
+  const canSubmit =
+    nextNickname.length >= 2 &&
+    nextNickname.length <= 20 &&
+    nextNickname !== currentNickname &&
+    !saving;
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await online.saveNickname();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="notice-modal-backdrop account-modal-backdrop" role="dialog" aria-modal="true">
+      <form className="account-modal nickname-setup-dialog" onSubmit={handleSubmit}>
+        <div className="account-modal-icon">
+          <UserPen size={22} />
+        </div>
+        <div className="account-modal-heading">
+          <span>Nickname Setup</span>
+          <strong>닉네임 설정이 필요합니다</strong>
+          <p>
+            로그인 제공자에서 가져온 닉네임이 이미 사용 중이거나 비어 있습니다.
+            대국 전에 사용할 고유 닉네임을 정해주세요.
+          </p>
+        </div>
+        <label className="name-field account-name-field">
+          <span>닉네임</span>
+          <input
+            value={online.playerName}
+            maxLength={20}
+            autoFocus
+            onChange={(event) => online.setPlayerName(event.target.value)}
+          />
+        </label>
+        {online.error && <div className="profile-note error">{online.error}</div>}
+        <div className="account-modal-actions">
+          <button type="submit" disabled={!canSubmit}>
+            <Check size={15} />
+            저장
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function AccountDeleteDialog({
+  online,
+  onClose,
+}: {
+  online: OnlineClient;
+  onClose: () => void;
+}) {
+  const [confirmText, setConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const nickname = online.user?.nickname ?? "";
+  const isInMatch = Boolean(online.room);
+  const canDelete = confirmText.trim() === nickname && !isInMatch && !deleting;
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canDelete) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      await online.deleteAccount();
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="notice-modal-backdrop account-modal-backdrop" role="dialog" aria-modal="true">
+      <form className="account-modal account-delete-dialog" onSubmit={handleSubmit}>
+        <button className="auth-dialog-close" type="button" onClick={onClose} aria-label="닫기">
+          <X size={18} />
+        </button>
+        <div className="account-modal-icon danger">
+          <Trash2 size={22} />
+        </div>
+        <div className="account-modal-heading">
+          <span>Account Deletion</span>
+          <strong>계정을 탈퇴하시겠습니까?</strong>
+          <p>
+            로그인 연결, 랭크 정보, 친구, 쪽지, 채팅 기록이 삭제됩니다.
+            완료된 대국 기록은 운영 기록 보존을 위해 익명 처리될 수 있습니다.
+          </p>
+        </div>
+        <label className="name-field account-name-field">
+          <span>확인을 위해 현재 닉네임을 입력하세요</span>
+          <input
+            value={confirmText}
+            placeholder={nickname}
+            maxLength={20}
+            onChange={(event) => setConfirmText(event.target.value)}
+          />
+        </label>
+        {isInMatch && (
+          <div className="profile-note error">
+            대국 중에는 탈퇴할 수 없습니다. 대국 종료 후 다시 시도하세요.
+          </div>
+        )}
+        {online.error && <div className="profile-note error">{online.error}</div>}
+        <div className="account-modal-actions">
+          <button type="button" className="secondary" onClick={onClose}>
+            취소
+          </button>
+          <button type="submit" className="danger" disabled={!canDelete}>
+            <Trash2 size={15} />
+            탈퇴
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function RecordStrip({
   stats,
   className = "",
@@ -1575,18 +1796,13 @@ function getProfileRecordSummary(profile: PublicProfile, scope: ProfileRecordSco
 }
 
 function getFallbackProfileRecords(profile: PublicProfile): Record<ProfileRecordScope, ProfileRecordSummary> {
-  const rankedCategories = {
-    gomoku: getRecordStatsFromRank(profile.ranks.gomoku),
-    chess: getRecordStatsFromRank(profile.ranks.chess),
-  };
-  const casualCategories = {
-    gomoku: createEmptyRecordStats(),
-    chess: createEmptyRecordStats(),
-  };
-  const totalCategories = {
-    gomoku: rankedCategories.gomoku,
-    chess: rankedCategories.chess,
-  };
+  const rankedCategories = Object.fromEntries(
+    GAME_CATEGORIES.map((category) => [category, getRecordStatsFromRank(profile.ranks[category])]),
+  ) as Record<GameCategory, MatchRecordStats>;
+  const casualCategories = Object.fromEntries(
+    GAME_CATEGORIES.map((category) => [category, createEmptyRecordStats()]),
+  ) as Record<GameCategory, MatchRecordStats>;
+  const totalCategories = { ...rankedCategories };
   return {
     total: createRecordSummary(totalCategories),
     casual: createRecordSummary(casualCategories),
@@ -1595,7 +1811,7 @@ function getFallbackProfileRecords(profile: PublicProfile): Record<ProfileRecord
 }
 
 function createRecordSummary(categories: Record<GameCategory, MatchRecordStats>): ProfileRecordSummary {
-  const summary = mergeRecordStats(categories.gomoku, categories.chess);
+  const summary = mergeRecordStats(...Object.values(categories));
   return {
     ...summary,
     categories,
@@ -1764,7 +1980,7 @@ function ProfileSearchPanel({
               <UserRound size={16} />
               <span>
                 <strong>{profile.nickname}</strong>
-                <em>{profile.primaryTier.name} · {Math.max(profile.ranks.gomoku.lp, profile.ranks.chess.lp)} {POINT_LABEL}</em>
+                <em>{profile.primaryTier.name} · {Math.max(...Object.values(profile.ranks).map((rank) => rank.lp))} {POINT_LABEL}</em>
               </span>
               </button>
               {!profile.relationship?.isSelf && !profile.relationship?.isBlockedByViewer && !profile.relationship?.isBlockedByTarget && (
@@ -2006,10 +2222,10 @@ function ProfileDetailPage({
           )}
 
           <div className="profile-rank-grid">
-            {(["gomoku", "chess"] as GameCategory[]).map((profileCategory) => {
+            {GAME_CATEGORIES.map((profileCategory) => {
               const rank = profile.ranks[profileCategory];
               const categoryRecord = selectedRecords?.categories[profileCategory] ?? getRecordStatsFromRank(rank);
-              const categoryLabel = profileCategory === "gomoku" ? "오목" : "체스";
+              const categoryLabel = getCategoryLabel(profileCategory);
               return (
                 <div
                   className={`profile-rank-card ${recordScope === "ranked" ? "ranked-scope" : ""}`}
@@ -2881,7 +3097,7 @@ function LeaderboardPanel({
       <div className="leaderboard-title">
         <div>
           <span className="section-label">실시간 유저 랭킹</span>
-          <strong>{category === "gomoku" ? "Renju Ladder" : "Chess Ladder"}</strong>
+          <strong>{getCategoryLadderLabel(category)}</strong>
         </div>
         <span className="live-pill" aria-label="실시간 랭킹" title="실시간 랭킹" />
       </div>
@@ -2986,7 +3202,7 @@ function RulePanel({ category }: { category: GameCategory }) {
       <div className="panel-heading">
         <div>
           <span className="section-label">국제 규정</span>
-          <strong>{category === "gomoku" ? "Renju Rule" : "FIDE Chess"}</strong>
+          <strong>{getCategoryRuleLabel(category)}</strong>
         </div>
         <ChevronRight size={18} />
       </div>
@@ -2996,11 +3212,17 @@ function RulePanel({ category }: { category: GameCategory }) {
           <li>흑: 3-3, 4-4, 장목 금수</li>
           <li>흑은 정확한 5목, 백은 5목 이상 승리</li>
         </ul>
-      ) : (
+      ) : category === "chess" ? (
         <ul>
           <li>표준 8x8 체스, 백 선공</li>
           <li>캐슬링, 앙파상, 프로모션 처리</li>
           <li>체크메이트, 스테일메이트, 무승부 판정</li>
+        </ul>
+      ) : (
+        <ul>
+          <li>19x19 바둑판, 흑 선공, 백 6.5집 덤</li>
+          <li>포획, 자살수 금지, 단순 패 금지 적용</li>
+          <li>양측 연속 패스 시 영역 집계로 승패 판정</li>
         </ul>
       )}
     </section>
@@ -3245,9 +3467,191 @@ function GomokuGame({
                     <span>{move.number}</span>
                     <strong>{formatPlayer(move.color)}</strong>
                     <em>
-                      {String.fromCharCode(65 + move.col)}
-                      {move.row + 1}
+                      {formatBoardMovePoint(move)}
                     </em>
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+        {isOnline && onlineRoom && (
+          <MatchChatPanel online={online} room={onlineRoom} disabled={Boolean(resultView)} />
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function BadukGame({
+  mode,
+  playerSide,
+  onlineRoom,
+  online,
+  onRankedResult,
+}: {
+  mode: MatchMode;
+  playerSide: PlayerColor;
+  onlineRoom: OnlineRoom | null;
+  online: OnlineClient;
+  onRankedResult: (winner: MatchWinner) => void;
+}) {
+  const [rankCommitted, setRankCommitted] = useState(false);
+  const isOnline = onlineRoom?.category === "baduk";
+  const boardView = isOnline ? onlineRoom.board ?? createEmptyBadukBoard() : createEmptyBadukBoard();
+  const turnView = isOnline ? onlineRoom.turn ?? "black" : "black";
+  const movesView = isOnline ? onlineRoom.moves ?? [] : [];
+  const resultView = isOnline ? onlineRoom.result ?? null : null;
+  const badukState = onlineRoom?.baduk ?? { captures: { black: 0, white: 0 }, komi: 6.5, passCount: 0 };
+  const isMyOnlineTurn = isOnline && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+  const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const lastBoardMove = movesView.filter((move) => !move.pass).at(-1) ?? null;
+  const previousOnlineMoveCountRef = useRef<number | null>(null);
+  useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-baduk");
+
+  useEffect(() => {
+    if (!isOnline && mode === "ranked" && resultView && !rankCommitted) {
+      onRankedResult(resultView.winner);
+      setRankCommitted(true);
+    }
+  }, [isOnline, mode, onRankedResult, rankCommitted, resultView]);
+
+  useEffect(() => {
+    if (!isOnline) {
+      previousOnlineMoveCountRef.current = null;
+      return;
+    }
+    const previous = previousOnlineMoveCountRef.current;
+    previousOnlineMoveCountRef.current = movesView.length;
+    if (previous !== null && movesView.length > previous) {
+      playTableMoveSound();
+    }
+  }, [isOnline, movesView.length]);
+
+  function playMove(row: number, col: number) {
+    if (!isMyOnlineTurn || resultView || boardView[row][col]) {
+      return;
+    }
+    online.sendBadukMove(row, col);
+  }
+
+  function passTurn() {
+    if (!isMyOnlineTurn || resultView) {
+      return;
+    }
+    online.passBadukTurn();
+  }
+
+  return (
+    <div className="game-layout baduk-layout">
+      <section className="board-stage" aria-label="바둑 보드">
+        <div className="wood-frame baduk-frame">
+          <div className="baduk-board">
+            {boardView.map((rowCells, row) =>
+              rowCells.map((stone, col) => {
+                const move = movesView.find((entry) => entry.row === row && entry.col === col);
+                const isLastMove = Boolean(move && lastBoardMove?.number === move.number);
+                return (
+                  <button
+                    className={[
+                      "baduk-cell",
+                      isBadukStarPoint(row, col) ? "star" : "",
+                      stone ? `occupied ${stone}` : "",
+                      isLastMove ? "last-move" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    key={`${row}-${col}`}
+                    onClick={() => playMove(row, col)}
+                    title={`${row + 1}, ${col + 1}`}
+                    aria-label={`바둑 ${row + 1}행 ${col + 1}열`}
+                  >
+                    {stone && <span className="stone-piece" />}
+                    {isLastMove && <span className="last-move-dot" aria-hidden="true" />}
+                    {!stone && isBadukStarPoint(row, col) && <span className="star-dot" />}
+                  </button>
+                );
+              }),
+            )}
+          </div>
+        </div>
+      </section>
+
+      <aside className="match-console" aria-label="바둑 대국 정보">
+        <StatusBlock
+          title={resultView ? resultView.title : `${formatPlayer(turnView)} 차례`}
+          detail={
+            resultView
+              ? resultView.detail
+              : isOnline
+                ? `${formatPlayer(onlineRoom.yourColor)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
+                : mode === "ranked"
+                  ? `${formatPlayer(playerSide)} 기준으로 랭크가 반영됩니다.`
+                  : "일반 대국은 랭크 변화 없이 진행됩니다."
+          }
+          result={resultView}
+        />
+        <MatchEndNotice
+          result={resultView}
+          playerSide={playerSide}
+          mode={mode}
+          rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
+          onReturnToLobby={isOnline ? online.leaveRoom : undefined}
+        />
+        {isOnline && !resultView && (
+          <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
+        )}
+        <div className="captured-panel baduk-score-panel">
+          <div>
+            <span>포획</span>
+            <strong>흑 {badukState.captures.black} · 백 {badukState.captures.white}</strong>
+          </div>
+          <div>
+            <span>덤</span>
+            <strong>백 {badukState.komi}집</strong>
+          </div>
+          <div>
+            <span>패스</span>
+            <strong>{badukState.passCount}/2</strong>
+          </div>
+        </div>
+        <div className="console-actions">
+          {resultView ? (
+            <button onClick={online.leaveRoom}>
+              <DoorOpen size={18} />
+              로비로 돌아가기
+            </button>
+          ) : (
+            <>
+              {isOnline && onlineRoom && <DrawOfferControls room={onlineRoom} online={online} />}
+              <button onClick={passTurn} disabled={!isMyOnlineTurn}>
+                <Check size={18} />
+                패스
+              </button>
+              <button onClick={online.resign} disabled={!isOnline}>
+                <Flag size={18} />
+                기권
+              </button>
+            </>
+          )}
+        </div>
+        <div className="history-panel">
+          <div className="panel-title">
+            <History size={17} />
+            수순
+          </div>
+          <div className="move-list">
+            {movesView.length === 0 ? (
+              <span className="empty-history">첫 수를 기다리는 중</span>
+            ) : (
+              movesView
+                .slice()
+                .reverse()
+                .slice(0, 14)
+                .map((move) => (
+                  <div key={move.number} className="history-row">
+                    <span>{move.number}</span>
+                    <strong>{formatPlayer(move.color)}</strong>
+                    <em>{formatBoardMovePoint(move)}</em>
                   </div>
                 ))
             )}
@@ -3798,11 +4202,12 @@ function useOnlineClient(): OnlineClient {
         throw new Error("failed to load current user");
       }
       const payload = await response.json();
+      const nextUser = normalizeAuthUser(payload.user);
       setAuthenticated(Boolean(payload.authenticated));
       setAuthProviders(normalizeAuthProviders(payload.authProviders));
-      setUser(payload.user ?? null);
-      if (payload.user?.nickname) {
-        setPlayerNameState(payload.user.nickname);
+      setUser(nextUser);
+      if (nextUser?.nickname) {
+        setPlayerNameState(nextUser.nickname);
       } else {
         setPlayerNameState("Guest");
       }
@@ -3866,8 +4271,11 @@ function useOnlineClient(): OnlineClient {
         }
       }
       if (message.user) {
-        setUser(message.user);
-        setPlayerNameState(message.user.nickname);
+        const nextUser = normalizeAuthUser(message.user);
+        setUser(nextUser);
+        if (nextUser?.nickname) {
+          setPlayerNameState(nextUser.nickname);
+        }
       }
       if (message.rankings) {
         setRankings(message.rankings);
@@ -4088,8 +4496,12 @@ function useOnlineClient(): OnlineClient {
     saveNickname: async () => {
       try {
         const payload = await postJson("/api/profile/nickname", { nickname: playerName });
-        setUser(payload.user);
+        const nextUser = normalizeAuthUser(payload.user);
+        setUser(nextUser);
         setAuthenticated(true);
+        if (nextUser?.nickname) {
+          setPlayerNameState(nextUser.nickname);
+        }
         if (payload.rankings) {
           setRankings(payload.rankings);
         }
@@ -4097,6 +4509,22 @@ function useOnlineClient(): OnlineClient {
         setError(null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "닉네임을 저장하지 못했습니다.");
+      }
+    },
+    deleteAccount: async () => {
+      try {
+        const response = await fetch("/api/account", {
+          method: "DELETE",
+          credentials: "include",
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.message ?? "탈퇴를 처리하지 못했습니다.");
+        }
+        window.location.href = "/";
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "탈퇴를 처리하지 못했습니다.");
+        throw err;
       }
     },
     findMatch: (category, mode) => {
@@ -4264,6 +4692,12 @@ function useOnlineClient(): OnlineClient {
     sendGomokuMove: (row, col) => {
       sendJson({ type: "move", row, col });
     },
+    sendBadukMove: (row, col) => {
+      sendJson({ type: "move", row, col });
+    },
+    passBadukTurn: () => {
+      sendJson({ type: "move", pass: true });
+    },
     sendChessMove: (from, to, promotion) => {
       sendJson({ type: "move", from, to, promotion });
     },
@@ -4295,6 +4729,7 @@ function normalizeCasualRooms(value: unknown): CasualRooms {
   return {
     gomoku: normalizeCasualRoomList(source?.gomoku, "gomoku"),
     chess: normalizeCasualRoomList(source?.chess, "chess"),
+    baduk: normalizeCasualRoomList(source?.baduk, "baduk"),
   };
 }
 
@@ -4303,6 +4738,7 @@ function normalizeRankedActivity(value: unknown): RankedActivity {
   return {
     gomoku: normalizeRankedActivitySummary(source?.gomoku),
     chess: normalizeRankedActivitySummary(source?.chess),
+    baduk: normalizeRankedActivitySummary(source?.baduk),
   };
 }
 
@@ -4396,6 +4832,22 @@ function normalizeAuthProviders(value: unknown): AuthProvider[] {
     })
     .filter((provider): provider is AuthProvider => Boolean(provider));
   return providers.length ? providers : DEFAULT_AUTH_PROVIDERS;
+}
+
+function normalizeAuthUser(value: unknown): AuthUser | null {
+  const user = value as Partial<AuthUser> | null;
+  if (!user || typeof user.id !== "string" || typeof user.nickname !== "string") {
+    return null;
+  }
+  return {
+    id: user.id,
+    nickname: user.nickname,
+    status: typeof user.status === "string" ? user.status : "active",
+    nicknameChangedAt: typeof user.nicknameChangedAt === "string" ? user.nicknameChangedAt : null,
+    nextNicknameChangeAt: typeof user.nextNicknameChangeAt === "string" ? user.nextNicknameChangeAt : null,
+    canChangeNickname: user.canChangeNickname !== false,
+    needsNicknameSetup: Boolean(user.needsNicknameSetup),
+  };
 }
 
 function isAuthProviderId(value: unknown): value is AuthProviderId {
@@ -4561,7 +5013,7 @@ function isTier(value: unknown): value is Tier {
 }
 
 function isCategory(value: unknown): value is GameCategory {
-  return value === "gomoku" || value === "chess";
+  return value === "gomoku" || value === "chess" || value === "baduk";
 }
 
 function getTierOrder(name: string) {
@@ -5079,6 +5531,10 @@ function createEmptyGomokuBoard(): Stone[][] {
   return Array.from({ length: BOARD_SIZE }, () => Array<Stone>(BOARD_SIZE).fill(null));
 }
 
+function createEmptyBadukBoard(): Stone[][] {
+  return Array.from({ length: BADUK_BOARD_SIZE }, () => Array<Stone>(BADUK_BOARD_SIZE).fill(null));
+}
+
 function cloneGomokuBoard(board: Stone[][]): Stone[][] {
   return board.map((row) => [...row]);
 }
@@ -5090,6 +5546,18 @@ function isInside(row: number, col: number) {
 function isStarPoint(row: number, col: number) {
   const points = [3, 7, 11];
   return points.includes(row) && points.includes(col);
+}
+
+function isBadukStarPoint(row: number, col: number) {
+  const points = [3, 9, 15];
+  return points.includes(row) && points.includes(col);
+}
+
+function formatBoardMovePoint(move: GomokuMove) {
+  if (move.pass || move.row == null || move.col == null) {
+    return "패스";
+  }
+  return `${String.fromCharCode(65 + move.col)}${move.row + 1}`;
 }
 
 function countDirection(
