@@ -2141,7 +2141,6 @@ body {
 }
 
 .profile-search-panel,
-.direct-message-panel,
 .lobby-chat-panel {
   display: grid;
   gap: 12px;
@@ -2292,6 +2291,67 @@ body {
   max-height: 250px;
   overflow: auto;
   padding-right: 3px;
+}
+
+.mailbox-dialog {
+  display: grid;
+  gap: 14px;
+  width: min(620px, calc(100vw - 28px));
+  padding: 20px;
+  border: 1px solid rgba(215, 180, 106, 0.28);
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(41, 31, 22, 0.98), rgba(20, 15, 12, 0.98)),
+    var(--panel);
+  box-shadow: 0 24px 78px rgba(0, 0, 0, 0.5);
+  animation: modalRise 280ms cubic-bezier(0.2, 0.78, 0.24, 1) both;
+}
+
+.mailbox-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mailbox-heading span {
+  display: block;
+  color: var(--gold);
+  font-family: var(--notice-copy-font);
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+
+.mailbox-heading strong {
+  display: block;
+  margin-top: 3px;
+  color: #fff4d8;
+  font-family: var(--profile-tier-font);
+  font-size: 1.34rem;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+
+.mailbox-heading button {
+  display: inline-grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid rgba(215, 180, 106, 0.24);
+  border-radius: 8px;
+  color: #fff4d8;
+  background: rgba(255, 255, 255, 0.055);
+  cursor: pointer;
+}
+
+.mailbox-heading button:hover {
+  border-color: rgba(215, 180, 106, 0.48);
+  transform: translateY(-1px);
+}
+
+.mailbox-message-list {
+  max-height: min(56vh, 520px);
 }
 
 .friend-list-dialog {
@@ -5094,7 +5154,7 @@ body {
 
   .top-auth {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-columns: auto auto auto minmax(0, 1fr);
     width: 100%;
   }
 
@@ -5339,7 +5399,8 @@ body {
   }
 
   .top-auth .connection-dot,
-  .top-auth .notification-menu {
+  .top-auth .notification-menu,
+  .top-auth .mailbox-trigger {
     justify-self: stretch;
   }
 

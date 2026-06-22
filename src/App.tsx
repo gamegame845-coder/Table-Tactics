@@ -529,6 +529,7 @@ function App() {
   const [mode, setMode] = useState<MatchMode>("casual");
   const [profileId, setProfileId] = useState<string | null>(null);
   const [messageTarget, setMessageTarget] = useState<SocialTarget | null>(null);
+  const [mailboxOpen, setMailboxOpen] = useState(false);
   const [friendListOpen, setFriendListOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [moderationNotice, setModerationNotice] = useState<ModerationNotice | null>(null);
@@ -728,8 +729,11 @@ function App() {
             <>
               <NotificationMenu
                 online={online}
-                onMessageProfile={setMessageTarget}
                 onOpenProfile={openProfile}
+              />
+              <MailboxButton
+                online={online}
+                onOpen={() => setMailboxOpen(true)}
               />
               <button
                 className="nav-profile"
@@ -898,6 +902,15 @@ function App() {
                   />
                 )}
                 <RulePanel category={category} />
+                <LeaderboardPanel
+                  category={category}
+                  leaderboard={leaderboard}
+                  currentTier={currentTier}
+                  cutlines={cutlines}
+                  distribution={distribution}
+                  hasServerRanking={Boolean(serverSnapshot)}
+                  onOpenProfile={openProfile}
+                />
               </section>
 
               <aside className="lobby-side-panel">
@@ -919,20 +932,7 @@ function App() {
                   onOpenProfile={openProfile}
                   onMessageProfile={setMessageTarget}
                 />
-                <DirectMessagesPanel
-                  online={online}
-                  onMessageProfile={setMessageTarget}
-                />
                 <LobbyChatPanel online={online} />
-                <LeaderboardPanel
-                  category={category}
-                  leaderboard={leaderboard}
-                  currentTier={currentTier}
-                  cutlines={cutlines}
-                  distribution={distribution}
-                  hasServerRanking={Boolean(serverSnapshot)}
-                  onOpenProfile={openProfile}
-                />
               </aside>
             </div>
           </>
@@ -960,6 +960,16 @@ function App() {
           online={online}
           target={messageTarget}
           onClose={() => setMessageTarget(null)}
+        />
+      )}
+      {mailboxOpen && (
+        <MailboxDialog
+          online={online}
+          onClose={() => setMailboxOpen(false)}
+          onMessageProfile={(target) => {
+            setMailboxOpen(false);
+            setMessageTarget(target);
+          }}
         />
       )}
       {friendListOpen && (
@@ -2765,39 +2775,16 @@ function getAuthProviderLabel(provider: AuthProvider) {
 
 function NotificationMenu({
   online,
-  onMessageProfile,
   onOpenProfile,
 }: {
   online: OnlineClient;
-  onMessageProfile: (target: SocialTarget) => void;
   onOpenProfile: (profileId: string) => void;
 }) {
-  const storageKey = `tt_notifications_seen_at:${online.playerId || "guest"}`;
   const [open, setOpen] = useState(false);
-  const [seenAt, setSeenAt] = useState(() => Number(window.localStorage.getItem(storageKey) ?? 0));
-  const incomingMessages = online.directMessages
-    .filter((message) => message.receiverUserId === online.playerId)
-    .slice(-6)
-    .reverse();
-  const newMessageCount = incomingMessages.filter((message) => new Date(message.createdAt).getTime() > seenAt).length;
-  const notificationCount = online.friendRequests.length + newMessageCount;
-
-  useEffect(() => {
-    const nextSeenAt = Number(window.localStorage.getItem(storageKey) ?? 0);
-    setSeenAt(Number.isFinite(nextSeenAt) ? nextSeenAt : 0);
-    setOpen(false);
-  }, [storageKey]);
+  const notificationCount = online.friendRequests.length;
 
   function toggleOpen() {
-    setOpen((current) => {
-      const next = !current;
-      if (next) {
-        const now = Date.now();
-        setSeenAt(now);
-        window.localStorage.setItem(storageKey, String(now));
-      }
-      return next;
-    });
+    setOpen((current) => !current);
   }
 
   return (
@@ -2863,46 +2850,48 @@ function NotificationMenu({
               <div className="notification-empty">새 친구요청이 없습니다.</div>
             )}
           </div>
-
-          <div className="notification-section">
-            <div className="notification-section-title">
-              <Mail size={15} />
-              쪽지
-            </div>
-            {incomingMessages.length > 0 ? (
-              incomingMessages.map((message) => (
-                <div className="notification-row message" key={message.id}>
-                  <button
-                    type="button"
-                    className="notification-main"
-                    onClick={() => {
-                      setOpen(false);
-                      onMessageProfile({ id: message.senderUserId, nickname: message.senderNickname });
-                    }}
-                  >
-                    <strong>{message.senderNickname}</strong>
-                    <span>{formatChatTime(message.createdAt)} · {message.body}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="notification-action icon"
-                    onClick={() => {
-                      setOpen(false);
-                      onMessageProfile({ id: message.senderUserId, nickname: message.senderNickname });
-                    }}
-                    aria-label="쪽지 답장"
-                  >
-                    <Send size={14} />
-                  </button>
-                </div>
-              ))
-            ) : (
-              <div className="notification-empty">받은 쪽지가 없습니다.</div>
-            )}
-          </div>
         </div>
       )}
     </div>
+  );
+}
+
+function MailboxButton({
+  online,
+  onOpen,
+}: {
+  online: OnlineClient;
+  onOpen: () => void;
+}) {
+  const storageKey = `tt_messages_seen_at:${online.playerId || "guest"}`;
+  const [seenAt, setSeenAt] = useState(() => Number(window.localStorage.getItem(storageKey) ?? 0));
+  const unreadCount = online.directMessages.filter(
+    (message) => message.receiverUserId === online.playerId && new Date(message.createdAt).getTime() > seenAt,
+  ).length;
+
+  useEffect(() => {
+    const nextSeenAt = Number(window.localStorage.getItem(storageKey) ?? 0);
+    setSeenAt(Number.isFinite(nextSeenAt) ? nextSeenAt : 0);
+  }, [storageKey]);
+
+  function openMailbox() {
+    const now = Date.now();
+    setSeenAt(now);
+    window.localStorage.setItem(storageKey, String(now));
+    onOpen();
+  }
+
+  return (
+    <button
+      type="button"
+      className={`notification-trigger mailbox-trigger ${unreadCount > 0 ? "has-items" : ""}`}
+      onClick={openMailbox}
+      aria-label="쪽지함 열기"
+      title="쪽지함"
+    >
+      <Mail size={17} />
+      {unreadCount > 0 && <span>{unreadCount > 99 ? "99+" : unreadCount}</span>}
+    </button>
   );
 }
 
@@ -2939,55 +2928,61 @@ function getReportReasonLabel(reason: ReportReasonId) {
   return REPORT_REASON_OPTIONS.find((option) => option.id === reason)?.label ?? "기타";
 }
 
-function DirectMessagesPanel({
+function MailboxDialog({
   online,
+  onClose,
   onMessageProfile,
 }: {
   online: OnlineClient;
+  onClose: () => void;
   onMessageProfile: (target: SocialTarget) => void;
 }) {
-  const recentMessages = online.directMessages.slice(-8).reverse();
+  const recentMessages = online.directMessages.slice().reverse();
 
   return (
-    <section className="direct-message-panel lobby-card">
-      <div className="panel-heading">
-        <div>
-          <span className="section-label">쪽지</span>
-          <strong>Messages</strong>
+    <div className="notice-modal-backdrop mailbox-modal-backdrop" role="dialog" aria-modal="true">
+      <section className="mailbox-dialog">
+        <div className="mailbox-heading">
+          <div>
+            <span>Messages</span>
+            <strong>쪽지함</strong>
+          </div>
+          <button type="button" onClick={onClose} aria-label="쪽지함 닫기">
+            <X size={17} />
+          </button>
         </div>
-        <Mail size={18} />
-      </div>
-      {!online.authenticated ? (
-        <div className="compact-empty">로그인 후 쪽지를 사용할 수 있습니다.</div>
-      ) : recentMessages.length > 0 ? (
-        <div className="direct-message-list">
-          {recentMessages.map((message) => {
-            const sent = message.senderUserId === online.playerId;
-            const otherId = sent ? message.receiverUserId : message.senderUserId;
-            const otherNickname = sent ? message.receiverNickname : message.senderNickname;
-            return (
-              <div className="direct-message-row" key={message.id}>
-                <div>
-                  <span>{sent ? "보냄" : "받음"} · {formatChatTime(message.createdAt)}</span>
-                  <strong>{otherNickname}</strong>
-                  <p>{message.body}</p>
+        {!online.authenticated ? (
+          <div className="compact-empty">로그인 후 쪽지를 사용할 수 있습니다.</div>
+        ) : recentMessages.length > 0 ? (
+          <div className="direct-message-list mailbox-message-list">
+            {recentMessages.map((message) => {
+              const sent = message.senderUserId === online.playerId;
+              const otherId = sent ? message.receiverUserId : message.senderUserId;
+              const otherNickname = sent ? message.receiverNickname : message.senderNickname;
+              return (
+                <div className="direct-message-row" key={message.id}>
+                  <div>
+                    <span>{sent ? "보냄" : "받음"} · {formatChatTime(message.createdAt)}</span>
+                    <strong>{otherNickname}</strong>
+                    <p>{message.body}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onMessageProfile({ id: otherId, nickname: otherNickname })}
+                    aria-label="쪽지 답장"
+                    title="답장"
+                  >
+                    <Send size={15} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onMessageProfile({ id: otherId, nickname: otherNickname })}
-                  aria-label="Reply to direct message"
-                  title="답장"
-                >
-                  <Send size={15} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="compact-empty">아직 주고받은 쪽지가 없습니다.</div>
-      )}
-    </section>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="compact-empty">아직 주고받은 쪽지가 없습니다.</div>
+        )}
+      </section>
+    </div>
   );
 }
 
