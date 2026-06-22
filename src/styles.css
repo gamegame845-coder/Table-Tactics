@@ -1,11 +1,11 @@
-@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700;900&family=Playfair+Display:wght@500;600;700&display=swap");
 
 :root {
   color-scheme: dark;
   --ui-font: Inter, Pretendard, "Noto Sans KR", system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
   --brand-serif: "Playfair Display", "Bodoni 72", "Bodoni MT", Didot, Georgia, serif;
-  --notice-copy-font: var(--brand-serif);
+  --notice-copy-font: "Noto Serif KR", var(--brand-serif);
   --profile-tier-font: Cambria, Georgia, "Times New Roman", serif;
   font-family: var(--ui-font);
   background: #11100d;
@@ -592,10 +592,10 @@ body {
 
 .auth-dialog-heading span {
   color: rgba(215, 180, 106, 0.72);
-  font-family: "Cinzel", Georgia, serif;
+  font-family: var(--notice-copy-font);
   font-size: 0.72rem;
   font-weight: 900;
-  letter-spacing: 0.16em;
+  letter-spacing: 0;
   text-transform: uppercase;
 }
 
@@ -957,7 +957,7 @@ body {
   max-width: 760px;
   margin: 6px 0 12px;
   color: #fff4d8;
-  font-family: Cambria, Georgia, "Times New Roman", serif;
+  font-family: var(--profile-tier-font);
   font-size: clamp(1.7rem, 3vw, 3.1rem);
   line-height: 1.02;
   letter-spacing: 0;
@@ -1083,8 +1083,10 @@ body {
 .promotion-notice-card span {
   display: block;
   color: var(--tier);
+  font-family: var(--notice-copy-font);
   font-size: 0.72rem;
   font-weight: 900;
+  letter-spacing: 0;
   text-transform: uppercase;
 }
 
@@ -1139,7 +1141,9 @@ body {
 
 .placement-result-grid span {
   color: rgba(244, 239, 228, 0.52);
+  font-family: var(--notice-copy-font);
   font-size: 0.68rem;
+  letter-spacing: 0;
 }
 
 .placement-result-grid strong {
@@ -1185,7 +1189,9 @@ body {
 
 .panel-heading strong {
   color: #fff4d8;
+  font-family: var(--profile-tier-font);
   font-size: 1rem;
+  letter-spacing: 0;
 }
 
 .room-count {
@@ -1653,8 +1659,10 @@ body {
 .section-label {
   margin-bottom: 10px;
   color: rgba(244, 239, 228, 0.58);
+  font-family: var(--notice-copy-font);
   font-size: 0.76rem;
   font-weight: 800;
+  letter-spacing: 0;
 }
 
 .segmented {
@@ -1915,7 +1923,9 @@ body {
 
 .online-heading strong {
   color: #fff4d8;
+  font-family: var(--profile-tier-font);
   font-size: 0.94rem;
+  letter-spacing: 0;
 }
 
 .connection-dot {
@@ -3084,7 +3094,7 @@ body {
 .leaderboard-title strong {
   display: block;
   color: #fff4d8;
-  font-family: Cambria, Georgia, "Times New Roman", serif;
+  font-family: var(--profile-tier-font);
   font-size: 1.02rem;
   letter-spacing: 0;
 }
@@ -3718,7 +3728,7 @@ body {
   display: block;
   margin-top: 4px;
   color: #fff4d8;
-  font-family: Cambria, Georgia, "Times New Roman", serif;
+  font-family: var(--profile-tier-font);
   font-size: 1.38rem;
   letter-spacing: 0;
 }
@@ -3955,6 +3965,11 @@ body {
   transform: translate(-50%, -50%);
 }
 
+.gomoku-cell .last-move-dot {
+  top: calc(50% + clamp(6px, 1.7vw, 10px));
+  width: clamp(4px, 1vw, 6px);
+}
+
 .star-dot {
   position: relative;
   z-index: 1;
@@ -4175,7 +4190,8 @@ body {
 
 .status-block,
 .history-panel,
-.captured-panel {
+.captured-panel,
+.match-side-panel {
   border: 1px solid var(--line);
   border-radius: 8px;
   background:
@@ -4429,6 +4445,21 @@ body {
   display: grid;
 }
 
+.spectator-panel::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: 19;
+  width: min(320px, 86vw);
+  height: 10px;
+  pointer-events: none;
+}
+
+.spectator-panel:hover::before {
+  pointer-events: auto;
+}
+
 .spectator-count-badge {
   display: inline-flex;
   align-items: center;
@@ -4469,6 +4500,7 @@ body {
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.36);
   opacity: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   pointer-events: none;
   transform: translateY(5px) scale(0.98);
   transform-origin: bottom right;
@@ -4549,6 +4581,71 @@ body {
   font-family: Georgia, "Times New Roman", serif;
   font-size: 1.2rem;
   letter-spacing: 0;
+}
+
+.match-side-panel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+}
+
+.side-player-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 9px;
+  border: 1px solid rgba(255, 244, 216, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.side-player-row div {
+  min-width: 0;
+}
+
+.side-player-row span:not(.side-stone) {
+  display: block;
+  color: rgba(244, 239, 228, 0.52);
+  font-family: var(--notice-copy-font);
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+
+.side-player-row strong {
+  display: block;
+  overflow: hidden;
+  margin-top: 2px;
+  color: #fff4d8;
+  font-family: var(--profile-tier-font);
+  font-size: 0.84rem;
+  font-weight: 950;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-stone {
+  width: 22px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+}
+
+.side-player-row.black .side-stone {
+  background:
+    radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.2), transparent 0.34rem),
+    radial-gradient(circle at 62% 68%, #080706, #211f1d 58%, #040403);
+}
+
+.side-player-row.white .side-stone {
+  background:
+    radial-gradient(circle at 30% 22%, #fffef8, transparent 0.4rem),
+    radial-gradient(circle at 64% 72%, #b9b0a2, #f7eedf 64%, #d7cbb8);
 }
 
 .history-panel {

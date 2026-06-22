@@ -461,6 +461,8 @@ const SITE_EFFECT_VOLUME = 0.3;
 const SITE_EFFECT_VOICE_VOLUME = 0.18;
 const MATCH_END_EFFECT_VOLUME = 0.44;
 const MATCH_END_VOICE_VOLUME = 0.26;
+const CHAT_NOTIFICATION_VOLUME = 0.24;
+const MAX_PENDING_AUDIO_PLAYS = 6;
 const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
   { id: "kakao", label: "Kakao", configured: true },
   { id: "discord", label: "Discord", configured: true },
@@ -1011,30 +1013,30 @@ function getCategoryLabel(category: GameCategory) {
 
 function getCategoryRankLabel(category: GameCategory) {
   if (category === "gomoku") {
-    return "Gomoku";
+    return "오목";
   }
   if (category === "chess") {
-    return "Chess";
+    return "체스";
   }
   return "미니 바둑";
 }
 
 function getCategoryLadderLabel(category: GameCategory) {
   if (category === "gomoku") {
-    return "Renju Ladder";
+    return "오목 래더";
   }
   if (category === "chess") {
-    return "Chess Ladder";
+    return "체스 래더";
   }
   return "미니 바둑 래더";
 }
 
 function getCategoryRuleLabel(category: GameCategory) {
   if (category === "gomoku") {
-    return "Renju Rule";
+    return "오목 규칙";
   }
   if (category === "chess") {
-    return "FIDE Chess";
+    return "체스 규칙";
   }
   return "미니 바둑 규칙";
 }
@@ -1248,7 +1250,7 @@ function PromotionNotice({
           <Icon size={26} />
         </div>
         <div>
-          <span>{getCategoryRankLabel(notice.category)} Ranked</span>
+          <span>{getCategoryRankLabel(notice.category)} 랭크</span>
           <strong>{title}</strong>
           <p>
             {detail} {notice.previousLp} → {notice.lp} {POINT_LABEL}
@@ -1292,7 +1294,7 @@ function PlacementNoticeModal({
           <Trophy size={27} />
         </div>
         <div>
-          <span>{getCategoryRankLabel(notice.category)} Placement</span>
+          <span>{getCategoryRankLabel(notice.category)} 배치</span>
           <strong>{notice.tier.name} 배치 완료</strong>
           <p>
             6게임 배치 평가 결과 {notice.lp} {POINT_LABEL}로 {notice.tier.name} 티어에 배치되었습니다.
@@ -3102,6 +3104,26 @@ function SpectatorPanel({ room }: { room: OnlineRoom }) {
   );
 }
 
+function MatchPlayersPanel({ room }: { room: OnlineRoom }) {
+  return (
+    <div className="match-side-panel" aria-label="색상별 플레이어 정보">
+      {(["black", "white"] as PlayerColor[]).map((color) => {
+        const player = room.players[color];
+        const label = room.category === "chess" ? (color === "black" ? "블랙" : "화이트") : formatPlayer(color);
+        return (
+          <div className={`side-player-row ${color}`} key={color}>
+            <span className="side-stone" aria-hidden="true" />
+            <div>
+              <span>{label}</span>
+              <strong>{player?.name ?? "대기 중"}</strong>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function ChatMessageList({
   messages,
   empty,
@@ -3509,6 +3531,7 @@ function GomokuGame({
           }
           result={resultView}
         />
+        {isOnline && isSpectator && <MatchPlayersPanel room={onlineRoom} />}
         <MatchEndNotice
           result={resultView}
           playerSide={playerSide}
@@ -3686,6 +3709,7 @@ function BadukGame({
           }
           result={resultView}
         />
+        {isOnline && isSpectator && <MatchPlayersPanel room={onlineRoom} />}
         <MatchEndNotice
           result={resultView}
           playerSide={playerSide}
@@ -4031,6 +4055,7 @@ function ChessGame({
           }
           result={resultView}
         />
+        {isOnline && isSpectator && <MatchPlayersPanel room={onlineRoom} />}
         <MatchEndNotice
           result={resultView}
           playerSide={playerSide}
@@ -4305,6 +4330,30 @@ function useOnlineClient(): OnlineClient {
   const [promotionNotice, setPromotionNotice] = useState<RankPromotionNotice | null>(null);
   const [placementNotice, setPlacementNotice] = useState<PlacementNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const lastRoomChatSoundRef = useRef<{ roomId: string; messageId: string } | null>(null);
+
+  useEffect(() => {
+    if (!room) {
+      lastRoomChatSoundRef.current = null;
+      return;
+    }
+
+    const latestMessage = room.chat?.at(-1) ?? null;
+    const latestMessageId = latestMessage?.id ?? "";
+    const previous = lastRoomChatSoundRef.current;
+    if (!previous || previous.roomId !== room.id) {
+      lastRoomChatSoundRef.current = { roomId: room.id, messageId: latestMessageId };
+      return;
+    }
+    if (previous.messageId === latestMessageId) {
+      return;
+    }
+
+    lastRoomChatSoundRef.current = { roomId: room.id, messageId: latestMessageId };
+    if (latestMessage && latestMessage.userId !== user?.id) {
+      playChatNotificationSound();
+    }
+  }, [room, user?.id]);
 
   const sendJson = useCallback((payload: unknown) => {
     const ws = wsRef.current;
@@ -5178,14 +5227,20 @@ function getTierOrder(name: string) {
 }
 
 let siteAudioContext: AudioContext | null = null;
+let pendingSiteAudioPlays: Array<(context: AudioContext) => void> = [];
 
 function useSiteAudioUnlock() {
   useEffect(() => {
     const unlock = () => {
       const context = getSiteAudioContext();
-      if (context?.state === "suspended") {
-        void context.resume().catch(() => {});
+      if (!context) {
+        return;
       }
+      if (context.state === "suspended") {
+        void context.resume().then(flushPendingSiteAudioPlays).catch(() => {});
+        return;
+      }
+      flushPendingSiteAudioPlays();
     };
     const options: AddEventListenerOptions = { passive: true };
 
@@ -5220,6 +5275,45 @@ function getSiteAudioContext() {
   } catch {
     return null;
   }
+}
+
+function playWithSiteAudioContext(context: AudioContext, play: (context: AudioContext) => void) {
+  try {
+    play(context);
+  } catch {
+    // Browsers can block audio until a user gesture; silently skip in that case.
+  }
+}
+
+function queuePendingSiteAudioPlay(play: (context: AudioContext) => void) {
+  pendingSiteAudioPlays = [...pendingSiteAudioPlays, play].slice(-MAX_PENDING_AUDIO_PLAYS);
+}
+
+function flushPendingSiteAudioPlays() {
+  const context = siteAudioContext;
+  if (!context || context.state !== "running" || pendingSiteAudioPlays.length === 0) {
+    return;
+  }
+
+  const plays = pendingSiteAudioPlays;
+  pendingSiteAudioPlays = [];
+  plays.forEach((play) => playWithSiteAudioContext(context, play));
+}
+
+function runWithSiteAudioContext(play: (context: AudioContext) => void) {
+  const context = getSiteAudioContext();
+  if (!context) {
+    return;
+  }
+
+  if (context.state === "running") {
+    flushPendingSiteAudioPlays();
+    playWithSiteAudioContext(context, play);
+    return;
+  }
+
+  queuePendingSiteAudioPlay(play);
+  void context.resume().then(flushPendingSiteAudioPlays).catch(() => {});
 }
 
 function useMatchEndSound(result: MatchResult | null, playerSide: PlayerColor, scope: string) {
@@ -5278,12 +5372,7 @@ function formatTurnSeconds(seconds: number) {
 }
 
 function playTableMoveSound() {
-  const context = getSiteAudioContext();
-  if (!context) {
-    return;
-  }
-
-  try {
+  runWithSiteAudioContext((context) => {
     const now = context.currentTime + 0.006;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
@@ -5303,18 +5392,11 @@ function playTableMoveSound() {
     gain.connect(context.destination);
     oscillator.start(now);
     oscillator.stop(now + 0.095);
-  } catch {
-    // Browsers can block audio until a user gesture; silently skip in that case.
-  }
+  });
 }
 
 function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
-  const context = getSiteAudioContext();
-  if (!context) {
-    return;
-  }
-
-  try {
+  runWithSiteAudioContext((context) => {
     const now = context.currentTime + 0.01;
     const master = context.createGain();
     const filter = context.createBiquadFilter();
@@ -5351,18 +5433,44 @@ function playMatchEndSound(outcome: RankResultNotice["outcome"]) {
     filter.connect(master);
     master.connect(compressor);
     compressor.connect(context.destination);
-  } catch {
-    // Browsers can block audio until a user gesture; silently skip in that case.
-  }
+  });
+}
+
+function playChatNotificationSound() {
+  runWithSiteAudioContext((context) => {
+    const now = context.currentTime + 0.01;
+    const master = context.createGain();
+    const filter = context.createBiquadFilter();
+    const frequencies = [659.25, 880];
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1800, now);
+    filter.frequency.exponentialRampToValueAtTime(980, now + 0.28);
+    master.gain.setValueAtTime(0.0001, now);
+    master.gain.exponentialRampToValueAtTime(CHAT_NOTIFICATION_VOLUME, now + 0.018);
+    master.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+
+    frequencies.forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(frequency, now + index * 0.055);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(CHAT_NOTIFICATION_VOLUME / frequencies.length, now + 0.025 + index * 0.055);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22 + index * 0.05);
+      oscillator.connect(gain);
+      gain.connect(filter);
+      oscillator.start(now + index * 0.055);
+      oscillator.stop(now + 0.32 + index * 0.05);
+    });
+
+    filter.connect(master);
+    master.connect(context.destination);
+  });
 }
 
 function playPlacementCompleteSound() {
-  const context = getSiteAudioContext();
-  if (!context) {
-    return;
-  }
-
-  try {
+  runWithSiteAudioContext((context) => {
     const now = context.currentTime + 0.01;
     const master = context.createGain();
     const filter = context.createBiquadFilter();
@@ -5394,9 +5502,7 @@ function playPlacementCompleteSound() {
     filter.connect(master);
     master.connect(compressor);
     compressor.connect(context.destination);
-  } catch {
-    // Browsers can block audio until a user gesture; silently skip in that case.
-  }
+  });
 }
 
 function normalizeCasualRoomList(value: unknown, category: GameCategory): CasualRoomSummary[] {
