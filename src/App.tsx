@@ -3165,7 +3165,7 @@ function LobbyChatPanel({ online }: { online: OnlineClient }) {
         </div>
         <MessageCircle size={18} />
       </div>
-      <ChatMessageList messages={online.lobbyChat} empty="아직 로비 메시지가 없습니다." />
+      <ChatMessageList messages={online.lobbyChat} empty="아직 로비 메시지가 없습니다." showDate />
       <form className="chat-form" onSubmit={submit}>
         <input
           value={draft}
@@ -3284,10 +3284,12 @@ function ChatMessageList({
   messages,
   empty,
   compact = false,
+  showDate = false,
 }: {
   messages: ChatMessage[];
   empty: string;
   compact?: boolean;
+  showDate?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const visibleMessages = messages.slice(-80);
@@ -3308,7 +3310,7 @@ function ChatMessageList({
           <div className="chat-message" key={message.id}>
             <div>
               <strong>{message.nickname}</strong>
-              <span>{formatChatTime(message.createdAt)}</span>
+              <span>{formatChatTime(message.createdAt, { includeDate: showDate })}</span>
             </div>
             <p>{message.body}</p>
           </div>
@@ -3349,6 +3351,7 @@ function TierEmblem({ name, compact = false }: { name: string; compact?: boolean
     >
       <i />
       <b />
+      <em />
     </span>
   );
 }
@@ -6174,15 +6177,27 @@ function getPlacementWinRateBonus(winRate: number) {
   return 0;
 }
 
-function formatChatTime(value: string) {
+function formatChatTime(value: string, options: { includeDate?: boolean } = {}) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
     return "";
   }
-  return date.toLocaleTimeString("ko-KR", {
+  const time = date.toLocaleTimeString("ko-KR", {
+    timeZone: "Asia/Seoul",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
   });
+  if (!options.includeDate) {
+    return time;
+  }
+  const day = date.toLocaleDateString("ko-KR", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  return `${day} ${time}`;
 }
 
 function getTierProgress(entry: LeaderboardEntry) {

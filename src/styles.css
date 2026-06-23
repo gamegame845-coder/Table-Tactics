@@ -22,6 +22,14 @@
   --red: #cc6a5f;
   --walnut: #6d4526;
   --paper: #efe2c4;
+  --panel-deep: rgba(19, 16, 13, 0.9);
+  --panel-quiet: rgba(255, 255, 255, 0.035);
+  --button-gold:
+    linear-gradient(180deg, #ead292 0%, #cba258 52%, #987340 100%);
+  --button-gold-border: rgba(232, 198, 124, 0.5);
+  --button-muted:
+    linear-gradient(180deg, rgba(255, 244, 216, 0.085), rgba(255, 244, 216, 0.035));
+  --button-muted-border: rgba(244, 239, 228, 0.14);
 }
 
 * {
@@ -39,6 +47,8 @@ body,
 
 button {
   font: inherit;
+  letter-spacing: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -46,9 +56,9 @@ body {
   min-height: 100vh;
   overflow-x: hidden;
   background:
-    radial-gradient(circle at 30% 12%, rgba(215, 180, 106, 0.14), transparent 26rem),
-    radial-gradient(circle at 78% 76%, rgba(121, 182, 129, 0.13), transparent 28rem),
-    linear-gradient(135deg, #15120f 0%, #211812 44%, #11100d 100%);
+    radial-gradient(circle at 26% 10%, rgba(215, 180, 106, 0.1), transparent 24rem),
+    radial-gradient(circle at 82% 78%, rgba(121, 182, 129, 0.08), transparent 26rem),
+    linear-gradient(135deg, #110f0c 0%, #1d160f 46%, #0d0c0a 100%);
 }
 
 .app-shell {
@@ -64,7 +74,7 @@ body {
   inset: 0;
   pointer-events: none;
   z-index: -1;
-  opacity: 0.38;
+  opacity: 0.3;
   background-image:
     repeating-linear-gradient(92deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 7px),
     repeating-linear-gradient(8deg, rgba(0, 0, 0, 0.24) 0 1px, transparent 1px 9px);
@@ -154,9 +164,11 @@ body {
   padding: 14px clamp(16px, 3vw, 34px);
   border-bottom: 1px solid var(--line);
   background:
-    linear-gradient(180deg, rgba(32, 25, 19, 0.97), rgba(18, 15, 12, 0.94)),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.034) 0 1px, transparent 1px 16px);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.34);
+    linear-gradient(180deg, rgba(30, 23, 17, 0.98), rgba(15, 13, 11, 0.96)),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 18px);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 244, 216, 0.04),
+    0 18px 46px rgba(0, 0, 0, 0.36);
   backdrop-filter: blur(18px);
 }
 
@@ -177,10 +189,12 @@ body {
 }
 
 .top-segmented {
-  padding: 4px;
-  border: 1px solid rgba(244, 239, 228, 0.1);
+  padding: 3px;
+  border: 1px solid rgba(244, 239, 228, 0.09);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
+  background:
+    linear-gradient(180deg, rgba(255, 244, 216, 0.045), rgba(0, 0, 0, 0.08)),
+    rgba(255, 255, 255, 0.025);
 }
 
 .top-game-segmented {
@@ -194,7 +208,7 @@ body {
 }
 
 .top-segmented button {
-  min-height: 38px;
+  min-height: 36px;
   min-width: 0;
   white-space: nowrap;
 }
@@ -491,25 +505,34 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid rgba(215, 180, 106, 0.42);
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid var(--button-gold-border);
   border-radius: 8px;
   color: #171411;
-  background: linear-gradient(180deg, #f0d99d, #cda65b);
+  background: var(--button-gold);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 10px 22px rgba(0, 0, 0, 0.2);
   cursor: pointer;
   font-size: 0.82rem;
   font-weight: 900;
   transition:
     transform 180ms ease,
     opacity 180ms ease,
-    border-color 180ms ease;
+    border-color 180ms ease,
+    filter 180ms ease,
+    box-shadow 180ms ease;
 }
 
 .auth-button:hover,
 .lobby-action-card button:hover {
   transform: translateY(-1px);
+  filter: brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 12px 26px rgba(0, 0, 0, 0.24);
 }
 
 .auth-button:disabled,
@@ -522,12 +545,29 @@ body {
 .auth-button.secondary,
 .lobby-action-card button.secondary {
   color: #f4efe4;
-  border-color: rgba(244, 239, 228, 0.14);
-  background: rgba(255, 255, 255, 0.055);
+  border-color: var(--button-muted-border);
+  background: var(--button-muted);
+  box-shadow: none;
 }
 
 .login-entry-button {
   min-width: 92px;
+}
+
+:is(
+  .auth-button,
+  .lobby-action-card button,
+  .online-actions button,
+  .profile-actions button,
+  .moderation-actions button,
+  .profile-detail-actions button,
+  .room-row button,
+  .match-end-actions button,
+  .segmented button,
+  .side-pick button,
+  .console-actions button
+) svg {
+  flex: 0 0 auto;
 }
 
 .auth-dialog-backdrop {
@@ -977,9 +1017,12 @@ body {
   gap: 10px;
   min-height: 100%;
   padding: 16px;
-  border: 1px solid rgba(215, 180, 106, 0.2);
+  border: 1px solid rgba(215, 180, 106, 0.16);
   border-radius: 8px;
-  background: rgba(12, 10, 8, 0.28);
+  background:
+    linear-gradient(180deg, rgba(255, 244, 216, 0.04), rgba(0, 0, 0, 0.06)),
+    rgba(12, 10, 8, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 216, 0.045);
 }
 
 .lobby-action-card strong {
@@ -988,8 +1031,8 @@ body {
 }
 
 .lobby-action-card span {
-  color: rgba(244, 239, 228, 0.58);
-  font-size: 0.8rem;
+  color: rgba(244, 239, 228, 0.54);
+  font-size: 0.78rem;
   line-height: 1.42;
 }
 
@@ -1246,10 +1289,14 @@ body {
 .lobby-card,
 .profile-panel,
 .leaderboard-panel {
-  border: 1px solid var(--line);
+  border: 1px solid rgba(244, 239, 228, 0.12);
   border-radius: 8px;
-  background: var(--panel);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+  background:
+    linear-gradient(180deg, rgba(255, 244, 216, 0.035), rgba(0, 0, 0, 0.045)),
+    var(--panel);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 216, 0.04),
+    0 18px 42px rgba(0, 0, 0, 0.24);
 }
 
 .lobby-card {
@@ -1261,12 +1308,17 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 15px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(244, 239, 228, 0.075);
 }
 
 .panel-heading .section-label {
   display: block;
   margin-bottom: 4px;
+  color: rgba(244, 239, 228, 0.46);
+  font-size: 0.7rem;
+  font-weight: 900;
 }
 
 .panel-heading strong {
@@ -1274,6 +1326,7 @@ body {
   font-family: var(--profile-tier-font);
   font-size: 1rem;
   letter-spacing: 0;
+  line-height: 1.05;
 }
 
 .room-count {
@@ -1802,36 +1855,59 @@ body {
 
 .tier-emblem {
   --tier: #d7b46a;
-  --core-size: 4px;
+  --shield-width: 12px;
+  --shield-height: 13px;
+  --shield-y: 1px;
+  --shield-shine: 18%;
+  --core-size: 3.2px;
+  --core-y: 1px;
   --crest-width: 7px;
-  --crest-opacity: 0.58;
+  --crest-height: 1.4px;
+  --crest-y: 5px;
+  --crest-opacity: 0.54;
   --halo-size: 12px;
   --halo-opacity: 0;
   --crown-opacity: 0;
   --ray-opacity: 0;
+  --wing-opacity: 0;
+  --wing-width: 3px;
+  --wing-height: 8px;
+  --wing-spread: 7px;
+  --wing-shadow: 14px;
   position: relative;
   display: inline-grid;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   flex: 0 0 auto;
   place-items: center;
   color: var(--tier);
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--tier) 38%, transparent));
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--tier) 34%, transparent));
 }
 
 .tier-emblem.compact {
-  --core-size: 3px;
-  --crest-width: 7px;
-  --halo-size: 11px;
-  width: 14px;
-  height: 14px;
+  --shield-width: 9px;
+  --shield-height: 10px;
+  --shield-y: 0;
+  --core-size: 2.5px;
+  --core-y: 0;
+  --crest-width: 5px;
+  --crest-height: 1px;
+  --crest-y: 4px;
+  --halo-size: 10px;
+  --wing-width: 2px;
+  --wing-height: 6px;
+  --wing-spread: 5px;
+  --wing-shadow: 10px;
+  width: 15px;
+  height: 15px;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--tier) 32%, transparent));
 }
 
 .tier-emblem::before,
 .tier-emblem::after,
 .tier-emblem i,
-.tier-emblem b {
+.tier-emblem b,
+.tier-emblem em {
   content: "";
   position: absolute;
   display: block;
@@ -1839,19 +1915,21 @@ body {
 }
 
 .tier-emblem::before {
-  width: 13px;
-  height: 13px;
+  width: var(--shield-width);
+  height: var(--shield-height);
   border: 1.5px solid currentColor;
-  border-radius: 4px 4px 7px 7px;
-  clip-path: polygon(50% 0, 100% 18%, 88% 82%, 50% 100%, 12% 82%, 0 18%);
+  border-radius: 5px 5px 8px 8px;
+  clip-path: polygon(50% 0, 96% 18%, 86% 78%, 50% 100%, 14% 78%, 4% 18%);
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--tier) 28%, rgba(255, 255, 255, 0.08)), rgba(0, 0, 0, 0.08)),
+    linear-gradient(145deg, color-mix(in srgb, var(--tier) var(--shield-shine), #fff8dc), rgba(0, 0, 0, 0.08)),
     color-mix(in srgb, var(--tier) 12%, transparent);
+  transform: translateY(var(--shield-y));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.16);
 }
 
 .tier-emblem.compact::before {
-  width: 10px;
-  height: 10px;
   border-width: 1.2px;
 }
 
@@ -1860,27 +1938,32 @@ body {
   height: var(--core-size);
   border: 1px solid color-mix(in srgb, var(--tier) 74%, #fff8dc);
   background: color-mix(in srgb, var(--tier) 70%, #fff8dc);
-  transform: rotate(45deg);
+  transform: translateY(var(--core-y)) rotate(45deg);
   box-shadow: 0 0 8px color-mix(in srgb, var(--tier) 55%, transparent);
-}
-
-.tier-emblem.compact i {
-  width: 3px;
-  height: 3px;
 }
 
 .tier-emblem b {
   width: var(--crest-width);
-  height: 1.5px;
-  bottom: 3px;
+  height: var(--crest-height);
+  bottom: var(--crest-y);
   border-radius: 999px;
   background: currentColor;
   opacity: var(--crest-opacity);
 }
 
 .tier-emblem.compact b {
-  bottom: 2px;
-  height: 1.2px;
+  border-radius: 999px;
+}
+
+.tier-emblem em {
+  width: var(--wing-width);
+  height: var(--wing-height);
+  border: 1px solid currentColor;
+  border-block-width: 0;
+  border-radius: 999px 0 0 999px;
+  opacity: var(--wing-opacity);
+  transform: translateX(calc(var(--wing-spread) * -1)) rotate(-18deg);
+  box-shadow: var(--wing-shadow) 0 0 -1px currentColor;
 }
 
 .tier-unranked::before {
@@ -1920,12 +2003,17 @@ body {
 }
 
 .tier-silver {
+  --shield-width: 13px;
+  --shield-height: 14px;
   --core-size: 4px;
   --crest-width: 8px;
   --halo-opacity: 0.24;
 }
 
 .tier-gold {
+  --shield-width: 14px;
+  --shield-height: 15px;
+  --shield-shine: 24%;
   --core-size: 4.6px;
   --crest-width: 9px;
   --halo-opacity: 0.34;
@@ -1937,21 +2025,30 @@ body {
 }
 
 .tier-platinum {
+  --shield-width: 15px;
+  --shield-height: 16px;
+  --shield-shine: 28%;
   --core-size: 5px;
   --crest-width: 10px;
   --halo-size: 13px;
   --halo-opacity: 0.42;
+  --wing-opacity: 0.3;
 }
 
 .tier-platinum::before {
-  clip-path: polygon(50% 0, 94% 16%, 82% 76%, 50% 100%, 18% 76%, 6% 16%);
+  clip-path: polygon(50% 0, 96% 16%, 82% 76%, 50% 100%, 18% 76%, 4% 16%);
 }
 
 .tier-emerald {
+  --shield-width: 16px;
+  --shield-height: 17px;
+  --shield-shine: 32%;
   --core-size: 5.4px;
   --crest-width: 11px;
   --halo-size: 14px;
   --halo-opacity: 0.48;
+  --wing-opacity: 0.44;
+  --wing-height: 9px;
 }
 
 .tier-emerald::after {
@@ -1960,31 +2057,48 @@ body {
 }
 
 .tier-diamond {
+  --shield-width: 17px;
+  --shield-height: 18px;
+  --shield-shine: 36%;
   --core-size: 6px;
   --crest-width: 11px;
   --halo-size: 15px;
   --halo-opacity: 0.58;
+  --wing-opacity: 0.58;
+  --wing-height: 10px;
+  --wing-spread: 8px;
+  --wing-shadow: 16px;
 }
 
 .tier-diamond::before {
+  clip-path: polygon(50% 0, 100% 20%, 86% 78%, 50% 100%, 14% 78%, 0 20%);
   background:
     linear-gradient(145deg, color-mix(in srgb, var(--tier) 32%, #fff7d2), rgba(0, 0, 0, 0.05)),
     color-mix(in srgb, var(--tier) 12%, transparent);
 }
 
 .tier-master {
+  --shield-width: 17px;
+  --shield-height: 17px;
+  --shield-y: 2px;
+  --shield-shine: 40%;
   --core-size: 6px;
+  --core-y: 2px;
   --crest-width: 12px;
   --halo-size: 16px;
   --halo-opacity: 0.62;
   --crown-opacity: 0.9;
+  --wing-opacity: 0.68;
+  --wing-height: 11px;
+  --wing-spread: 8px;
+  --wing-shadow: 16px;
 }
 
 .tier-master b,
 .tier-grandmaster b,
 .tier-challenger b,
 .tier-pro b {
-  top: 1px;
+  top: 0;
   bottom: auto;
   width: 10px;
   height: 5px;
@@ -2009,11 +2123,20 @@ body {
 }
 
 .tier-grandmaster {
+  --shield-width: 18px;
+  --shield-height: 18px;
+  --shield-y: 2px;
+  --shield-shine: 42%;
   --core-size: 6.4px;
+  --core-y: 2px;
   --crest-width: 12px;
   --halo-size: 17px;
   --halo-opacity: 0.72;
   --crown-opacity: 0.96;
+  --wing-opacity: 0.78;
+  --wing-height: 12px;
+  --wing-spread: 8.5px;
+  --wing-shadow: 17px;
 }
 
 .tier-grandmaster b {
@@ -2021,11 +2144,20 @@ body {
 }
 
 .tier-challenger {
+  --shield-width: 18px;
+  --shield-height: 18px;
+  --shield-y: 2px;
+  --shield-shine: 46%;
   --core-size: 6.8px;
+  --core-y: 2px;
   --crest-width: 13px;
   --halo-size: 18px;
   --halo-opacity: 0.86;
   --crown-opacity: 1;
+  --wing-opacity: 0.86;
+  --wing-height: 13px;
+  --wing-spread: 9px;
+  --wing-shadow: 18px;
 }
 
 .tier-challenger::after {
@@ -2036,11 +2168,21 @@ body {
 }
 
 .tier-pro {
+  --shield-width: 19px;
+  --shield-height: 19px;
+  --shield-y: 2px;
+  --shield-shine: 52%;
   --core-size: 7.2px;
+  --core-y: 2px;
   --crest-width: 14px;
   --halo-size: 20px;
   --halo-opacity: 1;
   --crown-opacity: 1;
+  --wing-opacity: 0.94;
+  --wing-width: 4px;
+  --wing-height: 14px;
+  --wing-spread: 10px;
+  --wing-shadow: 20px;
 }
 
 .tier-pro::before {
@@ -2060,6 +2202,10 @@ body {
 .tier-pro b {
   width: 14px;
   height: 6px;
+}
+
+.tier-emblem.compact {
+  transform: scale(0.78);
 }
 
 .leaderboard-empty {
@@ -2212,13 +2358,15 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  border: 1px solid var(--line);
+  gap: 7px;
+  min-height: 38px;
+  border: 1px solid rgba(244, 239, 228, 0.12);
   border-radius: 8px;
-  color: rgba(244, 239, 228, 0.76);
-  background: rgba(255, 255, 255, 0.045);
+  color: rgba(244, 239, 228, 0.72);
+  background: var(--button-muted);
   cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 900;
   transition:
     transform 180ms ease,
     border-color 180ms ease,
@@ -2232,17 +2380,19 @@ body {
 .console-actions button:hover,
 .promotion-popover button:hover {
   transform: translateY(-1px);
-  border-color: rgba(215, 180, 106, 0.45);
+  border-color: rgba(215, 180, 106, 0.38);
   color: #fff7e8;
-  background: rgba(215, 180, 106, 0.1);
+  background: linear-gradient(180deg, rgba(215, 180, 106, 0.13), rgba(215, 180, 106, 0.055));
 }
 
 .segmented button.active,
 .side-pick button.selected {
-  border-color: rgba(215, 180, 106, 0.72);
+  border-color: rgba(232, 198, 124, 0.66);
   color: #171411;
-  background: linear-gradient(180deg, #f0d99d, #cda65b);
-  box-shadow: 0 12px 26px rgba(215, 180, 106, 0.16);
+  background: var(--button-gold);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 10px 24px rgba(215, 180, 106, 0.13);
 }
 
 .rank-panel {
@@ -2508,7 +2658,7 @@ body {
 .moderation-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
 }
 
 .profile-actions button,
@@ -2516,25 +2666,27 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 34px;
+  gap: 6px;
+  min-height: 32px;
   padding: 0 10px;
-  border: 1px solid rgba(215, 180, 106, 0.25);
+  border: 1px solid rgba(215, 180, 106, 0.2);
   border-radius: 8px;
-  color: #fff4d8;
-  background: rgba(255, 255, 255, 0.055);
+  color: rgba(255, 244, 216, 0.86);
+  background: var(--button-muted);
   cursor: pointer;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 900;
   transition:
     border-color 180ms ease,
     transform 180ms ease,
-    opacity 180ms ease;
+    opacity 180ms ease,
+    background 180ms ease;
 }
 
 .profile-actions button:hover,
 .moderation-actions button:hover {
-  border-color: rgba(215, 180, 106, 0.48);
+  border-color: rgba(215, 180, 106, 0.38);
+  background: linear-gradient(180deg, rgba(215, 180, 106, 0.12), rgba(215, 180, 106, 0.045));
   transform: translateY(-1px);
 }
 
@@ -2553,9 +2705,9 @@ body {
 
 .profile-actions .friend-list-button {
   grid-column: 1 / -1;
-  border-color: rgba(121, 182, 129, 0.26);
-  color: #bfe8c5;
-  background: rgba(121, 182, 129, 0.075);
+  border-color: rgba(121, 182, 129, 0.22);
+  color: rgba(191, 232, 197, 0.92);
+  background: linear-gradient(180deg, rgba(121, 182, 129, 0.1), rgba(121, 182, 129, 0.045));
 }
 
 .profile-actions:has(.account-delete-button) .friend-list-button {
@@ -2565,7 +2717,7 @@ body {
 .profile-actions .account-delete-button {
   border-color: rgba(204, 106, 95, 0.28);
   color: #f0b4ad;
-  background: rgba(204, 106, 95, 0.08);
+  background: linear-gradient(180deg, rgba(204, 106, 95, 0.1), rgba(204, 106, 95, 0.045));
 }
 
 .profile-note {
@@ -3005,9 +3157,11 @@ body {
   gap: 8px;
   min-height: 40px;
   padding: 0 4px 0 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 244, 216, 0.1);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.045);
+  background:
+    linear-gradient(180deg, rgba(255, 244, 216, 0.035), rgba(0, 0, 0, 0.035)),
+    rgba(255, 255, 255, 0.028);
 }
 
 .chat-form button {
@@ -3015,11 +3169,12 @@ body {
   width: 32px;
   height: 32px;
   place-items: center;
-  border: 1px solid rgba(215, 180, 106, 0.28);
+  border: 1px solid var(--button-gold-border);
   border-radius: 8px;
   color: #171411;
-  background: linear-gradient(180deg, #f0d99d, #cda65b);
+  background: var(--button-gold);
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .chat-form button:disabled {
@@ -3309,7 +3464,7 @@ body {
 
 .online-actions.split {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
 }
 
 .online-actions.split button:first-child:last-child {
@@ -3320,21 +3475,27 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  border: 1px solid rgba(215, 180, 106, 0.42);
+  gap: 7px;
+  min-height: 38px;
+  border: 1px solid var(--button-gold-border);
   border-radius: 8px;
   color: #171411;
-  background: linear-gradient(180deg, #f0d99d, #cda65b);
+  background: var(--button-gold);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 10px 22px rgba(0, 0, 0, 0.18);
   cursor: pointer;
+  font-size: 0.82rem;
   font-weight: 900;
   transition:
     transform 180ms ease,
-    opacity 180ms ease;
+    opacity 180ms ease,
+    filter 180ms ease;
 }
 
 .online-actions button:hover {
   transform: translateY(-1px);
+  filter: brightness(1.04);
 }
 
 .online-actions button:disabled {
@@ -3345,8 +3506,9 @@ body {
 
 .online-actions button.secondary {
   color: #f4efe4;
-  border-color: rgba(244, 239, 228, 0.14);
-  background: rgba(255, 255, 255, 0.055);
+  border-color: var(--button-muted-border);
+  background: var(--button-muted);
+  box-shadow: none;
 }
 
 .room-browser {
@@ -3380,7 +3542,7 @@ body {
 
 .room-list {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   max-height: 168px;
   overflow: auto;
   padding-right: 2px;
@@ -3393,11 +3555,12 @@ body {
   gap: 8px;
   min-height: 48px;
   padding: 8px 8px 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
+  border: 1px solid rgba(255, 244, 216, 0.085);
   border-radius: 8px;
   background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.025)),
-    rgba(14, 12, 10, 0.42);
+    linear-gradient(135deg, rgba(255, 244, 216, 0.045), rgba(0, 0, 0, 0.035)),
+    rgba(14, 12, 10, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 216, 0.035);
   animation: noticePop 260ms ease both;
 }
 
@@ -3591,10 +3754,10 @@ body {
   gap: 5px;
   min-height: 30px;
   padding: 0 9px;
-  border: 1px solid rgba(121, 182, 129, 0.36);
+  border: 1px solid rgba(121, 182, 129, 0.28);
   border-radius: 8px;
-  color: #bfe8c5;
-  background: rgba(121, 182, 129, 0.09);
+  color: rgba(191, 232, 197, 0.92);
+  background: linear-gradient(180deg, rgba(121, 182, 129, 0.1), rgba(121, 182, 129, 0.04));
   cursor: pointer;
   font-size: 0.72rem;
   font-weight: 900;
@@ -3713,7 +3876,7 @@ body {
 
 .leaderboard-list {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   max-height: 430px;
   overflow: auto;
   padding-right: 3px;
@@ -3728,10 +3891,12 @@ body {
   gap: 8px;
   min-height: 50px;
   padding: 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 244, 216, 0.075);
   border-radius: 8px;
   color: inherit;
-  background: rgba(255, 255, 255, 0.04);
+  background:
+    linear-gradient(180deg, rgba(255, 244, 216, 0.035), rgba(0, 0, 0, 0.025)),
+    rgba(255, 255, 255, 0.026);
   cursor: pointer;
   text-align: left;
   transition:
@@ -3743,7 +3908,7 @@ body {
 .leaderboard-row.current {
   border-color: color-mix(in srgb, var(--tier) 56%, transparent);
   background:
-    linear-gradient(90deg, color-mix(in srgb, var(--tier) 14%, transparent), rgba(255, 255, 255, 0.045));
+    linear-gradient(90deg, color-mix(in srgb, var(--tier) 13%, transparent), rgba(255, 244, 216, 0.035));
   box-shadow: inset 3px 0 0 var(--tier);
 }
 
@@ -3885,9 +4050,9 @@ body {
   gap: 8px;
   min-height: 34px;
   padding: 6px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 244, 216, 0.075);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(255, 244, 216, 0.028);
 }
 
 .cutline-row.current {
@@ -4081,16 +4246,26 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid rgba(215, 180, 106, 0.26);
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid rgba(215, 180, 106, 0.22);
   border-radius: 8px;
-  color: #fff4d8;
-  background: rgba(255, 255, 255, 0.055);
+  color: rgba(255, 244, 216, 0.88);
+  background: var(--button-muted);
   cursor: pointer;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 900;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    transform 180ms ease;
+}
+
+.profile-detail-actions button:hover {
+  border-color: rgba(215, 180, 106, 0.4);
+  background: linear-gradient(180deg, rgba(215, 180, 106, 0.12), rgba(215, 180, 106, 0.045));
+  transform: translateY(-1px);
 }
 
 .profile-detail-actions button.danger {
@@ -5053,7 +5228,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 9px;
+  gap: 8px;
   margin-top: 2px;
 }
 
@@ -5061,21 +5236,24 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   min-height: 38px;
   padding: 0 13px;
-  border: 1px solid rgba(215, 180, 106, 0.32);
+  border: 1px solid var(--button-gold-border);
   border-radius: 8px;
   color: #171411;
-  background: linear-gradient(180deg, #f0d99d, #cda65b);
+  background: var(--button-gold);
   cursor: pointer;
   font-size: 0.76rem;
   font-weight: 900;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .match-end-actions button.secondary {
   color: #fff4d8;
-  background: rgba(255, 255, 255, 0.055);
+  border-color: var(--button-muted-border);
+  background: var(--button-muted);
+  box-shadow: none;
 }
 
 .turn-timer,
