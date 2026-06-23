@@ -460,6 +460,14 @@ type ScoredChessMove = {
   score: number;
 };
 
+type GomokuThreatSummary = {
+  maxLength: number;
+  openFour: number;
+  four: number;
+  openThree: number;
+  three: number;
+};
+
 const GAME_CATEGORIES: GameCategory[] = ["gomoku", "chess", "baduk"];
 const BOARD_SIZE = 15;
 const BADUK_BOARD_SIZE = 9;
@@ -1445,10 +1453,7 @@ function AiPracticePanel({
             aria-pressed={selectedProfile.id === level.id}
           >
             <span>
-              <i>
-                <Bot size={14} />
-                {level.name}
-              </i>
+              <i>{level.name}</i>
               <b aria-hidden="true">{selectedProfile.id === level.id ? <Check size={13} /> : null}</b>
             </span>
             <strong>{level.title}</strong>
@@ -7123,9 +7128,13 @@ function chooseGomokuAiMove(board: Stone[][], color: PlayerColor, difficulty: Ai
     return null;
   }
   const opponent = getOppositeColor(color);
+  const forcedMove = chooseGomokuForcedMove(board, candidates, color, opponent, difficulty);
+  if (forcedMove) {
+    return forcedMove;
+  }
   const scored = candidates.map((point) => ({
     ...point,
-    score: scoreGomokuMove(board, point.row, point.col, color, opponent) + Math.random() * 0.4,
+    score: scoreGomokuMove(board, point.row, point.col, color, opponent, difficulty) + Math.random() * 0.25,
   }));
   return pickScoredPoint(scored, difficulty);
 }
@@ -7175,6 +7184,7 @@ function scoreGomokuMove(
   col: number,
   color: PlayerColor,
   opponent: PlayerColor,
+  difficulty: AiDifficultyId = "normal",
 ) {
   const ownBoard = cloneGomokuBoard(board);
   ownBoard[row][col] = color;
@@ -7183,21 +7193,151 @@ function scoreGomokuMove(
     return 1_000_000;
   }
 
-  let score = getGomokuPotentialScore(ownBoard, row, col, color) * 1.2;
+  const ownThreat = getGomokuThreatSummary(ownBoard, row, col, color);
+  let score =
+    getGomokuPotentialScore(ownBoard, row, col, color) * 1.2 +
+    scoreGomokuThreatSummary(ownThreat, "attack", difficulty);
   if (isLegalGomokuMove(board, row, col, opponent)) {
     const opponentBoard = cloneGomokuBoard(board);
     opponentBoard[row][col] = opponent;
     const opponentResult = evaluateGomokuResult(opponentBoard, row, col, opponent);
     if (opponentResult?.winner === opponent) {
-      score += 780_000;
+      score += 920_000;
     }
-    score += getGomokuPotentialScore(opponentBoard, row, col, opponent);
+    const opponentThreat = getGomokuThreatSummary(opponentBoard, row, col, opponent);
+    score +=
+      getGomokuPotentialScore(opponentBoard, row, col, opponent) * 1.05 +
+      scoreGomokuThreatSummary(opponentThreat, "defense", difficulty);
   }
 
   const center = (BOARD_SIZE - 1) / 2;
   const distanceFromCenter = Math.abs(row - center) + Math.abs(col - center);
   score += Math.max(0, 30 - distanceFromCenter * 2);
   return score;
+}
+
+function chooseGomokuForcedMove(
+  board: Stone[][],
+  candidates: BoardPoint[],
+  color: PlayerColor,
+  opponent: PlayerColor,
+  difficulty: AiDifficultyId,
+) {
+  const tactical = candidates
+    .map((point) => ({
+      ...point,
+      attack: evaluateGomokuTacticalMove(board, point.row, point.col, color),
+      defense: isLegalGomokuMove(board, point.row, point.col, opponent)
+        ? evaluateGomokuTacticalMove(board, point.row, point.col, opponent)
+        : 0,
+    }))
+    .sort((a, b) => Math.max(b.attack, b.defense) - Math.max(a.attack, a.defense));
+
+  const winningMove = tactical.find((point) => point.attack >= 1_000_000);
+  if (winningMove) {
+    return winningMove;
+  }
+
+  const blockLoss = tactical.find((point) => point.defense >= 1_000_000);
+  if (blockLoss) {
+    return blockLoss;
+  }
+
+  const ownOpenFour = tactical.find((point) => point.attack >= 620_000);
+  if (ownOpenFour) {
+    return ownOpenFour;
+  }
+
+  const blockOpenFour = tactical.find((point) => point.defense >= 600_000);
+  if (blockOpenFour) {
+    return blockOpenFour;
+  }
+
+  if (difficulty !== "beginner") {
+    const strongAttack = tactical.find((point) => point.attack >= 145_000);
+    const strongDefense = tactical.find((point) => point.defense >= 135_000);
+    return strongAttack ?? strongDefense ?? null;
+  }
+
+  return null;
+}
+
+function evaluateGomokuTacticalMove(board: Stone[][], row: number, col: number, color: PlayerColor) {
+  if (!isLegalGomokuMove(board, row, col, color)) {
+    return Number.NEGATIVE_INFINITY;
+  }
+  const nextBoard = cloneGomokuBoard(board);
+  nextBoard[row][col] = color;
+  const result = evaluateGomokuResult(nextBoard, row, col, color);
+  if (result?.winner === color) {
+    return 1_000_000;
+  }
+  const threat = getGomokuThreatSummary(nextBoard, row, col, color);
+  if (threat.openFour > 0) {
+    return 640_000;
+  }
+  if (threat.four > 0) {
+    return 320_000;
+  }
+  if (threat.openThree >= 2) {
+    return 180_000;
+  }
+  if (threat.openThree > 0) {
+    return 120_000;
+  }
+  if (threat.three >= 2) {
+    return 70_000;
+  }
+  return 0;
+}
+
+function getGomokuThreatSummary(board: Stone[][], row: number, col: number, color: PlayerColor): GomokuThreatSummary {
+  return DIRECTIONS.reduce<GomokuThreatSummary>(
+    (summary, [dr, dc]) => {
+      const forward = countDirection(board, row, col, dr, dc, color);
+      const backward = countDirection(board, row, col, -dr, -dc, color);
+      const length = 1 + forward + backward;
+      const forwardRow = row + dr * forward + dr;
+      const forwardCol = col + dc * forward + dc;
+      const backwardRow = row - dr * backward - dr;
+      const backwardCol = col - dc * backward - dc;
+      const openEnds =
+        Number(isInside(forwardRow, forwardCol) && board[forwardRow][forwardCol] === null) +
+        Number(isInside(backwardRow, backwardCol) && board[backwardRow][backwardCol] === null);
+
+      summary.maxLength = Math.max(summary.maxLength, length);
+      if (length >= 4 && openEnds === 2) {
+        summary.openFour += 1;
+      }
+      if (length >= 4 && openEnds >= 1) {
+        summary.four += 1;
+      }
+      if (length === 3 && openEnds === 2) {
+        summary.openThree += 1;
+      }
+      if (length === 3 && openEnds >= 1) {
+        summary.three += 1;
+      }
+      return summary;
+    },
+    { maxLength: 0, openFour: 0, four: 0, openThree: 0, three: 0 },
+  );
+}
+
+function scoreGomokuThreatSummary(
+  threat: GomokuThreatSummary,
+  intent: "attack" | "defense",
+  difficulty: AiDifficultyId,
+) {
+  const defenseMultiplier = intent === "defense" ? 1.08 : 1;
+  const difficultyMultiplier = difficulty === "hard" ? 1.22 : difficulty === "normal" ? 1.12 : 0.96;
+  return (
+    threat.openFour * 610_000 +
+    threat.four * 255_000 +
+    threat.openThree * 88_000 +
+    threat.three * 24_000 +
+    threat.maxLength ** 3 * 18
+  ) * defenseMultiplier * difficultyMultiplier;
 }
 
 function getGomokuPotentialScore(board: Stone[][], row: number, col: number, color: PlayerColor) {
@@ -7220,8 +7360,8 @@ function pickScoredPoint(points: ScoredPoint[], difficulty: AiDifficultyId): Boa
     difficulty === "hard"
       ? Math.min(2, sorted.length)
       : difficulty === "normal"
-        ? Math.min(5, sorted.length)
-        : Math.min(Math.max(8, Math.ceil(sorted.length * 0.35)), sorted.length);
+        ? Math.min(3, sorted.length)
+        : Math.min(Math.max(4, Math.ceil(sorted.length * 0.18)), sorted.length);
   const pool = sorted.slice(0, Math.max(1, windowSize));
   return pool[Math.floor(Math.random() * pool.length)];
 }
@@ -7262,8 +7402,8 @@ function chooseChessAiMove(game: Chess, aiColor: Color, difficulty: AiDifficulty
     difficulty === "hard"
       ? Math.min(2, sorted.length)
       : difficulty === "normal"
-        ? Math.min(6, sorted.length)
-        : Math.min(Math.max(8, Math.ceil(sorted.length * 0.45)), sorted.length);
+        ? Math.min(4, sorted.length)
+        : Math.min(Math.max(6, Math.ceil(sorted.length * 0.25)), sorted.length);
   return sorted[Math.floor(Math.random() * Math.max(1, windowSize))];
 }
 
@@ -7283,7 +7423,43 @@ function scoreChessMove(gameAfterMove: Chess, move: Move, aiColor: Color) {
     score += 75;
   }
   score += getChessCenterBonus(move.to);
+  score -= getChessOpponentReplyRisk(gameAfterMove, aiColor);
   return score;
+}
+
+function getChessOpponentReplyRisk(gameAfterMove: Chess, aiColor: Color) {
+  if (gameAfterMove.isGameOver()) {
+    return 0;
+  }
+
+  const replies = gameAfterMove.moves({ verbose: true }) as Move[];
+  return replies.reduce((risk, reply) => {
+    const nextGame = cloneChessGame(gameAfterMove);
+    try {
+      const promotion = reply.isPromotion() ? "q" : reply.promotion;
+      const applied = nextGame.move({ from: reply.from, to: reply.to, promotion });
+      if (!applied) {
+        return risk;
+      }
+      if (nextGame.isCheckmate()) {
+        return Math.max(risk, 900_000);
+      }
+      let replyRisk = 0;
+      if (applied.captured) {
+        replyRisk += CHESS_PIECE_VALUES[applied.captured] * 1.55;
+      }
+      if (nextGame.isCheck()) {
+        replyRisk += 65;
+      }
+      const materialSwing = evaluateChessMaterial(nextGame, aiColor) - evaluateChessMaterial(gameAfterMove, aiColor);
+      if (materialSwing < 0) {
+        replyRisk += Math.abs(materialSwing) * 0.9;
+      }
+      return Math.max(risk, replyRisk);
+    } catch {
+      return risk;
+    }
+  }, 0);
 }
 
 function evaluateChessMaterial(game: Chess, aiColor: Color) {
@@ -7374,7 +7550,20 @@ function scoreBadukMove(board: Stone[][], state: BadukRoomState, row: number, co
   const centerBonus = Math.max(0, 12 - (Math.abs(row - center) + Math.abs(col - center)) * 2);
   const adjacentBonus = countAdjacentStones(board, row, col, color) * 8;
   const cutBonus = countAdjacentStones(board, row, col, opponent) * 4;
-  return ownDelta * 22 - opponentDelta * 18 + applied.captures * 180 + group.liberties.size * 9 + centerBonus + adjacentBonus + cutBonus;
+  const selfAtariPenalty =
+    group.liberties.size <= 1 && applied.captures === 0 ? 240 : group.liberties.size === 2 ? 34 : 0;
+  const pressureBonus = getBadukPressureBonus(applied.board, row, col, opponent);
+  return (
+    ownDelta * 24 -
+    opponentDelta * 20 +
+    applied.captures * 220 +
+    group.liberties.size * 10 +
+    pressureBonus +
+    centerBonus +
+    adjacentBonus +
+    cutBonus -
+    selfAtariPenalty
+  );
 }
 
 function countAdjacentStones(board: Stone[][], row: number, col: number, color: PlayerColor) {
@@ -7382,6 +7571,30 @@ function countAdjacentStones(board: Stone[][], row: number, col: number, color: 
     const nextRow = row + dr;
     const nextCol = col + dc;
     return count + Number(isInsideBoard(board, nextRow, nextCol) && board[nextRow][nextCol] === color);
+  }, 0);
+}
+
+function getBadukPressureBonus(board: Stone[][], row: number, col: number, opponent: PlayerColor) {
+  const checked = new Set<string>();
+  return ORTHOGONAL_DIRECTIONS.reduce((bonus, [dr, dc]) => {
+    const nextRow = row + dr;
+    const nextCol = col + dc;
+    if (!isInsideBoard(board, nextRow, nextCol) || board[nextRow][nextCol] !== opponent) {
+      return bonus;
+    }
+    const group = getBadukGroup(board, nextRow, nextCol);
+    const key = group.stones.map((stone) => `${stone.row}:${stone.col}`).sort().join("|");
+    if (checked.has(key)) {
+      return bonus;
+    }
+    checked.add(key);
+    if (group.liberties.size <= 1) {
+      return bonus + 160;
+    }
+    if (group.liberties.size === 2) {
+      return bonus + 48;
+    }
+    return bonus;
   }, 0);
 }
 

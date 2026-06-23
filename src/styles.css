@@ -1295,15 +1295,15 @@ body {
 .ai-practice-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .ai-level-card {
   display: grid;
-  min-height: 124px;
+  min-height: 108px;
   align-content: start;
-  gap: 8px;
-  padding: 12px;
+  gap: 5px;
+  padding: 11px 12px;
   border: 1px solid rgba(244, 239, 228, 0.1);
   border-radius: 8px;
   background:
@@ -1349,15 +1349,13 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 22px;
+  gap: 6px;
+  min-height: 17px;
 }
 
 .ai-level-card span i {
-  display: inline-flex;
+  display: block;
   min-width: 0;
-  align-items: center;
-  gap: 6px;
   overflow: hidden;
   font-style: normal;
   text-overflow: ellipsis;
@@ -1366,13 +1364,18 @@ body {
 
 .ai-level-card span b {
   display: inline-grid;
-  width: 19px;
-  height: 19px;
+  width: 16px;
+  height: 16px;
   flex: 0 0 auto;
   place-items: center;
   border: 1px solid rgba(215, 180, 106, 0.22);
   border-radius: 999px;
   background: rgba(215, 180, 106, 0.06);
+}
+
+.ai-level-card span b:empty {
+  border-color: transparent;
+  background: transparent;
 }
 
 .ai-level-card span svg {
@@ -1381,16 +1384,17 @@ body {
 
 .ai-level-card strong {
   color: #fff4d8;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
+  line-height: 1.18;
   text-align: left;
 }
 
 .ai-level-card p {
   margin: 0;
   color: rgba(244, 239, 228, 0.58);
-  font-size: 0.77rem;
+  font-size: 0.75rem;
   font-weight: 800;
-  line-height: 1.45;
+  line-height: 1.34;
   text-align: left;
 }
 
