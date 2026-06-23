@@ -356,6 +356,10 @@ body {
   animation: noticePop 180ms ease both;
 }
 
+.activity-popover {
+  width: min(390px, calc(100vw - 28px));
+}
+
 .notification-heading,
 .notification-section-title,
 .notification-row {
@@ -406,6 +410,145 @@ body {
 .notification-section {
   display: grid;
   gap: 7px;
+}
+
+.activity-tabs {
+  display: grid;
+  grid-template-columns: 0.72fr 0.82fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.activity-tabs button,
+.activity-summary-grid button,
+.activity-panel-action,
+.activity-message-row {
+  border: 1px solid rgba(215, 180, 106, 0.16);
+  border-radius: 8px;
+  color: rgba(255, 244, 216, 0.86);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    transform 180ms ease;
+}
+
+.activity-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.activity-tabs button.active,
+.activity-tabs button:hover,
+.activity-summary-grid button:hover,
+.activity-panel-action:hover,
+.activity-message-row:hover {
+  border-color: rgba(215, 180, 106, 0.38);
+  background: linear-gradient(180deg, rgba(215, 180, 106, 0.13), rgba(215, 180, 106, 0.05));
+}
+
+.activity-tabs button span {
+  display: inline-grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: #171411;
+  background: linear-gradient(180deg, #f2d78e, #caa154);
+  font-size: 0.6rem;
+  font-weight: 1000;
+  line-height: 1;
+}
+
+.activity-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.activity-summary-grid button {
+  display: grid;
+  min-height: 76px;
+  justify-items: start;
+  gap: 3px;
+  padding: 10px;
+  text-align: left;
+}
+
+.activity-summary-grid svg {
+  color: var(--gold);
+}
+
+.activity-summary-grid strong {
+  color: #fff4d8;
+  font-size: 1.36rem;
+  line-height: 1;
+}
+
+.activity-summary-grid span {
+  color: rgba(244, 239, 228, 0.58);
+  font-size: 0.7rem;
+  font-weight: 900;
+}
+
+.activity-message-row {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 10px;
+  text-align: left;
+}
+
+.activity-message-row span,
+.activity-message-row p {
+  overflow: hidden;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-message-row span {
+  color: rgba(244, 239, 228, 0.48);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.activity-message-row strong {
+  overflow: hidden;
+  color: #fff4d8;
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-message-row p {
+  color: rgba(244, 239, 228, 0.66);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.activity-panel-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  color: #171411;
+  background: linear-gradient(180deg, #f0d99d, #cda65b);
+  font-size: 0.74rem;
+  font-weight: 1000;
 }
 
 .notification-row {
@@ -472,6 +615,13 @@ body {
 .notification-section-title,
 .notification-main span,
 .notification-empty,
+.activity-tabs button,
+.activity-summary-grid span,
+.activity-message-row span,
+.activity-message-row p,
+.activity-panel-action,
+.profile-save-state,
+.profile-management-popover button,
 .profile-login-note,
 .profile-note,
 .leaderboard-empty span,
@@ -2658,10 +2808,13 @@ body {
 .moderation-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   gap: 7px;
+  position: relative;
 }
 
 .profile-actions button,
+.profile-save-state,
 .moderation-actions button {
   display: inline-flex;
   align-items: center;
@@ -2683,6 +2836,13 @@ body {
     background 180ms ease;
 }
 
+.profile-save-state {
+  cursor: default;
+  color: rgba(191, 232, 197, 0.86);
+  background: linear-gradient(180deg, rgba(121, 182, 129, 0.1), rgba(121, 182, 129, 0.045));
+  border-color: rgba(121, 182, 129, 0.18);
+}
+
 .profile-actions button:hover,
 .moderation-actions button:hover {
   border-color: rgba(215, 180, 106, 0.38);
@@ -2701,6 +2861,46 @@ body {
 .profile-actions button.secondary {
   border-color: rgba(204, 106, 95, 0.22);
   color: #f0b4ad;
+}
+
+.profile-management-menu {
+  position: relative;
+  min-width: 0;
+}
+
+.profile-management-trigger {
+  width: 100%;
+}
+
+.profile-management-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 18;
+  display: grid;
+  width: min(220px, calc(100vw - 34px));
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid rgba(215, 180, 106, 0.22);
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(41, 31, 22, 0.98), rgba(20, 15, 12, 0.98)),
+    var(--panel);
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.48);
+  animation: noticePop 160ms ease both;
+}
+
+.profile-management-popover button {
+  justify-content: flex-start;
+  min-height: 34px;
+  width: 100%;
+  color: rgba(255, 244, 216, 0.88);
+}
+
+.profile-management-popover button.danger {
+  border-color: rgba(204, 106, 95, 0.28);
+  color: #f0b4ad;
+  background: linear-gradient(180deg, rgba(204, 106, 95, 0.1), rgba(204, 106, 95, 0.045));
 }
 
 .profile-actions .friend-list-button {
@@ -6167,8 +6367,7 @@ body {
   }
 
   .top-auth .connection-dot,
-  .top-auth .notification-menu,
-  .top-auth .mailbox-trigger {
+  .top-auth .notification-menu {
     justify-self: stretch;
   }
 

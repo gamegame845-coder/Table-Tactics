@@ -48,6 +48,7 @@ type PlayerColor = "black" | "white";
 type MatchWinner = PlayerColor | "draw";
 type Stone = PlayerColor | null;
 type AuthProviderId = "kakao" | "discord" | "google";
+type ActivityTab = "overview" | "messages" | "friends";
 
 type AuthProvider = {
   id: AuthProviderId;
@@ -735,13 +736,10 @@ function App() {
           </span>
           {online.authenticated ? (
             <>
-              <NotificationMenu
+              <ActivityCenterButton
                 online={online}
                 onOpenProfile={openProfile}
-              />
-              <MailboxButton
-                online={online}
-                onOpen={() => setMailboxOpen(true)}
+                onOpenMailbox={() => setMailboxOpen(true)}
               />
               <button
                 className="nav-profile"
@@ -1725,6 +1723,8 @@ function ProfilePanel({
 }) {
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const showNicknameSave = nicknameDirty || Boolean(online.user?.needsNicknameSetup);
   return (
     <section className="profile-panel rank-panel" style={{ "--tier": currentTier.accent } as React.CSSProperties}>
       <div className="rank-heading">
@@ -1746,25 +1746,68 @@ function ProfilePanel({
             />
           </label>
           <div className="profile-actions">
-            <button
-              onClick={() => void online.saveNickname()}
-              disabled={!nicknameDirty || (!online.user?.canChangeNickname && !online.user?.needsNicknameSetup)}
-            >
-              <UserPen size={15} />
-              저장
-            </button>
-            <button className="secondary" onClick={() => online.user && onOpenProfile(online.user.id)}>
-              <UserRound size={15} />
-              내 프로필
-            </button>
-            <button className="friend-list-button" type="button" onClick={onOpenFriends}>
-              <Users size={15} />
-              친구 목록
-            </button>
-            <button className="account-delete-button" type="button" onClick={onDeleteAccount}>
-              <Trash2 size={15} />
-              탈퇴
-            </button>
+            {showNicknameSave ? (
+              <button
+                onClick={() => void online.saveNickname()}
+                disabled={!nicknameDirty || (!online.user?.canChangeNickname && !online.user?.needsNicknameSetup)}
+              >
+                <UserPen size={15} />
+                저장
+              </button>
+            ) : (
+              <span className="profile-save-state">
+                <Check size={14} />
+                저장됨
+              </span>
+            )}
+            <div className="profile-management-menu">
+              <button
+                className="profile-management-trigger"
+                type="button"
+                onClick={() => setProfileMenuOpen((current) => !current)}
+                aria-expanded={profileMenuOpen}
+              >
+                <UserRound size={15} />
+                프로필 관리
+              </button>
+              {profileMenuOpen && (
+                <div className="profile-management-popover" role="menu" aria-label="프로필 관리">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (online.user) {
+                        onOpenProfile(online.user.id);
+                      }
+                      setProfileMenuOpen(false);
+                    }}
+                  >
+                    <UserRound size={15} />
+                    내 프로필
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenFriends();
+                      setProfileMenuOpen(false);
+                    }}
+                  >
+                    <Users size={15} />
+                    친구 목록
+                  </button>
+                  <button
+                    className="danger"
+                    type="button"
+                    onClick={() => {
+                      onDeleteAccount();
+                      setProfileMenuOpen(false);
+                    }}
+                  >
+                    <Trash2 size={15} />
+                    계정 탈퇴
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
           {!online.user?.needsNicknameSetup && !online.user?.canChangeNickname && online.user?.nextNicknameChangeAt && (
             <div className="profile-note">
@@ -2929,125 +2972,201 @@ function getAuthProviderLabel(provider: AuthProvider) {
   return provider.label;
 }
 
-function NotificationMenu({
-  online,
-  onOpenProfile,
-}: {
-  online: OnlineClient;
-  onOpenProfile: (profileId: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const notificationCount = online.friendRequests.length;
-
-  function toggleOpen() {
-    setOpen((current) => !current);
-  }
-
-  return (
-    <div className="notification-menu">
-      <button
-        type="button"
-        className={`notification-trigger ${notificationCount > 0 ? "has-items" : ""}`}
-        onClick={toggleOpen}
-        aria-expanded={open}
-        aria-label="알림 확인"
-        title="알림"
-      >
-        <Bell size={17} />
-        {notificationCount > 0 && <span>{notificationCount > 99 ? "99+" : notificationCount}</span>}
-      </button>
-      {open && (
-        <div className="notification-popover" role="dialog" aria-label="알림">
-          <div className="notification-heading">
-            <div>
-              <span>Notifications</span>
-              <strong>알림</strong>
-            </div>
-            <button type="button" onClick={() => setOpen(false)}>
-              닫기
-            </button>
-          </div>
-
-          <div className="notification-section">
-            <div className="notification-section-title">
-              <UserPlus size={15} />
-              친구요청
-            </div>
-            {online.friendRequests.length > 0 ? (
-              online.friendRequests.slice(0, 5).map((profile) => (
-                <div
-                  className="notification-row"
-                  key={profile.id}
-                  style={{ "--tier": profile.primaryTier?.accent ?? "#d7b46a" } as React.CSSProperties}
-                >
-                  <button
-                    type="button"
-                    className="notification-main"
-                    onClick={() => {
-                      setOpen(false);
-                      onOpenProfile(profile.id);
-                    }}
-                  >
-                    <strong>{profile.nickname}</strong>
-                    <span>
-                      <InlineTierName name={profile.primaryTier?.name ?? "Unranked"} /> · 친구요청
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="notification-action"
-                    onClick={() => void online.sendFriendRequest(profile.id).catch(() => {})}
-                  >
-                    수락
-                  </button>
-                </div>
-              ))
-            ) : (
-              <div className="notification-empty">새 친구요청이 없습니다.</div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function MailboxButton({
-  online,
-  onOpen,
-}: {
-  online: OnlineClient;
-  onOpen: () => void;
-}) {
+function useDirectMessageUnreadState(online: OnlineClient) {
   const storageKey = `tt_messages_seen_at:${online.playerId || "guest"}`;
   const [seenAt, setSeenAt] = useState(() => Number(window.localStorage.getItem(storageKey) ?? 0));
-  const unreadCount = online.directMessages.filter(
-    (message) => message.receiverUserId === online.playerId && new Date(message.createdAt).getTime() > seenAt,
-  ).length;
 
   useEffect(() => {
     const nextSeenAt = Number(window.localStorage.getItem(storageKey) ?? 0);
     setSeenAt(Number.isFinite(nextSeenAt) ? nextSeenAt : 0);
   }, [storageKey]);
 
-  function openMailbox() {
+  const unreadCount = online.directMessages.filter(
+    (message) => message.receiverUserId === online.playerId && new Date(message.createdAt).getTime() > seenAt,
+  ).length;
+
+  const markSeen = useCallback(() => {
     const now = Date.now();
     setSeenAt(now);
     window.localStorage.setItem(storageKey, String(now));
-    onOpen();
+  }, [storageKey]);
+
+  return { markSeen, unreadCount };
+}
+
+function ActivityCenterButton({
+  online,
+  onOpenProfile,
+  onOpenMailbox,
+}: {
+  online: OnlineClient;
+  onOpenProfile: (profileId: string) => void;
+  onOpenMailbox: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<ActivityTab>("overview");
+  const { markSeen, unreadCount } = useDirectMessageUnreadState(online);
+  const friendRequestCount = online.friendRequests.length;
+  const activityCount = friendRequestCount + unreadCount;
+  const recentMessages = online.directMessages.slice().reverse().slice(0, 4);
+
+  function toggleOpen() {
+    setOpen((current) => !current);
+  }
+
+  function selectTab(tab: ActivityTab) {
+    setActiveTab(tab);
+    if (tab === "messages") {
+      markSeen();
+    }
+  }
+
+  function openMailbox() {
+    markSeen();
+    setOpen(false);
+    onOpenMailbox();
   }
 
   return (
-    <button
-      type="button"
-      className={`notification-trigger mailbox-trigger ${unreadCount > 0 ? "has-items" : ""}`}
-      onClick={openMailbox}
-      aria-label="쪽지함 열기"
-      title="쪽지함"
-    >
-      <Mail size={17} />
-      {unreadCount > 0 && <span>{unreadCount > 99 ? "99+" : unreadCount}</span>}
-    </button>
+    <div className="notification-menu activity-center">
+      <button
+        type="button"
+        className={`notification-trigger activity-trigger ${activityCount > 0 ? "has-items" : ""}`}
+        onClick={toggleOpen}
+        aria-expanded={open}
+        aria-label="활동 확인"
+        title="활동"
+      >
+        <Bell size={17} />
+        {activityCount > 0 && <span>{activityCount > 99 ? "99+" : activityCount}</span>}
+      </button>
+      {open && (
+        <div className="notification-popover activity-popover" role="dialog" aria-label="활동">
+          <div className="notification-heading">
+            <div>
+              <span>Activity</span>
+              <strong>활동</strong>
+            </div>
+            <button type="button" onClick={() => setOpen(false)}>
+              닫기
+            </button>
+          </div>
+
+          <div className="activity-tabs" role="tablist" aria-label="활동 종류">
+            <button
+              type="button"
+              className={activeTab === "overview" ? "active" : ""}
+              onClick={() => selectTab("overview")}
+            >
+              전체
+            </button>
+            <button
+              type="button"
+              className={activeTab === "messages" ? "active" : ""}
+              onClick={() => selectTab("messages")}
+            >
+              쪽지
+              {unreadCount > 0 && <span>{unreadCount > 9 ? "9+" : unreadCount}</span>}
+            </button>
+            <button
+              type="button"
+              className={activeTab === "friends" ? "active" : ""}
+              onClick={() => selectTab("friends")}
+            >
+              친구 요청
+              {friendRequestCount > 0 && <span>{friendRequestCount > 9 ? "9+" : friendRequestCount}</span>}
+            </button>
+          </div>
+
+          {activeTab === "overview" && (
+            <div className="notification-section">
+              <div className="activity-summary-grid">
+                <button type="button" onClick={() => selectTab("messages")}>
+                  <Mail size={16} />
+                  <strong>{unreadCount}</strong>
+                  <span>읽지 않은 쪽지</span>
+                </button>
+                <button type="button" onClick={() => selectTab("friends")}>
+                  <UserPlus size={16} />
+                  <strong>{friendRequestCount}</strong>
+                  <span>친구 요청</span>
+                </button>
+              </div>
+              {activityCount === 0 && <div className="notification-empty">새 활동이 없습니다.</div>}
+            </div>
+          )}
+
+          {activeTab === "messages" && (
+            <div className="notification-section">
+              <div className="notification-section-title">
+                <Mail size={15} />
+                쪽지
+              </div>
+              {recentMessages.length > 0 ? (
+                recentMessages.map((message) => {
+                  const sent = message.senderUserId === online.playerId;
+                  const otherNickname = sent ? message.receiverNickname : message.senderNickname;
+                  return (
+                    <button className="activity-message-row" type="button" key={message.id} onClick={openMailbox}>
+                      <span>{sent ? "보냄" : "받음"} · {formatChatTime(message.createdAt)}</span>
+                      <strong>{otherNickname}</strong>
+                      <p>{message.body}</p>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="notification-empty">아직 주고받은 쪽지가 없습니다.</div>
+              )}
+              <button className="activity-panel-action" type="button" onClick={openMailbox}>
+                <Mail size={15} />
+                쪽지함 열기
+              </button>
+            </div>
+          )}
+
+          {activeTab === "friends" && (
+            <div className="notification-section">
+              <div className="notification-section-title">
+                <UserPlus size={15} />
+                친구 요청
+              </div>
+              {online.friendRequests.length > 0 ? (
+                online.friendRequests.slice(0, 5).map((profile) => (
+                  <div
+                    className="notification-row"
+                    key={profile.id}
+                    style={{ "--tier": profile.primaryTier?.accent ?? "#d7b46a" } as React.CSSProperties}
+                  >
+                    <button
+                      type="button"
+                      className="notification-main"
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenProfile(profile.id);
+                      }}
+                    >
+                      <strong>{profile.nickname}</strong>
+                      <span>
+                        <InlineTierName name={profile.primaryTier?.name ?? "Unranked"} /> · 친구 요청
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="notification-action"
+                      onClick={() => void online.sendFriendRequest(profile.id).catch(() => {})}
+                    >
+                      수락
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="notification-empty">새 친구 요청이 없습니다.</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
