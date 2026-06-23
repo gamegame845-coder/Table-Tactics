@@ -459,12 +459,12 @@ const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
 const PRO_LIMIT = 1;
 const POINT_LABEL = "LP";
-const SITE_EFFECT_VOLUME = 0.3;
-const SITE_EFFECT_VOICE_VOLUME = 0.18;
-const MATCH_END_EFFECT_VOLUME = 0.44;
-const MATCH_END_VOICE_VOLUME = 0.26;
-const CHAT_NOTIFICATION_VOLUME = 0.24;
-const MAX_PENDING_AUDIO_PLAYS = 6;
+const SITE_EFFECT_VOLUME = 0.42;
+const SITE_EFFECT_VOICE_VOLUME = 0.26;
+const MATCH_END_EFFECT_VOLUME = 0.58;
+const MATCH_END_VOICE_VOLUME = 0.36;
+const CHAT_NOTIFICATION_VOLUME = 0.34;
+const MAX_PENDING_AUDIO_PLAYS = 12;
 const ROOM_RECONNECT_VIEW_GRACE_MS = 17_000;
 const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
   { id: "kakao", label: "Kakao", configured: true },
@@ -5300,6 +5300,7 @@ function getTierOrder(name: string) {
 
 let siteAudioContext: AudioContext | null = null;
 let pendingSiteAudioPlays: Array<(context: AudioContext) => void> = [];
+let siteAudioResumePromise: Promise<void> | null = null;
 
 function useSiteAudioUnlock() {
   useEffect(() => {
@@ -5308,22 +5309,22 @@ function useSiteAudioUnlock() {
       if (!context) {
         return;
       }
-      if (context.state === "suspended") {
-        void context.resume().then(flushPendingSiteAudioPlays).catch(() => {});
-        return;
-      }
-      flushPendingSiteAudioPlays();
+      resumeSiteAudioContext(context);
     };
     const options: AddEventListenerOptions = { passive: true };
 
     window.addEventListener("pointerdown", unlock, options);
     window.addEventListener("touchstart", unlock, options);
     window.addEventListener("keydown", unlock);
+    window.addEventListener("focus", unlock);
+    document.addEventListener("visibilitychange", unlock);
 
     return () => {
       window.removeEventListener("pointerdown", unlock, options);
       window.removeEventListener("touchstart", unlock, options);
       window.removeEventListener("keydown", unlock);
+      window.removeEventListener("focus", unlock);
+      document.removeEventListener("visibilitychange", unlock);
     };
   }, []);
 }
@@ -5340,9 +5341,6 @@ function getSiteAudioContext() {
     if (!siteAudioContext || siteAudioContext.state === "closed") {
       siteAudioContext = new AudioContextClass();
     }
-    if (siteAudioContext.state === "suspended") {
-      void siteAudioContext.resume().catch(() => {});
-    }
     return siteAudioContext;
   } catch {
     return null;
@@ -5350,10 +5348,17 @@ function getSiteAudioContext() {
 }
 
 function playWithSiteAudioContext(context: AudioContext, play: (context: AudioContext) => void) {
+  if (context.state !== "running") {
+    queuePendingSiteAudioPlay(play);
+    resumeSiteAudioContext(context);
+    return;
+  }
+
   try {
     play(context);
   } catch {
-    // Browsers can block audio until a user gesture; silently skip in that case.
+    queuePendingSiteAudioPlay(play);
+    resumeSiteAudioContext(context);
   }
 }
 
@@ -5372,6 +5377,25 @@ function flushPendingSiteAudioPlays() {
   plays.forEach((play) => playWithSiteAudioContext(context, play));
 }
 
+function resumeSiteAudioContext(context: AudioContext) {
+  if (context.state === "running") {
+    flushPendingSiteAudioPlays();
+    return;
+  }
+  if (context.state !== "suspended") {
+    return;
+  }
+  siteAudioResumePromise ??= context
+    .resume()
+    .then(() => {
+      siteAudioResumePromise = null;
+      flushPendingSiteAudioPlays();
+    })
+    .catch(() => {
+      siteAudioResumePromise = null;
+    });
+}
+
 function runWithSiteAudioContext(play: (context: AudioContext) => void) {
   const context = getSiteAudioContext();
   if (!context) {
@@ -5385,7 +5409,7 @@ function runWithSiteAudioContext(play: (context: AudioContext) => void) {
   }
 
   queuePendingSiteAudioPlay(play);
-  void context.resume().then(flushPendingSiteAudioPlays).catch(() => {});
+  resumeSiteAudioContext(context);
 }
 
 function useMatchEndSound(result: MatchResult | null, playerSide: PlayerColor, scope: string) {
@@ -5477,8 +5501,11 @@ function playTableMoveSound() {
   runWithSiteAudioContext((context) => {
     const now = context.currentTime + 0.006;
     const oscillator = context.createOscillator();
+    const tapOscillator = context.createOscillator();
     const gain = context.createGain();
+    const tapGain = context.createGain();
     const filter = context.createBiquadFilter();
+    const tapFilter = context.createBiquadFilter();
 
     oscillator.type = "triangle";
     oscillator.frequency.setValueAtTime(170, now);
@@ -5489,11 +5516,26 @@ function playTableMoveSound() {
     gain.gain.exponentialRampToValueAtTime(SITE_EFFECT_VOLUME, now + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
 
+    tapOscillator.type = "square";
+    tapOscillator.frequency.setValueAtTime(620, now);
+    tapOscillator.frequency.exponentialRampToValueAtTime(420, now + 0.035);
+    tapFilter.type = "bandpass";
+    tapFilter.frequency.setValueAtTime(760, now);
+    tapFilter.Q.setValueAtTime(1.4, now);
+    tapGain.gain.setValueAtTime(0.0001, now);
+    tapGain.gain.exponentialRampToValueAtTime(SITE_EFFECT_VOLUME * 0.18, now + 0.004);
+    tapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+
     oscillator.connect(filter);
     filter.connect(gain);
     gain.connect(context.destination);
+    tapOscillator.connect(tapFilter);
+    tapFilter.connect(tapGain);
+    tapGain.connect(context.destination);
     oscillator.start(now);
+    tapOscillator.start(now);
     oscillator.stop(now + 0.095);
+    tapOscillator.stop(now + 0.05);
   });
 }
 
