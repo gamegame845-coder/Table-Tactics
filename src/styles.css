@@ -1166,7 +1166,7 @@ body {
   grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
   align-items: stretch;
   gap: 16px;
-  min-height: 176px;
+  min-height: 206px;
   padding: clamp(18px, 2.6vw, 28px);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1179,6 +1179,9 @@ body {
 }
 
 .lobby-hero h1 {
+  display: flex;
+  min-height: 2.08em;
+  align-items: flex-end;
   max-width: 760px;
   margin: 6px 0 12px;
   color: #fff4d8;
@@ -1189,6 +1192,7 @@ body {
 }
 
 .lobby-hero p {
+  min-height: 3.1em;
   max-width: 720px;
   margin: 0;
   color: rgba(244, 239, 228, 0.68);
@@ -1391,6 +1395,19 @@ body {
   background: rgba(215, 180, 106, 0.065);
   font-size: 0.82rem;
   font-weight: 950;
+  cursor: pointer;
+  transition:
+    border-color 180ms ease,
+    filter 180ms ease,
+    transform 180ms ease,
+    background 180ms ease;
+}
+
+.ai-practice-button:not(:disabled):hover {
+  border-color: rgba(215, 180, 106, 0.44);
+  background: rgba(215, 180, 106, 0.11);
+  filter: brightness(1.04);
+  transform: translateY(-1px);
 }
 
 .ai-practice-button:disabled {
@@ -6435,14 +6452,17 @@ body {
   }
 
   .lobby-hero {
+    min-height: auto;
     padding: 18px 14px;
   }
 
   .lobby-hero h1 {
+    min-height: auto;
     font-size: clamp(1.45rem, 7vw, 2.12rem);
   }
 
   .lobby-hero p {
+    min-height: auto;
     font-size: 0.86rem;
   }
 

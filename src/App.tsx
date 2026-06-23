@@ -48,6 +48,7 @@ type ProfileRecordScope = "total" | "casual" | "ranked";
 type PlayerColor = "black" | "white";
 type MatchWinner = PlayerColor | "draw";
 type Stone = PlayerColor | null;
+type AiDifficultyId = "beginner" | "normal" | "hard";
 type AuthProviderId = "kakao" | "discord" | "google";
 type ActivityTab = "overview" | "messages" | "friends";
 
@@ -426,6 +427,15 @@ type BadukRoomState = {
   captures: Record<PlayerColor, number>;
   komi: number;
   passCount: number;
+  previousBoardKey?: string | null;
+};
+
+type AiMatchConfig = {
+  id: string;
+  category: GameCategory;
+  difficulty: AiDifficultyId;
+  playerSide: PlayerColor;
+  startedAt: number;
 };
 
 type PendingPromotion = {
@@ -434,15 +444,38 @@ type PendingPromotion = {
   color: Color;
 };
 
+type BoardPoint = {
+  row: number;
+  col: number;
+};
+
+type ScoredPoint = BoardPoint & {
+  score: number;
+};
+
+type ScoredChessMove = {
+  from: Square;
+  to: Square;
+  promotion?: PieceSymbol;
+  score: number;
+};
+
 const GAME_CATEGORIES: GameCategory[] = ["gomoku", "chess", "baduk"];
 const BOARD_SIZE = 15;
 const BADUK_BOARD_SIZE = 9;
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+const BADUK_KOMI = 5.5;
 const DIRECTIONS = [
   [1, 0],
   [0, 1],
   [1, 1],
   [1, -1],
+] as const;
+const ORTHOGONAL_DIRECTIONS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
 ] as const;
 
 const TIERS: Tier[] = [
@@ -531,6 +564,15 @@ const PIECE_NAMES: Record<PieceSymbol, string> = {
   k: "킹",
 };
 
+const CHESS_PIECE_VALUES: Record<PieceSymbol, number> = {
+  p: 100,
+  n: 320,
+  b: 330,
+  r: 500,
+  q: 900,
+  k: 0,
+};
+
 function App() {
   const [category, setCategory] = useState<GameCategory>("gomoku");
   const [mode, setMode] = useState<MatchMode>("casual");
@@ -543,6 +585,7 @@ function App() {
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [accountDeleteOpen, setAccountDeleteOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(() => isPrivacyPolicyPath());
+  const [activeAiMatch, setActiveAiMatch] = useState<AiMatchConfig | null>(null);
   const online = useOnlineClient();
   useSiteAudioUnlock();
 
@@ -579,13 +622,14 @@ function App() {
   const activeOpponent = activeOnlineRoom && !isSpectatingRoom ? activeOnlineRoom.players[activeOpponentColor] : null;
   const nicknameDirty = online.user ? online.playerName.trim() !== online.user.nickname : false;
   const visibleCasualRooms = online.casualRooms[category];
-  const selectionLocked = Boolean(activeOnlineRoom) || online.queueStatus !== "idle";
+  const selectionLocked = Boolean(activeOnlineRoom || activeAiMatch) || online.queueStatus !== "idle";
   const activeQueueCategory = online.queueCategory ?? category;
   const showRankedQueueModal =
     !activeOnlineRoom && online.queueStatus === "waiting" && online.queueMode === "ranked";
 
   useEffect(() => {
     if (online.room) {
+      setActiveAiMatch(null);
       setCategory(online.room.category);
       setMode(online.room.mode);
       setProfileId(null);
@@ -655,6 +699,7 @@ function App() {
   }
 
   function goHome() {
+    setActiveAiMatch(null);
     setProfileId(null);
     setMessageTarget(null);
     setFriendListOpen(false);
@@ -671,6 +716,29 @@ function App() {
 
   function applyRankedResult(_winner: MatchWinner) {
     // Ranked results are applied by the server after online matches finish.
+  }
+
+  function startAiMatch(nextCategory: GameCategory, difficulty: AiDifficultyId) {
+    if (!online.authenticated) {
+      setAuthDialogOpen(true);
+      return;
+    }
+
+    const nextPlayerSide: PlayerColor = Math.random() < 0.5 ? "black" : "white";
+    setCategory(nextCategory);
+    setMode("ai");
+    setProfileId(null);
+    setActiveAiMatch({
+      id: `ai-${nextCategory}-${difficulty}-${Date.now()}`,
+      category: nextCategory,
+      difficulty,
+      playerSide: nextPlayerSide,
+      startedAt: Date.now(),
+    });
+  }
+
+  function leaveAiMatch() {
+    setActiveAiMatch(null);
   }
 
   return (
@@ -783,7 +851,7 @@ function App() {
         <AuthProviderDialog online={online} onClose={() => setAuthDialogOpen(false)} />
       )}
 
-      <main className={`arena ${activeOnlineRoom ? "match-arena" : "lobby-arena"}`}>
+      <main className={`arena ${activeOnlineRoom || activeAiMatch ? "match-arena" : "lobby-arena"}`}>
         {activeOnlineRoom ? (
           <>
             <div className="match-kicker">
@@ -859,6 +927,47 @@ function App() {
               />
             )}
           </>
+        ) : activeAiMatch ? (
+          <>
+            <div className="match-kicker">
+              <div>
+                <span>AI 연습전</span>
+                <strong>{getCategoryLabel(activeAiMatch.category)} AI 대국</strong>
+              </div>
+            </div>
+
+            {activeAiMatch.category === "gomoku" ? (
+              <GomokuGame
+                mode="ai"
+                playerSide={activeAiMatch.playerSide}
+                onlineRoom={null}
+                online={online}
+                onRankedResult={applyRankedResult}
+                aiMatch={activeAiMatch}
+                onReturnToLobby={leaveAiMatch}
+              />
+            ) : activeAiMatch.category === "chess" ? (
+              <ChessGame
+                mode="ai"
+                playerSide={activeAiMatch.playerSide}
+                onlineRoom={null}
+                online={online}
+                onRankedResult={applyRankedResult}
+                aiMatch={activeAiMatch}
+                onReturnToLobby={leaveAiMatch}
+              />
+            ) : (
+              <BadukGame
+                mode="ai"
+                playerSide={activeAiMatch.playerSide}
+                onlineRoom={null}
+                online={online}
+                onRankedResult={applyRankedResult}
+                aiMatch={activeAiMatch}
+                onReturnToLobby={leaveAiMatch}
+              />
+            )}
+          </>
         ) : profileId ? (
           <ProfileDetailPage
             profileId={profileId}
@@ -895,7 +1004,7 @@ function App() {
                     ? "공개 방에서 상대를 선택하세요"
                     : mode === "ranked"
                       ? "비슷한 티어와 랭크 매칭"
-                      : "AI 상대와 별도 연습 대국"}
+                      : "AI 상대와 연습 대국"}
                 </h1>
                 <p>
                   {mode === "casual"
@@ -929,7 +1038,11 @@ function App() {
                     season={serverSnapshot?.season}
                   />
                 ) : (
-                  <AiPracticePanel category={category} />
+                  <AiPracticePanel
+                    category={category}
+                    authenticated={online.authenticated}
+                    onStart={(difficulty) => startAiMatch(category, difficulty)}
+                  />
                 )}
                 <RulePanel category={category} />
                 {mode !== "ai" && (
@@ -1299,10 +1412,18 @@ function LobbyActions({
   );
 }
 
-function AiPracticePanel({ category }: { category: GameCategory }) {
+function AiPracticePanel({
+  category,
+  authenticated,
+  onStart,
+}: {
+  category: GameCategory;
+  authenticated: boolean;
+  onStart: (difficulty: AiDifficultyId) => void;
+}) {
   const profile = getAiPracticeProfile(category);
-  const [selectedLevel, setSelectedLevel] = useState("보통");
-  const selectedProfile = profile.levels.find((level) => level.name === selectedLevel) ?? profile.levels[1] ?? profile.levels[0];
+  const [selectedLevel, setSelectedLevel] = useState<AiDifficultyId>("normal");
+  const selectedProfile = profile.levels.find((level) => level.id === selectedLevel) ?? profile.levels[1] ?? profile.levels[0];
 
   return (
     <section className="ai-practice-panel lobby-card" aria-label={`${getCategoryLabel(category)} AI 난이도 선택`}>
@@ -1317,15 +1438,15 @@ function AiPracticePanel({ category }: { category: GameCategory }) {
       <div className="ai-practice-grid">
         {profile.levels.map((level) => (
           <button
-            className={`ai-level-card ${selectedProfile.name === level.name ? "selected" : ""}`}
+            className={`ai-level-card ${selectedProfile.id === level.id ? "selected" : ""}`}
             key={level.name}
             type="button"
-            onClick={() => setSelectedLevel(level.name)}
-            aria-pressed={selectedProfile.name === level.name}
+            onClick={() => setSelectedLevel(level.id)}
+            aria-pressed={selectedProfile.id === level.id}
           >
             <span>
               {level.name}
-              {selectedProfile.name === level.name ? <Check size={14} /> : null}
+              {selectedProfile.id === level.id ? <Check size={14} /> : null}
             </span>
             <strong>{level.title}</strong>
             <p>{level.detail}</p>
@@ -1337,9 +1458,9 @@ function AiPracticePanel({ category }: { category: GameCategory }) {
         <Info size={17} />
         <span>{profile.note}</span>
       </div>
-      <button className="ai-practice-button" type="button" disabled>
+      <button className="ai-practice-button" type="button" onClick={() => onStart(selectedProfile.id)} disabled={!authenticated}>
         <Bot size={17} />
-        {selectedProfile.name} 난이도 AI 대국 준비 중
+        {authenticated ? `${selectedProfile.name} 난이도로 AI 대국 시작` : "로그인 후 AI 대국 시작"}
       </button>
     </section>
   );
@@ -1349,11 +1470,11 @@ function getAiPracticeProfile(category: GameCategory) {
   if (category === "gomoku") {
     return {
       title: "오목 AI 상대",
-      note: "렌주룰 금수와 마지막 수 표시를 유지한 채 별도 연습 대국으로 연결됩니다.",
+      note: "렌주룰 금수와 마지막 수 표시를 유지한 채 연습 대국으로 연결됩니다.",
       levels: [
-        { name: "입문", title: "기초 응수", detail: "열린 3, 열린 4를 우선 차단하는 연습 상대" },
-        { name: "보통", title: "공격 균형", detail: "연속 위협과 방어 수를 같이 계산하는 상대" },
-        { name: "어려움", title: "전술 탐색", detail: "후보 수를 좁혀 몇 수 앞을 탐색하는 상대" },
+        { id: "beginner" as const, name: "입문", title: "기초 응수", detail: "열린 3, 열린 4를 우선 차단하는 연습 상대" },
+        { id: "normal" as const, name: "보통", title: "공격 균형", detail: "연속 위협과 방어 수를 같이 계산하는 상대" },
+        { id: "hard" as const, name: "어려움", title: "전술 탐색", detail: "후보 수를 좁혀 몇 수 앞을 탐색하는 상대" },
       ],
     };
   }
@@ -1363,20 +1484,20 @@ function getAiPracticeProfile(category: GameCategory) {
       title: "체스 AI 상대",
       note: "체스는 향후 엔진 연결로 난이도와 사고 시간을 안정적으로 분리할 수 있습니다.",
       levels: [
-        { name: "입문", title: "합법수 중심", detail: "기본 규칙과 기물 이동을 익히는 상대" },
-        { name: "보통", title: "기물 가치", detail: "교환과 체크 위협을 반영하는 상대" },
-        { name: "어려움", title: "엔진 기반", detail: "Stockfish 연결을 전제로 한 고난도 상대" },
+        { id: "beginner" as const, name: "입문", title: "합법수 중심", detail: "기본 규칙과 기물 이동을 익히는 상대" },
+        { id: "normal" as const, name: "보통", title: "기물 가치", detail: "교환과 체크 위협을 반영하는 상대" },
+        { id: "hard" as const, name: "어려움", title: "전술 계산", detail: "체크, 포획, 기물 손익을 깊게 계산하는 상대" },
       ],
     };
   }
 
   return {
     title: "미니 바둑 AI 상대",
-    note: "9x9 미니 바둑은 포획, 패스, 계가 흐름을 연습하는 별도 대국으로 운영됩니다.",
+    note: "9x9 미니 바둑은 포획, 패스, 계가 흐름을 연습하는 대국으로 운영됩니다.",
     levels: [
-      { name: "입문", title: "합법수 중심", detail: "둘 수 있는 자리와 포획 흐름을 익히는 상대" },
-      { name: "보통", title: "영역 감각", detail: "집과 포획 가능성을 함께 보는 상대" },
-      { name: "어려움", title: "끝내기 판단", detail: "패스와 영역 집계를 고려하는 상대" },
+      { id: "beginner" as const, name: "입문", title: "합법수 중심", detail: "둘 수 있는 자리와 포획 흐름을 익히는 상대" },
+      { id: "normal" as const, name: "보통", title: "영역 감각", detail: "집과 포획 가능성을 함께 보는 상대" },
+      { id: "hard" as const, name: "어려움", title: "끝내기 판단", detail: "패스와 영역 집계를 고려하는 상대" },
     ],
   };
 }
@@ -3799,12 +3920,16 @@ function GomokuGame({
   onlineRoom,
   online,
   onRankedResult,
+  aiMatch,
+  onReturnToLobby,
 }: {
   mode: MatchMode;
   playerSide: PlayerColor;
   onlineRoom: OnlineRoom | null;
   online: OnlineClient;
   onRankedResult: (winner: MatchWinner) => void;
+  aiMatch?: AiMatchConfig | null;
+  onReturnToLobby?: () => void;
 }) {
   const [board, setBoard] = useState<Stone[][]>(() => createEmptyGomokuBoard());
   const [turn, setTurn] = useState<PlayerColor>("black");
@@ -3817,13 +3942,19 @@ function GomokuGame({
   const turnView = isOnline ? onlineRoom.turn ?? "black" : turn;
   const movesView = isOnline ? onlineRoom.moves ?? [] : moves;
   const resultView = isOnline ? onlineRoom.result ?? null : result;
+  const isAiMatch = !isOnline && mode === "ai" && Boolean(aiMatch);
+  const aiSide = isAiMatch ? getOppositeColor(playerSide) : null;
+  const isAiTurn = Boolean(aiSide && turnView === aiSide && !resultView);
   const isSpectator = isOnline && onlineRoom.role === "spectator";
   const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
-  const elapsedSeconds = useElapsedMatchSeconds(isOnline && !resultView ? onlineRoom.createdAt : null);
+  const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
+  const elapsedSeconds = useElapsedMatchSeconds(
+    isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
+  );
   const lastGomokuMove = movesView.at(-1) ?? null;
   const previousOnlineMoveCountRef = useRef<number | null>(null);
-  useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-gomoku");
+  useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? aiMatch?.id ?? "local-gomoku");
 
   const forbiddenMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -3849,6 +3980,21 @@ function GomokuGame({
       setRankCommitted(true);
     }
   }, [isOnline, mode, onRankedResult, rankCommitted, result]);
+
+  useEffect(() => {
+    if (!isAiMatch || !aiMatch || !aiSide || result || turn !== aiSide) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const aiMove = chooseGomokuAiMove(board, aiSide, aiMatch.difficulty);
+      if (aiMove) {
+        commitLocalGomokuMove(aiMove.row, aiMove.col, aiSide);
+      }
+    }, getAiMoveDelay(aiMatch.difficulty));
+
+    return () => window.clearTimeout(timer);
+  }, [aiMatch, aiSide, board, isAiMatch, result, turn]);
 
   useEffect(() => {
     if (!isOnline) {
@@ -3891,20 +4037,12 @@ function GomokuGame({
     });
   }
 
-  function playMove(row: number, col: number) {
-    if (isOnline) {
-      if (!isMyOnlineTurn || resultView || boardView[row][col]) {
-        return;
-      }
-      online.sendGomokuMove(row, col);
+  function commitLocalGomokuMove(row: number, col: number, color: PlayerColor) {
+    if (result || board[row][col] || turn !== color) {
       return;
     }
 
-    if (result || board[row][col]) {
-      return;
-    }
-
-    const forbiddenReason = turn === "black" ? getForbiddenReason(board, row, col) : null;
+    const forbiddenReason = color === "black" ? getForbiddenReason(board, row, col) : null;
     if (forbiddenReason) {
       setWarning(forbiddenReason);
       window.setTimeout(() => setWarning(null), 2100);
@@ -3912,10 +4050,10 @@ function GomokuGame({
     }
 
     const nextBoard = cloneGomokuBoard(board);
-    nextBoard[row][col] = turn;
+    nextBoard[row][col] = color;
     const moveNumber = moves.length + 1;
-    const nextMoves = [...moves, { row, col, color: turn, number: moveNumber }];
-    const nextResult = evaluateGomokuResult(nextBoard, row, col, turn);
+    const nextMoves = [...moves, { row, col, color, number: moveNumber }];
+    const nextResult = evaluateGomokuResult(nextBoard, row, col, color);
 
     setBoard(nextBoard);
     setMoves(nextMoves);
@@ -3927,7 +4065,23 @@ function GomokuGame({
       return;
     }
 
-    setTurn(turn === "black" ? "white" : "black");
+    setTurn(getOppositeColor(color));
+  }
+
+  function playMove(row: number, col: number) {
+    if (isOnline) {
+      if (!isMyOnlineTurn || resultView || boardView[row][col]) {
+        return;
+      }
+      online.sendGomokuMove(row, col);
+      return;
+    }
+
+    if (isAiTurn) {
+      return;
+    }
+
+    commitLocalGomokuMove(row, col, turn);
   }
 
   return (
@@ -3983,6 +4137,8 @@ function GomokuGame({
               ? resultView.detail
               : isSpectator
                 ? "관전 중 · 착수와 1대1 채팅은 제한됩니다."
+              : isAiMatch && aiMatch
+                ? `${formatPlayer(playerSide)} 진영 · ${isAiTurn ? "AI가 수를 고르는 중" : "내 차례"} · ${getAiDifficultyLabel(aiMatch.difficulty)}`
               : isOnline
                 ? `${formatPlayer(onlineRoom.yourColor ?? playerSide)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
                 : mode === "ranked"
@@ -3997,17 +4153,17 @@ function GomokuGame({
           playerSide={playerSide}
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
-          onReturnToLobby={isOnline ? online.leaveRoom : undefined}
+          onReturnToLobby={isOnline ? online.leaveRoom : onReturnToLobby}
           isSpectator={isSpectator}
         />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
-        {isOnline && !resultView && <MatchElapsedBadge seconds={elapsedSeconds} />}
+        {(isOnline || isAiMatch) && !resultView && <MatchElapsedBadge seconds={elapsedSeconds} />}
         {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="console-actions">
           {resultView ? (
-            <button onClick={online.leaveRoom}>
+            <button onClick={isOnline ? online.leaveRoom : onReturnToLobby ?? resetGame}>
               <DoorOpen size={18} />
               로비로 돌아가기
             </button>
@@ -4019,7 +4175,7 @@ function GomokuGame({
           ) : (
             <>
               {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
-              <button onClick={resignGame} disabled={!isOnline || isSpectator}>
+              <button onClick={resignGame} disabled={isSpectator || (isAiMatch && isAiTurn)}>
                 <Flag size={18} />
                 기권
               </button>
@@ -4065,27 +4221,43 @@ function BadukGame({
   onlineRoom,
   online,
   onRankedResult,
+  aiMatch,
+  onReturnToLobby,
 }: {
   mode: MatchMode;
   playerSide: PlayerColor;
   onlineRoom: OnlineRoom | null;
   online: OnlineClient;
   onRankedResult: (winner: MatchWinner) => void;
+  aiMatch?: AiMatchConfig | null;
+  onReturnToLobby?: () => void;
 }) {
+  const [board, setBoard] = useState<Stone[][]>(() => createEmptyBadukBoard());
+  const [turn, setTurn] = useState<PlayerColor>("black");
+  const [moves, setMoves] = useState<GomokuMove[]>([]);
+  const [localBadukState, setLocalBadukState] = useState<BadukRoomState>(() => createLocalBadukState());
+  const [result, setResult] = useState<MatchResult | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [rankCommitted, setRankCommitted] = useState(false);
   const isOnline = onlineRoom?.category === "baduk";
-  const boardView = isOnline ? onlineRoom.board ?? createEmptyBadukBoard() : createEmptyBadukBoard();
-  const turnView = isOnline ? onlineRoom.turn ?? "black" : "black";
-  const movesView = isOnline ? onlineRoom.moves ?? [] : [];
-  const resultView = isOnline ? onlineRoom.result ?? null : null;
-  const badukState = onlineRoom?.baduk ?? { captures: { black: 0, white: 0 }, komi: 5.5, passCount: 0 };
+  const boardView = isOnline ? onlineRoom.board ?? createEmptyBadukBoard() : board;
+  const turnView = isOnline ? onlineRoom.turn ?? "black" : turn;
+  const movesView = isOnline ? onlineRoom.moves ?? [] : moves;
+  const resultView = isOnline ? onlineRoom.result ?? null : result;
+  const badukState = isOnline ? onlineRoom?.baduk ?? createLocalBadukState() : localBadukState;
+  const isAiMatch = !isOnline && mode === "ai" && Boolean(aiMatch);
+  const aiSide = isAiMatch ? getOppositeColor(playerSide) : null;
+  const isAiTurn = Boolean(aiSide && turnView === aiSide && !resultView);
   const isSpectator = isOnline && onlineRoom.role === "spectator";
   const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
-  const elapsedSeconds = useElapsedMatchSeconds(isOnline && !resultView ? onlineRoom.createdAt : null);
+  const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
+  const elapsedSeconds = useElapsedMatchSeconds(
+    isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
+  );
   const lastBoardMove = movesView.filter((move) => !move.pass).at(-1) ?? null;
   const previousOnlineMoveCountRef = useRef<number | null>(null);
-  useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-baduk");
+  useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? aiMatch?.id ?? "local-baduk");
 
   useEffect(() => {
     if (!isOnline && mode === "ranked" && resultView && !rankCommitted) {
@@ -4093,6 +4265,23 @@ function BadukGame({
       setRankCommitted(true);
     }
   }, [isOnline, mode, onRankedResult, rankCommitted, resultView]);
+
+  useEffect(() => {
+    if (!isAiMatch || !aiMatch || !aiSide || result || turn !== aiSide) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const aiMove = chooseBadukAiMove(board, localBadukState, aiSide, aiMatch.difficulty, moves.length);
+      if (!aiMove || "pass" in aiMove) {
+        commitLocalBadukPass(aiSide);
+      } else {
+        commitLocalBadukMove(aiMove.row, aiMove.col, aiSide);
+      }
+    }, getAiMoveDelay(aiMatch.difficulty));
+
+    return () => window.clearTimeout(timer);
+  }, [aiMatch, aiSide, board, isAiMatch, localBadukState, moves.length, result, turn]);
 
   useEffect(() => {
     if (!isOnline) {
@@ -4107,17 +4296,80 @@ function BadukGame({
   }, [isOnline, movesView.length]);
 
   function playMove(row: number, col: number) {
-    if (!isMyOnlineTurn || resultView || boardView[row][col]) {
+    if (isOnline) {
+      if (!isMyOnlineTurn || resultView || boardView[row][col]) {
+        return;
+      }
+      online.sendBadukMove(row, col);
       return;
     }
-    online.sendBadukMove(row, col);
+
+    if (isAiTurn || resultView || boardView[row][col]) {
+      return;
+    }
+    commitLocalBadukMove(row, col, turn);
   }
 
   function passTurn() {
-    if (!isMyOnlineTurn || resultView) {
+    if (isOnline) {
+      if (!isMyOnlineTurn || resultView) {
+        return;
+      }
+      online.passBadukTurn();
       return;
     }
-    online.passBadukTurn();
+
+    if (isAiTurn || resultView) {
+      return;
+    }
+    commitLocalBadukPass(turn);
+  }
+
+  function commitLocalBadukMove(row: number, col: number, color: PlayerColor) {
+    if (result || turn !== color) {
+      return;
+    }
+
+    const applied = applyBadukMoveToBoard(board, localBadukState, color, row, col);
+    if (!applied.ok) {
+      setWarning(applied.message);
+      window.setTimeout(() => setWarning(null), 2100);
+      return;
+    }
+
+    const moveNumber = moves.length + 1;
+    setBoard(applied.board);
+    setMoves([...moves, { row, col, color, number: moveNumber, captures: applied.captures }]);
+    setLocalBadukState({
+      ...localBadukState,
+      captures: {
+        ...localBadukState.captures,
+        [color]: localBadukState.captures[color] + applied.captures,
+      },
+      passCount: 0,
+      previousBoardKey: applied.previousBoardKey,
+    });
+    setWarning(null);
+    setTurn(getOppositeColor(color));
+    playTableMoveSound();
+  }
+
+  function commitLocalBadukPass(color: PlayerColor) {
+    if (result || turn !== color) {
+      return;
+    }
+
+    const nextPassCount = localBadukState.passCount + 1;
+    setMoves([...moves, { color, number: moves.length + 1, pass: true }]);
+    setLocalBadukState({ ...localBadukState, passCount: nextPassCount });
+    playTableMoveSound();
+
+    if (nextPassCount >= 2) {
+      setResult(evaluateBadukResult(board));
+      return;
+    }
+
+    setTurn(getOppositeColor(color));
   }
 
   return (
@@ -4153,6 +4405,12 @@ function BadukGame({
             )}
           </div>
         </div>
+        {warning && (
+          <div className="toast-alert" role="status">
+            <Info size={18} />
+            {warning}
+          </div>
+        )}
       </section>
 
       <aside className="match-console" aria-label="바둑 대국 정보">
@@ -4163,6 +4421,8 @@ function BadukGame({
               ? resultView.detail
               : isSpectator
                 ? "관전 중 · 착수와 1대1 채팅은 제한됩니다."
+              : isAiMatch && aiMatch
+                ? `${formatPlayer(playerSide)} 진영 · ${isAiTurn ? "AI가 수를 고르는 중" : "내 차례"} · ${getAiDifficultyLabel(aiMatch.difficulty)}`
               : isOnline
                 ? `${formatPlayer(onlineRoom.yourColor ?? playerSide)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
                 : mode === "ranked"
@@ -4177,13 +4437,13 @@ function BadukGame({
           playerSide={playerSide}
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
-          onReturnToLobby={isOnline ? online.leaveRoom : undefined}
+          onReturnToLobby={isOnline ? online.leaveRoom : onReturnToLobby}
           isSpectator={isSpectator}
         />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
-        {isOnline && !resultView && <MatchElapsedBadge seconds={elapsedSeconds} />}
+        {(isOnline || isAiMatch) && !resultView && <MatchElapsedBadge seconds={elapsedSeconds} />}
         {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="captured-panel baduk-score-panel">
           <div>
@@ -4201,7 +4461,7 @@ function BadukGame({
         </div>
         <div className="console-actions">
           {resultView ? (
-            <button onClick={online.leaveRoom}>
+            <button onClick={isOnline ? online.leaveRoom : onReturnToLobby ?? (() => setResult(null))}>
               <DoorOpen size={18} />
               로비로 돌아가기
             </button>
@@ -4213,11 +4473,23 @@ function BadukGame({
           ) : (
             <>
               {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
-              <button onClick={passTurn} disabled={!isMyOnlineTurn}>
+              <button onClick={passTurn} disabled={isOnline ? !isMyOnlineTurn : isAiTurn}>
                 <Check size={18} />
                 패스
               </button>
-              <button onClick={online.resign} disabled={!isOnline || isSpectator}>
+              <button
+                onClick={
+                  isOnline
+                    ? online.resign
+                    : () =>
+                        setResult({
+                          winner: getOppositeColor(playerSide),
+                          title: `${formatPlayer(getOppositeColor(playerSide))} 기권승`,
+                          detail: `${formatPlayer(playerSide)}이 기권했습니다.`,
+                        })
+                }
+                disabled={isSpectator || (isAiMatch && isAiTurn)}
+              >
                 <Flag size={18} />
                 기권
               </button>
@@ -4261,12 +4533,16 @@ function ChessGame({
   onlineRoom,
   online,
   onRankedResult,
+  aiMatch,
+  onReturnToLobby,
 }: {
   mode: MatchMode;
   playerSide: PlayerColor;
   onlineRoom: OnlineRoom | null;
   online: OnlineClient;
   onRankedResult: (winner: MatchWinner) => void;
+  aiMatch?: AiMatchConfig | null;
+  onReturnToLobby?: () => void;
 }) {
   const [game, setGame] = useState(() => new Chess());
   const [selected, setSelected] = useState<Square | null>(null);
@@ -4282,14 +4558,22 @@ function ChessGame({
     return new Chess(onlineRoom.fen);
   }, [game, isOnline, onlineRoom]);
   const resultView = isOnline ? onlineRoom.result ?? null : result;
+  const isAiMatch = !isOnline && mode === "ai" && Boolean(aiMatch);
+  const aiSide = isAiMatch ? getOppositeColor(playerSide) : null;
+  const aiChessColor: Color | null = aiSide === "white" ? "w" : aiSide === "black" ? "b" : null;
+  const humanChessColor: Color = playerSide === "white" ? "w" : "b";
+  const isAiTurn = Boolean(aiChessColor && displayGame.turn() === aiChessColor && !resultView);
   const isSpectator = isOnline && onlineRoom.role === "spectator";
   const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const boardPerspective: PlayerColor = isOnline ? onlineRoom.yourColor ?? "white" : playerSide;
   const isBoardFlipped = boardPerspective === "black";
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
-  const elapsedSeconds = useElapsedMatchSeconds(isOnline && !resultView ? onlineRoom.createdAt : null);
+  const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
+  const elapsedSeconds = useElapsedMatchSeconds(
+    isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
+  );
   const previousOnlineHistoryLengthRef = useRef<number | null>(null);
-  useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? "local-chess");
+  useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? aiMatch?.id ?? "local-chess");
 
   const legalMoves = useMemo(() => {
     if (!selected || resultView) {
@@ -4332,6 +4616,21 @@ function ChessGame({
   }, [isOnline, mode, onRankedResult, rankCommitted, result]);
 
   useEffect(() => {
+    if (!isAiMatch || !aiMatch || !aiChessColor || result || pendingPromotion || game.turn() !== aiChessColor) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const aiMove = chooseChessAiMove(game, aiChessColor, aiMatch.difficulty);
+      if (aiMove) {
+        commitChessMove(aiMove.from, aiMove.to, aiMove.promotion);
+      }
+    }, getAiMoveDelay(aiMatch.difficulty));
+
+    return () => window.clearTimeout(timer);
+  }, [aiChessColor, aiMatch, game, isAiMatch, pendingPromotion, result]);
+
+  useEffect(() => {
     if (isOnline) {
       setSelected(null);
       setPendingPromotion(null);
@@ -4369,7 +4668,7 @@ function ChessGame({
   }
 
   function handleSquareClick(square: Square) {
-    if (resultView || pendingPromotion) {
+    if (resultView || pendingPromotion || isAiTurn) {
       return;
     }
 
@@ -4378,7 +4677,12 @@ function ChessGame({
     const myColor = onlineRoom?.yourColor === "white" ? "w" : "b";
 
     if (!selected) {
-      if (piece?.color === turnColor && (!isOnline || (isMyOnlineTurn && piece.color === myColor))) {
+      if (
+        piece?.color === turnColor &&
+        (!isOnline
+          ? !isAiMatch || piece.color === humanChessColor
+          : isMyOnlineTurn && piece.color === myColor)
+      ) {
         setSelected(square);
       }
       return;
@@ -4392,7 +4696,12 @@ function ChessGame({
     const matchingMoves = legalMoves.filter((move) => move.to === square);
 
     if (matchingMoves.length === 0) {
-      if (piece?.color === turnColor && (!isOnline || (isMyOnlineTurn && piece.color === myColor))) {
+      if (
+        piece?.color === turnColor &&
+        (!isOnline
+          ? !isAiMatch || piece.color === humanChessColor
+          : isMyOnlineTurn && piece.color === myColor)
+      ) {
         setSelected(square);
       } else {
         setSelected(null);
@@ -4509,6 +4818,8 @@ function ChessGame({
               ? resultView.detail
               : isSpectator
                 ? "관전 중 · 착수와 1대1 채팅은 제한됩니다."
+              : isAiMatch && aiMatch
+                ? `${formatPlayer(playerSide)} 진영 · ${isAiTurn ? "AI가 수를 고르는 중" : "내 차례"} · ${getAiDifficultyLabel(aiMatch.difficulty)}`
               : displayGame.isCheck()
                 ? "체크 상태입니다."
                 : isOnline
@@ -4525,17 +4836,17 @@ function ChessGame({
           playerSide={playerSide}
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
-          onReturnToLobby={isOnline ? online.leaveRoom : undefined}
+          onReturnToLobby={isOnline ? online.leaveRoom : onReturnToLobby}
           isSpectator={isSpectator}
         />
         {isOnline && !resultView && (
           <TurnTimerBadge seconds={remainingSeconds} isMine={isMyOnlineTurn} />
         )}
-        {isOnline && !resultView && <MatchElapsedBadge seconds={elapsedSeconds} />}
+        {(isOnline || isAiMatch) && !resultView && <MatchElapsedBadge seconds={elapsedSeconds} />}
         {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="console-actions">
           {resultView ? (
-            <button onClick={online.leaveRoom}>
+            <button onClick={isOnline ? online.leaveRoom : onReturnToLobby ?? resetGame}>
               <DoorOpen size={18} />
               로비로 돌아가기
             </button>
@@ -4547,7 +4858,7 @@ function ChessGame({
           ) : (
             <>
               {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
-              <button onClick={resignGame} disabled={!isOnline || isSpectator}>
+              <button onClick={resignGame} disabled={isSpectator || (isAiMatch && isAiTurn)}>
                 <Flag size={18} />
                 기권
               </button>
@@ -6777,6 +7088,478 @@ function isPointOnSegment(
       return false;
     }
   }
+}
+
+function getAiDifficultyLabel(difficulty: AiDifficultyId) {
+  if (difficulty === "beginner") {
+    return "입문 난이도";
+  }
+  if (difficulty === "hard") {
+    return "어려움 난이도";
+  }
+  return "보통 난이도";
+}
+
+function getAiMoveDelay(difficulty: AiDifficultyId) {
+  if (difficulty === "beginner") {
+    return 420;
+  }
+  if (difficulty === "hard") {
+    return 820;
+  }
+  return 620;
+}
+
+function getOppositeColor(color: PlayerColor): PlayerColor {
+  return color === "black" ? "white" : "black";
+}
+
+function chooseGomokuAiMove(board: Stone[][], color: PlayerColor, difficulty: AiDifficultyId): BoardPoint | null {
+  const candidates = getGomokuCandidateMoves(board, color, difficulty);
+  if (!candidates.length) {
+    return null;
+  }
+  const opponent = getOppositeColor(color);
+  const scored = candidates.map((point) => ({
+    ...point,
+    score: scoreGomokuMove(board, point.row, point.col, color, opponent) + Math.random() * 0.4,
+  }));
+  return pickScoredPoint(scored, difficulty);
+}
+
+function getGomokuCandidateMoves(board: Stone[][], color: PlayerColor, difficulty: AiDifficultyId) {
+  const occupied: BoardPoint[] = [];
+  for (let row = 0; row < BOARD_SIZE; row += 1) {
+    for (let col = 0; col < BOARD_SIZE; col += 1) {
+      if (board[row][col]) {
+        occupied.push({ row, col });
+      }
+    }
+  }
+
+  if (!occupied.length) {
+    return [{ row: Math.floor(BOARD_SIZE / 2), col: Math.floor(BOARD_SIZE / 2) }];
+  }
+
+  const radius = difficulty === "hard" ? 3 : 2;
+  const seen = new Set<string>();
+  const candidates: BoardPoint[] = [];
+  for (const stone of occupied) {
+    for (let row = stone.row - radius; row <= stone.row + radius; row += 1) {
+      for (let col = stone.col - radius; col <= stone.col + radius; col += 1) {
+        const key = `${row}:${col}`;
+        if (seen.has(key) || !isInside(row, col) || !isLegalGomokuMove(board, row, col, color)) {
+          continue;
+        }
+        seen.add(key);
+        candidates.push({ row, col });
+      }
+    }
+  }
+  return candidates;
+}
+
+function isLegalGomokuMove(board: Stone[][], row: number, col: number, color: PlayerColor) {
+  if (!isInside(row, col) || board[row][col]) {
+    return false;
+  }
+  return color !== "black" || !getForbiddenReason(board, row, col);
+}
+
+function scoreGomokuMove(
+  board: Stone[][],
+  row: number,
+  col: number,
+  color: PlayerColor,
+  opponent: PlayerColor,
+) {
+  const ownBoard = cloneGomokuBoard(board);
+  ownBoard[row][col] = color;
+  const ownResult = evaluateGomokuResult(ownBoard, row, col, color);
+  if (ownResult?.winner === color) {
+    return 1_000_000;
+  }
+
+  let score = getGomokuPotentialScore(ownBoard, row, col, color) * 1.2;
+  if (isLegalGomokuMove(board, row, col, opponent)) {
+    const opponentBoard = cloneGomokuBoard(board);
+    opponentBoard[row][col] = opponent;
+    const opponentResult = evaluateGomokuResult(opponentBoard, row, col, opponent);
+    if (opponentResult?.winner === opponent) {
+      score += 780_000;
+    }
+    score += getGomokuPotentialScore(opponentBoard, row, col, opponent);
+  }
+
+  const center = (BOARD_SIZE - 1) / 2;
+  const distanceFromCenter = Math.abs(row - center) + Math.abs(col - center);
+  score += Math.max(0, 30 - distanceFromCenter * 2);
+  return score;
+}
+
+function getGomokuPotentialScore(board: Stone[][], row: number, col: number, color: PlayerColor) {
+  return DIRECTIONS.reduce((score, [dr, dc]) => {
+    const length = lineLength(board, row, col, dr, dc, color);
+    const forwardRow = row + dr * countDirection(board, row, col, dr, dc, color) + dr;
+    const forwardCol = col + dc * countDirection(board, row, col, dr, dc, color) + dc;
+    const backwardRow = row - dr * countDirection(board, row, col, -dr, -dc, color) - dr;
+    const backwardCol = col - dc * countDirection(board, row, col, -dr, -dc, color) - dc;
+    const openEnds =
+      Number(isInside(forwardRow, forwardCol) && board[forwardRow][forwardCol] === null) +
+      Number(isInside(backwardRow, backwardCol) && board[backwardRow][backwardCol] === null);
+    return score + length ** 4 * (openEnds + 1) * 7;
+  }, 0);
+}
+
+function pickScoredPoint(points: ScoredPoint[], difficulty: AiDifficultyId): BoardPoint {
+  const sorted = [...points].sort((a, b) => b.score - a.score);
+  const windowSize =
+    difficulty === "hard"
+      ? Math.min(2, sorted.length)
+      : difficulty === "normal"
+        ? Math.min(5, sorted.length)
+        : Math.min(Math.max(8, Math.ceil(sorted.length * 0.35)), sorted.length);
+  const pool = sorted.slice(0, Math.max(1, windowSize));
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function chooseChessAiMove(game: Chess, aiColor: Color, difficulty: AiDifficultyId): ScoredChessMove | null {
+  const legalMoves = game.moves({ verbose: true }) as Move[];
+  if (!legalMoves.length) {
+    return null;
+  }
+
+  const scored = legalMoves.flatMap((move) => {
+    const nextGame = cloneChessGame(game);
+    const promotion = move.isPromotion() ? "q" : move.promotion;
+    try {
+      const appliedMove = nextGame.move({ from: move.from, to: move.to, promotion });
+      if (!appliedMove) {
+        return [];
+      }
+      return [
+        {
+          from: move.from,
+          to: move.to,
+          promotion,
+          score: scoreChessMove(nextGame, appliedMove, aiColor) + Math.random() * 0.5,
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
+
+  if (!scored.length) {
+    return null;
+  }
+
+  const sorted = scored.sort((a, b) => b.score - a.score);
+  const windowSize =
+    difficulty === "hard"
+      ? Math.min(2, sorted.length)
+      : difficulty === "normal"
+        ? Math.min(6, sorted.length)
+        : Math.min(Math.max(8, Math.ceil(sorted.length * 0.45)), sorted.length);
+  return sorted[Math.floor(Math.random() * Math.max(1, windowSize))];
+}
+
+function scoreChessMove(gameAfterMove: Chess, move: Move, aiColor: Color) {
+  if (gameAfterMove.isCheckmate()) {
+    return 1_000_000;
+  }
+
+  let score = evaluateChessMaterial(gameAfterMove, aiColor);
+  if (move.captured) {
+    score += CHESS_PIECE_VALUES[move.captured] * 1.8;
+  }
+  if (move.promotion) {
+    score += CHESS_PIECE_VALUES[move.promotion] * 0.8;
+  }
+  if (gameAfterMove.isCheck()) {
+    score += 75;
+  }
+  score += getChessCenterBonus(move.to);
+  return score;
+}
+
+function evaluateChessMaterial(game: Chess, aiColor: Color) {
+  return game.board().reduce((score, row) => {
+    return row.reduce((sum, piece) => {
+      if (!piece) {
+        return sum;
+      }
+      const value = CHESS_PIECE_VALUES[piece.type];
+      return sum + (piece.color === aiColor ? value : -value);
+    }, score);
+  }, 0);
+}
+
+function getChessCenterBonus(square: Square) {
+  const file = FILES.indexOf(square[0] as (typeof FILES)[number]);
+  const rank = Number(square[1]) - 1;
+  const fileDistance = Math.abs(file - 3.5);
+  const rankDistance = Math.abs(rank - 3.5);
+  return Math.max(0, 28 - (fileDistance + rankDistance) * 8);
+}
+
+function createLocalBadukState(): BadukRoomState {
+  return {
+    captures: { black: 0, white: 0 },
+    komi: BADUK_KOMI,
+    passCount: 0,
+    previousBoardKey: null,
+  };
+}
+
+function chooseBadukAiMove(
+  board: Stone[][],
+  state: BadukRoomState,
+  color: PlayerColor,
+  difficulty: AiDifficultyId,
+  moveCount: number,
+): BoardPoint | { pass: true } | null {
+  const legalMoves = getLegalBadukMoves(board, state, color);
+  if (!legalMoves.length) {
+    return { pass: true };
+  }
+
+  const currentScore = calculateBadukScore(board);
+  const colorScore = currentScore[color];
+  const opponentScore = currentScore[getOppositeColor(color)];
+  const passThreshold = difficulty === "hard" ? 42 : difficulty === "normal" ? 52 : 62;
+  if (state.passCount > 0 && moveCount >= passThreshold && colorScore >= opponentScore - 1) {
+    return { pass: true };
+  }
+
+  const scored = legalMoves.map((point) => ({
+    ...point,
+    score: scoreBadukMove(board, state, point.row, point.col, color) + Math.random() * 0.5,
+  }));
+  const picked = pickScoredPoint(scored, difficulty);
+  const bestScore = [...scored].sort((a, b) => b.score - a.score)[0]?.score ?? 0;
+  if (state.passCount > 0 && moveCount > 32 && bestScore < 18) {
+    return { pass: true };
+  }
+  return picked;
+}
+
+function getLegalBadukMoves(board: Stone[][], state: BadukRoomState, color: PlayerColor) {
+  const moves: BoardPoint[] = [];
+  for (let row = 0; row < board.length; row += 1) {
+    for (let col = 0; col < board[row].length; col += 1) {
+      if (applyBadukMoveToBoard(board, state, color, row, col).ok) {
+        moves.push({ row, col });
+      }
+    }
+  }
+  return moves;
+}
+
+function scoreBadukMove(board: Stone[][], state: BadukRoomState, row: number, col: number, color: PlayerColor) {
+  const before = calculateBadukScore(board);
+  const applied = applyBadukMoveToBoard(board, state, color, row, col);
+  if (!applied.ok) {
+    return Number.NEGATIVE_INFINITY;
+  }
+  const after = calculateBadukScore(applied.board);
+  const ownDelta = after[color] - before[color];
+  const opponent = getOppositeColor(color);
+  const opponentDelta = after[opponent] - before[opponent];
+  const group = getBadukGroup(applied.board, row, col);
+  const center = (BADUK_BOARD_SIZE - 1) / 2;
+  const centerBonus = Math.max(0, 12 - (Math.abs(row - center) + Math.abs(col - center)) * 2);
+  const adjacentBonus = countAdjacentStones(board, row, col, color) * 8;
+  const cutBonus = countAdjacentStones(board, row, col, opponent) * 4;
+  return ownDelta * 22 - opponentDelta * 18 + applied.captures * 180 + group.liberties.size * 9 + centerBonus + adjacentBonus + cutBonus;
+}
+
+function countAdjacentStones(board: Stone[][], row: number, col: number, color: PlayerColor) {
+  return ORTHOGONAL_DIRECTIONS.reduce((count, [dr, dc]) => {
+    const nextRow = row + dr;
+    const nextCol = col + dc;
+    return count + Number(isInsideBoard(board, nextRow, nextCol) && board[nextRow][nextCol] === color);
+  }, 0);
+}
+
+function applyBadukMoveToBoard(
+  board: Stone[][],
+  state: BadukRoomState,
+  color: PlayerColor,
+  row: number,
+  col: number,
+):
+  | { ok: true; board: Stone[][]; captures: number; previousBoardKey: string }
+  | { ok: false; message: string } {
+  if (!isInsideBoard(board, row, col)) {
+    return { ok: false, message: "둘 수 없는 자리입니다." };
+  }
+  if (board[row][col]) {
+    return { ok: false, message: "이미 돌이 놓인 자리입니다." };
+  }
+
+  const opponent = getOppositeColor(color);
+  const beforeKey = getBoardKey(board);
+  const nextBoard = cloneGomokuBoard(board);
+  nextBoard[row][col] = color;
+  let captures = 0;
+  const checkedOpponentGroups = new Set<string>();
+
+  for (const [dr, dc] of ORTHOGONAL_DIRECTIONS) {
+    const nextRow = row + dr;
+    const nextCol = col + dc;
+    if (!isInsideBoard(nextBoard, nextRow, nextCol) || nextBoard[nextRow][nextCol] !== opponent) {
+      continue;
+    }
+    const group = getBadukGroup(nextBoard, nextRow, nextCol);
+    const groupKey = group.stones.map((stone) => `${stone.row}:${stone.col}`).sort().join("|");
+    if (checkedOpponentGroups.has(groupKey)) {
+      continue;
+    }
+    checkedOpponentGroups.add(groupKey);
+    if (group.liberties.size === 0) {
+      captures += group.stones.length;
+      for (const stone of group.stones) {
+        nextBoard[stone.row][stone.col] = null;
+      }
+    }
+  }
+
+  const ownGroup = getBadukGroup(nextBoard, row, col);
+  if (ownGroup.liberties.size === 0) {
+    return { ok: false, message: "자살수는 둘 수 없습니다." };
+  }
+
+  if (state.previousBoardKey && getBoardKey(nextBoard) === state.previousBoardKey) {
+    return { ok: false, message: "패 규칙상 바로 되돌릴 수 없습니다." };
+  }
+
+  return { ok: true, board: nextBoard, captures, previousBoardKey: beforeKey };
+}
+
+function isInsideBoard(board: Stone[][], row: number, col: number) {
+  return row >= 0 && row < board.length && col >= 0 && col < (board[row]?.length ?? 0);
+}
+
+function getBadukGroup(board: Stone[][], startRow: number, startCol: number) {
+  const color = board[startRow]?.[startCol] ?? null;
+  const stones: BoardPoint[] = [];
+  const liberties = new Set<string>();
+  const visited = new Set<string>();
+  const stack: BoardPoint[] = [{ row: startRow, col: startCol }];
+
+  while (stack.length) {
+    const point = stack.pop();
+    if (!point) {
+      continue;
+    }
+    const key = `${point.row}:${point.col}`;
+    if (visited.has(key)) {
+      continue;
+    }
+    visited.add(key);
+    stones.push(point);
+
+    for (const [dr, dc] of ORTHOGONAL_DIRECTIONS) {
+      const row = point.row + dr;
+      const col = point.col + dc;
+      if (!isInsideBoard(board, row, col)) {
+        continue;
+      }
+      if (board[row][col] === null) {
+        liberties.add(`${row}:${col}`);
+      } else if (board[row][col] === color) {
+        stack.push({ row, col });
+      }
+    }
+  }
+
+  return { stones, liberties };
+}
+
+function calculateBadukScore(board: Stone[][]) {
+  let black = 0;
+  let white = BADUK_KOMI;
+  const visited = new Set<string>();
+
+  for (let row = 0; row < board.length; row += 1) {
+    for (let col = 0; col < board[row].length; col += 1) {
+      const stone = board[row][col];
+      if (stone === "black") {
+        black += 1;
+        continue;
+      }
+      if (stone === "white") {
+        white += 1;
+        continue;
+      }
+
+      const key = `${row}:${col}`;
+      if (visited.has(key)) {
+        continue;
+      }
+      const territory = collectBadukTerritory(board, row, col, visited);
+      if (territory.borderColors.size === 1) {
+        const owner = [...territory.borderColors][0];
+        if (owner === "black") {
+          black += territory.points;
+        } else if (owner === "white") {
+          white += territory.points;
+        }
+      }
+    }
+  }
+
+  return { black, white, komi: BADUK_KOMI };
+}
+
+function collectBadukTerritory(board: Stone[][], startRow: number, startCol: number, visited: Set<string>) {
+  const stack: BoardPoint[] = [{ row: startRow, col: startCol }];
+  const borderColors = new Set<PlayerColor>();
+  let points = 0;
+
+  while (stack.length) {
+    const point = stack.pop();
+    if (!point) {
+      continue;
+    }
+    const key = `${point.row}:${point.col}`;
+    if (visited.has(key)) {
+      continue;
+    }
+    visited.add(key);
+    points += 1;
+
+    for (const [dr, dc] of ORTHOGONAL_DIRECTIONS) {
+      const row = point.row + dr;
+      const col = point.col + dc;
+      if (!isInsideBoard(board, row, col)) {
+        continue;
+      }
+      const value = board[row][col];
+      if (value === null) {
+        stack.push({ row, col });
+      } else {
+        borderColors.add(value);
+      }
+    }
+  }
+
+  return { points, borderColors };
+}
+
+function evaluateBadukResult(board: Stone[][]): MatchResult {
+  const score = calculateBadukScore(board);
+  const winner: PlayerColor = score.black > score.white ? "black" : "white";
+  return {
+    winner,
+    title: `${formatPlayer(winner)} 승`,
+    detail: `영역 집계 결과 흑 ${score.black.toFixed(1)}집, 백 ${score.white.toFixed(1)}집입니다.`,
+  };
+}
+
+function getBoardKey(board: Stone[][]) {
+  return board.map((row) => row.map((cell) => (cell ? cell[0] : ".")).join("")).join("/");
 }
 
 function cloneChessGame(game: Chess) {
