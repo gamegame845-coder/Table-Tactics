@@ -1166,6 +1166,7 @@ body {
   grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
   align-items: start;
   gap: 16px;
+  height: 178px;
   min-height: 178px;
   padding: clamp(18px, 2.6vw, 28px);
   border: 1px solid var(--line);
@@ -1180,7 +1181,7 @@ body {
 
 .lobby-hero h1 {
   display: block;
-  min-height: 1.08em;
+  min-height: 1.04em;
   max-width: 760px;
   margin: 2px 0 12px;
   color: #fff4d8;
@@ -1191,7 +1192,7 @@ body {
 }
 
 .lobby-hero p {
-  min-height: 3em;
+  min-height: 3.08em;
   max-width: 720px;
   margin: 0;
   color: rgba(244, 239, 228, 0.68);
@@ -1204,7 +1205,8 @@ body {
   align-content: center;
   gap: 10px;
   align-self: start;
-  min-height: 128px;
+  height: 122px;
+  min-height: 122px;
   padding: 16px;
   border: 1px solid rgba(215, 180, 106, 0.16);
   border-radius: 8px;
@@ -1277,7 +1279,7 @@ body {
 
 .ai-practice-heading {
   align-items: flex-start;
-  padding: 14px 8px 0 6px;
+  padding: 10px 8px 0 6px;
   margin-bottom: 0;
 }
 
@@ -1287,7 +1289,7 @@ body {
 }
 
 .ai-practice-heading svg {
-  margin-top: 4px;
+  margin-top: 0;
   color: #d7b46a;
   filter: drop-shadow(0 0 16px rgba(215, 180, 106, 0.24));
 }
@@ -1303,7 +1305,7 @@ body {
   min-height: 108px;
   align-content: start;
   gap: 5px;
-  padding: 11px 12px;
+  padding: 9px 12px 11px;
   border: 1px solid rgba(244, 239, 228, 0.1);
   border-radius: 8px;
   background:
@@ -1347,10 +1349,11 @@ body {
 
 .ai-level-card span {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
-  min-height: 17px;
+  min-height: 16px;
+  line-height: 1.08;
 }
 
 .ai-level-card span i {
@@ -1367,6 +1370,7 @@ body {
   width: 16px;
   height: 16px;
   flex: 0 0 auto;
+  margin-top: -1px;
   place-items: center;
   border: 1px solid rgba(215, 180, 106, 0.22);
   border-radius: 999px;
@@ -4633,8 +4637,8 @@ body {
 .profile-detail-page {
   display: grid;
   gap: 16px;
-  width: min(100%, 1040px);
-  max-width: 1040px;
+  width: min(100%, 900px);
+  max-width: 900px;
   margin: 0 auto;
   animation: boardEnter 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
@@ -4653,7 +4657,7 @@ body {
 }
 
 .profile-overlay-panel {
-  width: min(1040px, 100%);
+  width: min(900px, 100%);
 }
 
 .profile-overlay-panel .profile-detail-page {
@@ -6501,6 +6505,7 @@ body {
   }
 
   .lobby-hero {
+    height: auto;
     min-height: auto;
     padding: 18px 14px;
   }
