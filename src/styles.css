@@ -2023,7 +2023,9 @@ body {
   --wing-width: 3px;
   --wing-height: 8px;
   --wing-spread: 7px;
-  --wing-shadow: 14px;
+  --wing-angle: 18deg;
+  --wing-depth: 0px;
+  --wing-offset-y: 1px;
   position: relative;
   display: inline-grid;
   width: 22px;
@@ -2047,7 +2049,8 @@ body {
   --wing-width: 2px;
   --wing-height: 6px;
   --wing-spread: 5px;
-  --wing-shadow: 10px;
+  --wing-depth: 0px;
+  --wing-offset-y: 0px;
   width: 15px;
   height: 15px;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--tier) 32%, transparent));
@@ -2106,14 +2109,45 @@ body {
 }
 
 .tier-emblem em {
+  inset: 0;
+  width: auto;
+  height: auto;
+  opacity: 1;
+}
+
+.tier-emblem em::before,
+.tier-emblem em::after {
+  content: "";
+  position: absolute;
+  top: calc(50% + var(--wing-offset-y));
   width: var(--wing-width);
   height: var(--wing-height);
   border: 1px solid currentColor;
-  border-block-width: 0;
-  border-radius: 999px 0 0 999px;
+  border-inline-end-width: 0;
+  border-radius: 999px 3px 3px 999px;
+  background:
+    linear-gradient(105deg, transparent 0 28%, rgba(255, 255, 255, 0.2) 29% 35%, transparent 36% 58%, color-mix(in srgb, var(--tier) 66%, #fff8dc) 59% 64%, transparent 65%),
+    linear-gradient(180deg, color-mix(in srgb, var(--tier) 20%, #fff8dc), color-mix(in srgb, var(--tier) 14%, transparent));
+  clip-path: polygon(0 10%, 100% 0, 76% 100%, 0 84%);
   opacity: var(--wing-opacity);
-  transform: translateX(calc(var(--wing-spread) * -1)) rotate(-18deg);
-  box-shadow: var(--wing-shadow) 0 0 -1px currentColor;
+}
+
+.tier-emblem em::before {
+  left: calc(50% - var(--wing-spread));
+  transform: translate(-50%, -50%) rotate(calc(0deg - var(--wing-angle)));
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.14),
+    calc(0px - var(--wing-depth)) 0 0 -1px color-mix(in srgb, var(--tier) 58%, transparent),
+    calc(0px - var(--wing-depth) - var(--wing-depth)) 2px 0 -2px color-mix(in srgb, var(--tier) 42%, transparent);
+}
+
+.tier-emblem em::after {
+  right: calc(50% - var(--wing-spread));
+  transform: translate(50%, -50%) scaleX(-1) rotate(calc(0deg - var(--wing-angle)));
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.14),
+    var(--wing-depth) 0 0 -1px color-mix(in srgb, var(--tier) 58%, transparent),
+    calc(var(--wing-depth) + var(--wing-depth)) 2px 0 -2px color-mix(in srgb, var(--tier) 42%, transparent);
 }
 
 .tier-unranked::before {
@@ -2150,6 +2184,11 @@ body {
   --core-size: 3.5px;
   --crest-width: 7px;
   --halo-opacity: 0;
+  --shield-shine: 20%;
+}
+
+.tier-bronze::before {
+  clip-path: polygon(50% 0, 92% 18%, 82% 76%, 50% 100%, 18% 76%, 8% 18%);
 }
 
 .tier-silver {
@@ -2158,6 +2197,11 @@ body {
   --core-size: 4px;
   --crest-width: 8px;
   --halo-opacity: 0.24;
+  --shield-shine: 24%;
+}
+
+.tier-silver::before {
+  clip-path: polygon(50% 0, 94% 16%, 84% 76%, 50% 100%, 16% 76%, 6% 16%);
 }
 
 .tier-gold {
@@ -2167,6 +2211,7 @@ body {
   --core-size: 4.6px;
   --crest-width: 9px;
   --halo-opacity: 0.34;
+  --halo-size: 12.5px;
 }
 
 .tier-gold::after {
@@ -2182,7 +2227,12 @@ body {
   --crest-width: 10px;
   --halo-size: 13px;
   --halo-opacity: 0.42;
-  --wing-opacity: 0.3;
+  --wing-opacity: 0.28;
+  --wing-width: 3.4px;
+  --wing-height: 8px;
+  --wing-spread: 6.8px;
+  --wing-angle: 14deg;
+  --wing-depth: 0.8px;
 }
 
 .tier-platinum::before {
@@ -2197,8 +2247,12 @@ body {
   --crest-width: 11px;
   --halo-size: 14px;
   --halo-opacity: 0.48;
-  --wing-opacity: 0.44;
+  --wing-opacity: 0.42;
+  --wing-width: 3.8px;
   --wing-height: 9px;
+  --wing-spread: 7.2px;
+  --wing-angle: 15deg;
+  --wing-depth: 1px;
 }
 
 .tier-emerald::after {
@@ -2215,9 +2269,11 @@ body {
   --halo-size: 15px;
   --halo-opacity: 0.58;
   --wing-opacity: 0.58;
+  --wing-width: 4.2px;
   --wing-height: 10px;
-  --wing-spread: 8px;
-  --wing-shadow: 16px;
+  --wing-spread: 7.8px;
+  --wing-angle: 16deg;
+  --wing-depth: 1.4px;
 }
 
 .tier-diamond::before {
@@ -2239,22 +2295,25 @@ body {
   --halo-opacity: 0.62;
   --crown-opacity: 0.9;
   --wing-opacity: 0.68;
+  --wing-width: 4.4px;
   --wing-height: 11px;
-  --wing-spread: 8px;
-  --wing-shadow: 16px;
+  --wing-spread: 8.2px;
+  --wing-angle: 17deg;
+  --wing-depth: 1.8px;
 }
 
 .tier-master b,
 .tier-grandmaster b,
 .tier-challenger b,
 .tier-pro b {
-  top: 0;
+  top: -1px;
   bottom: auto;
-  width: 10px;
-  height: 5px;
-  border-radius: 1px 1px 0 0;
-  background: currentColor;
-  clip-path: polygon(0 100%, 0 36%, 24% 64%, 50% 0, 76% 64%, 100% 36%, 100% 100%);
+  width: 11px;
+  height: 5.5px;
+  border-radius: 2px 2px 0 0;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--tier) 34%, #fff8dc), currentColor);
+  clip-path: polygon(0 100%, 0 42%, 18% 62%, 32% 34%, 50% 0, 68% 34%, 82% 62%, 100% 42%, 100% 100%);
   opacity: var(--crown-opacity);
 }
 
@@ -2284,13 +2343,16 @@ body {
   --halo-opacity: 0.72;
   --crown-opacity: 0.96;
   --wing-opacity: 0.78;
+  --wing-width: 4.8px;
   --wing-height: 12px;
-  --wing-spread: 8.5px;
-  --wing-shadow: 17px;
+  --wing-spread: 8.7px;
+  --wing-angle: 18deg;
+  --wing-depth: 2.1px;
 }
 
 .tier-grandmaster b {
-  width: 12px;
+  width: 12.5px;
+  height: 6px;
 }
 
 .tier-challenger {
@@ -2305,9 +2367,11 @@ body {
   --halo-opacity: 0.86;
   --crown-opacity: 1;
   --wing-opacity: 0.86;
+  --wing-width: 5.2px;
   --wing-height: 13px;
-  --wing-spread: 9px;
-  --wing-shadow: 18px;
+  --wing-spread: 9.2px;
+  --wing-angle: 19deg;
+  --wing-depth: 2.4px;
 }
 
 .tier-challenger::after {
@@ -2329,10 +2393,11 @@ body {
   --halo-opacity: 1;
   --crown-opacity: 1;
   --wing-opacity: 0.94;
-  --wing-width: 4px;
+  --wing-width: 5.8px;
   --wing-height: 14px;
   --wing-spread: 10px;
-  --wing-shadow: 20px;
+  --wing-angle: 20deg;
+  --wing-depth: 2.8px;
 }
 
 .tier-pro::before {
@@ -2350,8 +2415,9 @@ body {
 }
 
 .tier-pro b {
-  width: 14px;
-  height: 6px;
+  top: -2px;
+  width: 14.5px;
+  height: 6.6px;
 }
 
 .tier-emblem.compact {
