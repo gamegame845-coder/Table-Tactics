@@ -1305,14 +1305,13 @@ function AiPracticePanel({ category }: { category: GameCategory }) {
   const selectedProfile = profile.levels.find((level) => level.name === selectedLevel) ?? profile.levels[1] ?? profile.levels[0];
 
   return (
-    <section className="ai-practice-panel lobby-card" aria-label={`${getCategoryLabel(category)} AI 연습`}>
-      <div className="panel-heading">
-        <Bot size={20} />
+    <section className="ai-practice-panel lobby-card" aria-label={`${getCategoryLabel(category)} AI 난이도 선택`}>
+      <div className="panel-heading ai-practice-heading">
         <div>
-          <span>AI Practice</span>
-          <strong>{profile.title}</strong>
-          <em>전적/LP 미반영</em>
+          <span className="section-label">{getCategoryLabel(category)} AI 연습</span>
+          <strong>난이도 선택</strong>
         </div>
+        <Bot size={24} />
       </div>
 
       <div className="ai-practice-grid">
@@ -4656,7 +4655,7 @@ function MatchEndNotice({
           <Icon size={22} />
         </div>
         <div>
-          <span>{mode === "ranked" ? "Ranked Result" : mode === "ai" ? "AI Practice Result" : "Casual Result"}</span>
+          <span>{mode === "ranked" ? "랭크 대국 결과" : mode === "ai" ? "AI 대국 결과" : "일반 대국 결과"}</span>
           <strong>{title}</strong>
           <p className="match-end-detail">{result.detail}</p>
           <p>{pointText}</p>
