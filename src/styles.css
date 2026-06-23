@@ -1164,9 +1164,9 @@ body {
 .lobby-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
-  align-items: stretch;
+  align-items: start;
   gap: 16px;
-  min-height: 206px;
+  min-height: 178px;
   padding: clamp(18px, 2.6vw, 28px);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1179,11 +1179,10 @@ body {
 }
 
 .lobby-hero h1 {
-  display: flex;
-  min-height: 2.08em;
-  align-items: flex-end;
+  display: block;
+  min-height: 1.08em;
   max-width: 760px;
-  margin: 6px 0 12px;
+  margin: 2px 0 12px;
   color: #fff4d8;
   font-family: var(--profile-tier-font);
   font-size: clamp(1.7rem, 3vw, 3.1rem);
@@ -1192,7 +1191,7 @@ body {
 }
 
 .lobby-hero p {
-  min-height: 3.1em;
+  min-height: 3em;
   max-width: 720px;
   margin: 0;
   color: rgba(244, 239, 228, 0.68);
@@ -1204,7 +1203,8 @@ body {
   display: grid;
   align-content: center;
   gap: 10px;
-  min-height: 100%;
+  align-self: start;
+  min-height: 128px;
   padding: 16px;
   border: 1px solid rgba(215, 180, 106, 0.16);
   border-radius: 8px;
@@ -1220,9 +1220,13 @@ body {
 }
 
 .lobby-action-card span {
+  display: -webkit-box;
+  overflow: hidden;
   color: rgba(244, 239, 228, 0.54);
   font-size: 0.78rem;
   line-height: 1.42;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .lobby-action-card p {
@@ -1252,7 +1256,7 @@ body {
 
 .ai-practice-panel {
   display: grid;
-  gap: 16px;
+  gap: 14px;
   overflow: hidden;
   position: relative;
 }
@@ -1273,7 +1277,7 @@ body {
 
 .ai-practice-heading {
   align-items: flex-start;
-  padding: 16px 8px 0 6px;
+  padding: 14px 8px 0 6px;
   margin-bottom: 0;
 }
 
@@ -1296,10 +1300,10 @@ body {
 
 .ai-level-card {
   display: grid;
-  min-height: 132px;
+  min-height: 124px;
   align-content: start;
-  gap: 7px;
-  padding: 13px;
+  gap: 8px;
+  padding: 12px;
   border: 1px solid rgba(244, 239, 228, 0.1);
   border-radius: 8px;
   background:
@@ -1346,6 +1350,29 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 22px;
+}
+
+.ai-level-card span i {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-level-card span b {
+  display: inline-grid;
+  width: 19px;
+  height: 19px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgba(215, 180, 106, 0.22);
+  border-radius: 999px;
+  background: rgba(215, 180, 106, 0.06);
 }
 
 .ai-level-card span svg {
@@ -2902,6 +2929,7 @@ body {
 .record-strip {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
+  min-width: 0;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
@@ -4601,6 +4629,7 @@ body {
 .profile-detail-page {
   display: grid;
   gap: 16px;
+  width: min(100%, 1040px);
   max-width: 1040px;
   margin: 0 auto;
   animation: boardEnter 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -4753,6 +4782,8 @@ body {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+  width: 100%;
+  min-width: 0;
   padding: 5px;
   border: 1px solid rgba(244, 239, 228, 0.09);
   border-radius: 8px;
@@ -4760,6 +4791,7 @@ body {
 }
 
 .profile-record-tabs button {
+  min-width: 0;
   min-height: 36px;
   padding: 0 10px;
   border: 1px solid transparent;
@@ -4769,6 +4801,9 @@ body {
   cursor: pointer;
   font-size: 0.76rem;
   font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   transition:
     border-color 180ms ease,
     color 180ms ease,
@@ -4791,10 +4826,12 @@ body {
 .profile-rank-grid {
   display: grid;
   gap: 10px;
+  min-width: 0;
 }
 
 .profile-total-summary {
   grid-template-columns: minmax(110px, 0.7fr) minmax(0, 1.8fr);
+  width: 100%;
   gap: 0;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -4808,6 +4845,7 @@ body {
   display: grid;
   align-content: center;
   gap: 5px;
+  min-width: 0;
   min-height: 82px;
   padding: 14px;
   border-right: 1px solid rgba(244, 239, 228, 0.09);
@@ -4835,6 +4873,7 @@ body {
 .profile-total-breakdown {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-width: 0;
   min-height: 82px;
   padding: 14px 16px;
 }
@@ -4874,11 +4913,13 @@ body {
 
 .profile-rank-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
 }
 
 .profile-rank-card {
   --tier: #d7b46a;
   display: grid;
+  min-width: 0;
   gap: 7px;
   padding: 15px;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -4892,10 +4933,13 @@ body {
 }
 
 .profile-rank-card p {
+  overflow: hidden;
   margin: 0;
   color: rgba(244, 239, 228, 0.56);
   font-size: 0.78rem;
   font-weight: 850;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .inline-tier-name {
@@ -5002,6 +5046,7 @@ body {
 }
 
 .profile-rank-record {
+  min-width: 0;
   margin-top: 4px;
   border-color: rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.035);

@@ -1445,8 +1445,11 @@ function AiPracticePanel({
             aria-pressed={selectedProfile.id === level.id}
           >
             <span>
-              {level.name}
-              {selectedProfile.id === level.id ? <Check size={14} /> : null}
+              <i>
+                <Bot size={14} />
+                {level.name}
+              </i>
+              <b aria-hidden="true">{selectedProfile.id === level.id ? <Check size={13} /> : null}</b>
             </span>
             <strong>{level.title}</strong>
             <p>{level.detail}</p>
