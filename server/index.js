@@ -30,6 +30,8 @@ const CHAT_BODY_LIMIT = 300;
 const PROFILE_SEARCH_LIMIT = 12;
 const MAX_WS_CONNECTIONS_PER_IP = Number(process.env.MAX_WS_CONNECTIONS_PER_IP ?? 24);
 const MAX_WS_CONNECTIONS_PER_USER = Number(process.env.MAX_WS_CONNECTIONS_PER_USER ?? 4);
+const MAX_WS_BUFFERED_AMOUNT = Number(process.env.MAX_WS_BUFFERED_AMOUNT ?? 2_000_000);
+const RUNTIME_CLEANUP_INTERVAL_MS = Number(process.env.RUNTIME_CLEANUP_INTERVAL_MS ?? 60_000);
 const appOrigin = new URL(appBaseUrl).origin;
 const allowedOrigins = new Set(
   [appOrigin, ...(process.env.ALLOWED_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean)],
@@ -100,10 +102,17 @@ const LOSS_STREAK_COMEBACK_CAP = 10;
 const RANKED_BASE_TIER_GAP = 2;
 const RANKED_STREAK_TIER_GAP = 3;
 const RANKED_STREAK_WIDE_MATCH_THRESHOLD = 5;
+const RANKED_MATCH_INITIAL_LP_GAP = 240;
+const RANKED_MATCH_LP_GAP_STEP = 70;
+const RANKED_MATCH_MAX_LP_GAP = 450;
+const RANKED_MATCH_WIDEN_INTERVAL_MS = 30_000;
+const RANKED_MATCH_LONG_WAIT_MS = 90_000;
+const RANKED_MATCH_PLACEMENT_PENALTY = 45;
 const PLACEMENT_MATCHES = 6;
 const PLACEMENT_MAX_LP = 499;
 const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
 const PLACEMENT_MATCH_BACKTRACK_GAP = 2;
+const PLACEMENT_LOW_POOL_EXTRA_GAP = 2;
 const PLACEMENT_OPPONENT_SCORE_MATCH_STEP = 36;
 const PLACEMENT_STREAK_MATCH_THRESHOLD = 5;
 const PLACEMENT_STREAK_MATCH_BONUS = 1;
@@ -472,13 +481,27 @@ async function serveStatic(_req, res, url) {
     const ext = path.extname(finalPath);
     res.writeHead(200, {
       "content-type": mimeTypes[ext] ?? "application/octet-stream",
-      "cache-control": ext === ".html" ? "no-store" : "public, max-age=31536000, immutable",
+      "cache-control": getStaticCacheControl(finalPath, ext),
     });
     res.end(body);
   } catch {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     res.end("Build output not found. Run npm run build first.");
   }
+}
+
+function getStaticCacheControl(filePath, ext) {
+  const normalized = filePath.split(path.sep).join("/");
+  if (ext === ".html") {
+    return "no-store";
+  }
+  if (normalized.includes("/assets/")) {
+    return "public, max-age=31536000, immutable";
+  }
+  if (ext === ".xml" || ext === ".txt") {
+    return "public, max-age=300";
+  }
+  return "public, max-age=86400";
 }
 
 function resolveStaticPath(url) {
@@ -652,6 +675,7 @@ wss.on("connection", (ws, req) => {
     roomId: null,
     spectatingRoomId: null,
     queueKey: null,
+    queueJoinedAt: null,
     waitingRoomId: null,
     messageTimes: [],
     chatTimes: [],
@@ -713,6 +737,13 @@ const heartbeatInterval = setInterval(() => {
 }, 30_000);
 heartbeatInterval.unref?.();
 
+const runtimeCleanupInterval = setInterval(() => {
+  if (cleanupRuntimeState()) {
+    broadcastLobby();
+  }
+}, RUNTIME_CLEANUP_INTERVAL_MS);
+runtimeCleanupInterval.unref?.();
+
 server.listen(port, host, () => {
   console.log(`Table Tactics online server running at http://127.0.0.1:${port}`);
 });
@@ -725,6 +756,7 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log(`Received ${signal}; shutting down Table Tactics.`);
   clearInterval(heartbeatInterval);
+  clearInterval(runtimeCleanupInterval);
   for (const client of clients.values()) {
     client.ws.close(1012, "Server restarting");
   }
@@ -1471,19 +1503,15 @@ function joinQueue(client, category, mode) {
   leaveSpectatorRoom(client);
   const key = `${category}:${mode}`;
   const queue = queues.get(key) ?? [];
-  const opponentIndex = queue.findIndex(
-    (candidate) =>
-      candidate.id !== client.id &&
-      candidate.ws.readyState === WebSocket.OPEN &&
-      !store.hasBlockBetween(client.id, candidate.id) &&
-      (mode !== "ranked" || canRankedMatch(client, candidate, category)),
-  );
+  const opponentIndex = findRankedOpponentIndex(client, queue, category, key);
 
   if (opponentIndex >= 0) {
     const [opponent] = queue.splice(opponentIndex, 1);
     queues.set(key, queue);
     opponent.queueKey = null;
+    opponent.queueJoinedAt = null;
     client.queueKey = null;
+    client.queueJoinedAt = null;
     createRoom(category, mode, opponent, client);
     if (removedCasualRoom && mode !== "casual") {
       broadcastLobby();
@@ -1494,12 +1522,14 @@ function joinQueue(client, category, mode) {
   queue.push(client);
   queues.set(key, queue);
   client.queueKey = key;
+  client.queueJoinedAt = Date.now();
   send(client.ws, { type: "queue", status: "waiting", category, mode });
   broadcastLobby();
 }
 
 function leaveQueue(client) {
   if (!client.queueKey) {
+    client.queueJoinedAt = null;
     return;
   }
 
@@ -1509,6 +1539,64 @@ function leaveQueue(client) {
     queue.filter((candidate) => candidate !== client),
   );
   client.queueKey = null;
+  client.queueJoinedAt = null;
+}
+
+function cleanupRuntimeState() {
+  let changed = false;
+
+  for (const [key, queue] of queues.entries()) {
+    const activeQueue = queue.filter((client) => isQueuedClientActive(client, key));
+    if (activeQueue.length !== queue.length) {
+      changed = true;
+    }
+    if (activeQueue.length) {
+      queues.set(key, activeQueue);
+    } else {
+      queues.delete(key);
+    }
+  }
+
+  for (const room of casualRooms.values()) {
+    const host = findWaitingCasualRoomHost(room.hostId, room.id);
+    if (!host || host.ws.readyState !== WebSocket.OPEN || host.roomId) {
+      casualRooms.delete(room.id);
+      changed = true;
+    }
+  }
+
+  for (const room of rooms.values()) {
+    let removedSpectator = false;
+    for (const [spectatorId, spectator] of room.spectators?.entries() ?? []) {
+      if (spectator.ws.readyState !== WebSocket.OPEN || spectator.spectatingRoomId !== room.id) {
+        room.spectators.delete(spectatorId);
+        removedSpectator = true;
+      }
+    }
+    if (removedSpectator) {
+      sendRoom(room);
+      changed = true;
+    }
+    if (room.finished) {
+      clearTurnTimeout(room);
+      room.spectators?.clear();
+      rooms.delete(room.id);
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
+function isQueuedClientActive(client, queueKey) {
+  return (
+    client.user &&
+    client.queueKey === queueKey &&
+    !client.roomId &&
+    !client.waitingRoomId &&
+    !client.spectatingRoomId &&
+    client.ws.readyState === WebSocket.OPEN
+  );
 }
 
 function removeBlockedQueuePairs(blockerUserId, blockedUserId) {
@@ -1521,6 +1609,7 @@ function removeBlockedQueuePairs(blockerUserId, blockedUserId) {
   for (const client of clients.values()) {
     if (client.id === blockerUserId || client.id === blockedUserId) {
       client.queueKey = null;
+      client.queueJoinedAt = null;
       leaveCasualRoom(client);
       send(client.ws, { type: "queue", status: "idle" });
       send(client.ws, { type: "casualRoom", status: "idle" });
@@ -1548,6 +1637,7 @@ function removeUserFromWaitingStates(userId) {
   for (const client of clients.values()) {
     if (client.id === userId) {
       client.queueKey = null;
+      client.queueJoinedAt = null;
       leaveCasualRoom(client);
       leaveSpectatorRoom(client);
       send(client.ws, { type: "queue", status: "idle" });
@@ -1775,6 +1865,10 @@ function createRoom(category, mode, a, b) {
   rooms.set(id, room);
   first.roomId = id;
   second.roomId = id;
+  first.queueKey = null;
+  second.queueKey = null;
+  first.queueJoinedAt = null;
+  second.queueJoinedAt = null;
   scheduleTurnTimeout(room);
   sendRoom(room);
   if (mode === "casual" || mode === "ranked") {
@@ -2104,6 +2198,7 @@ function resumeDisconnectedRoom(client, options = {}) {
     if (previousClient) {
       previousClient.roomId = null;
       previousClient.queueKey = null;
+      previousClient.queueJoinedAt = null;
       previousClient.waitingRoomId = null;
       previousClient.spectatingRoomId = null;
       if (previousIsOpen && previousClient !== client) {
@@ -2116,6 +2211,7 @@ function resumeDisconnectedRoom(client, options = {}) {
     room.players[color] = client;
     client.roomId = room.id;
     client.queueKey = null;
+    client.queueJoinedAt = null;
     client.waitingRoomId = null;
     sendRoom(room);
     broadcastLobby();
@@ -2468,14 +2564,23 @@ function getPlacementWinRateBonus(winRate) {
 function getPlacementMoveScore({ outcome, moveCount, endReason }) {
   const moves = Math.max(0, moveCount);
   if (outcome === "draw") {
+    if (moves <= 40) {
+      return 4;
+    }
+    if (moves <= 80) {
+      return 3;
+    }
     return 2;
   }
   if (outcome === "loss") {
-    if (moves <= 20) {
-      return -6;
+    if (moves <= 16) {
+      return -8;
     }
-    if (moves <= 30) {
-      return -3;
+    if (moves <= 24) {
+      return -5;
+    }
+    if (moves <= 36) {
+      return -2;
     }
     return 0;
   }
@@ -2483,23 +2588,26 @@ function getPlacementMoveScore({ outcome, moveCount, endReason }) {
   if (endReason !== "normal" && moves < 20) {
     return 0;
   }
-  if (moves <= 20) {
-    return 18;
+  if (moves <= 18) {
+    return 20;
   }
-  if (moves <= 30) {
-    return 14;
+  if (moves <= 28) {
+    return 16;
   }
-  if (moves <= 45) {
-    return 9;
+  if (moves <= 42) {
+    return 11;
   }
-  if (moves <= 65) {
-    return 5;
+  if (moves <= 60) {
+    return 7;
+  }
+  if (moves <= 85) {
+    return 4;
   }
   return 2;
 }
 
 function getPlacementOpponentScore({ outcome, record, playerEntry, opponentEntry }) {
-  if (outcome !== "win" || !opponentEntry) {
+  if (!opponentEntry) {
     return 0;
   }
 
@@ -2514,10 +2622,11 @@ function getPlacementOpponentScore({ outcome, record, playerEntry, opponentEntry
     playerEntry?.rank && opponentEntry.rank && opponentEntry.rank < playerEntry.rank
       ? Math.min(12, Math.ceil((playerEntry.rank - opponentEntry.rank) / 25))
       : 0;
+  const outcomeMultiplier = outcome === "win" ? 1 : outcome === "draw" ? 0.55 : 0.25;
 
   return Math.min(
     PLACEMENT_OPPONENT_TIER_BONUS_PER_MATCH_CAP,
-    tierGap * PLACEMENT_OPPONENT_TIER_BONUS_STEP + playerRankBonus,
+    Math.round((tierGap * PLACEMENT_OPPONENT_TIER_BONUS_STEP + playerRankBonus) * outcomeMultiplier),
   );
 }
 
@@ -2701,9 +2810,22 @@ function getOnlineUserIds() {
 }
 
 function send(ws, payload) {
-  if (ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify(payload));
+  if (ws.readyState !== WebSocket.OPEN) {
+    return false;
   }
+
+  const body = JSON.stringify(payload);
+  if (ws.bufferedAmount + Buffer.byteLength(body) > MAX_WS_BUFFERED_AMOUNT) {
+    ws.close(1013, "Connection too slow");
+    return false;
+  }
+
+  ws.send(body, (error) => {
+    if (error && ws.readyState === WebSocket.OPEN) {
+      ws.close(1011, "Send failed");
+    }
+  });
+  return true;
 }
 
 function allowMessage(client) {
@@ -2863,46 +2985,180 @@ function findWaitingCasualRoomHost(playerId, roomId) {
   return null;
 }
 
-function canRankedMatch(a, b, category) {
+function findRankedOpponentIndex(client, queue, category, queueKey) {
+  let bestMatch = null;
+
+  for (let index = 0; index < queue.length; index += 1) {
+    const candidate = queue[index];
+    if (!isRankedCandidateReachable(client, candidate, queueKey)) {
+      continue;
+    }
+
+    const evaluation = evaluateRankedMatch(client, candidate, category);
+    if (!evaluation.allowed) {
+      continue;
+    }
+
+    if (
+      !bestMatch ||
+      evaluation.score < bestMatch.evaluation.score ||
+      (evaluation.score === bestMatch.evaluation.score &&
+        getQueueJoinedAt(candidate) < getQueueJoinedAt(bestMatch.candidate))
+    ) {
+      bestMatch = { index, candidate, evaluation };
+    }
+  }
+
+  return bestMatch?.index ?? -1;
+}
+
+function isRankedCandidateReachable(client, candidate, queueKey) {
+  return (
+    candidate &&
+    candidate !== client &&
+    candidate.id !== client.id &&
+    candidate.user &&
+    candidate.queueKey === queueKey &&
+    !candidate.roomId &&
+    !candidate.waitingRoomId &&
+    !candidate.spectatingRoomId &&
+    candidate.ws.readyState === WebSocket.OPEN &&
+    !store.hasBlockBetween(client.id, candidate.id)
+  );
+}
+
+function evaluateRankedMatch(a, b, category) {
   const aEntry = getLeaderboardEntryBase(category, a.id);
   const bEntry = getLeaderboardEntryBase(category, b.id);
   const aPlacement = isPlacementEntry(aEntry);
   const bPlacement = isPlacementEntry(bEntry);
+  const waitMs = getRankedMatchWaitMs(a, b);
+  const aProfile = getMatchmakingProfile(aEntry, waitMs);
+  const bProfile = getMatchmakingProfile(bEntry, waitMs);
+  const tierGap = Math.abs(aProfile.tierIndex - bProfile.tierIndex);
+  const ratingDiff = Math.abs(aProfile.rating - bProfile.rating);
 
+  let allowed = false;
   if (aPlacement || bPlacement) {
-    return canPlacementRankedMatch(aEntry, bEntry, { aPlacement, bPlacement });
+    allowed = canPlacementRankedMatch(aEntry, bEntry, { aPlacement, bPlacement }, waitMs);
+  } else {
+    allowed =
+      tierGap <= getAllowedRankedTierGap(aEntry, bEntry, aProfile, bProfile, waitMs) &&
+      ratingDiff <= getAllowedRankedLpGap(waitMs);
   }
 
-  const aTierIndex = getMatchTierIndex(aEntry);
-  const bTierIndex = getMatchTierIndex(bEntry);
-  const tierGap = Math.abs(aTierIndex - bTierIndex);
+  const placementPenalty = aPlacement === bPlacement ? 0 : RANKED_MATCH_PLACEMENT_PENALTY;
+  const waitCredit = Math.min(90, waitMs / 1000);
+  return {
+    allowed,
+    score: ratingDiff + tierGap * 110 + placementPenalty - waitCredit,
+    tierGap,
+    ratingDiff,
+    waitMs,
+  };
+}
+
+function getAllowedRankedTierGap(aEntry, bEntry, aProfile, bProfile, waitMs) {
   const lowerEntry =
-    aTierIndex < bTierIndex
+    aProfile.tierIndex < bProfile.tierIndex
       ? aEntry
-      : bTierIndex < aTierIndex
+      : bProfile.tierIndex < aProfile.tierIndex
         ? bEntry
-        : aEntry.lp <= bEntry.lp
+        : aProfile.rating <= bProfile.rating
           ? aEntry
           : bEntry;
-  const maxTierGap =
+  const streakGap =
     (lowerEntry.winStreak ?? 0) >= RANKED_STREAK_WIDE_MATCH_THRESHOLD
       ? RANKED_STREAK_TIER_GAP
       : RANKED_BASE_TIER_GAP;
-
-  return tierGap <= maxTierGap;
+  const waitGap = waitMs >= RANKED_MATCH_LONG_WAIT_MS ? RANKED_STREAK_TIER_GAP : RANKED_BASE_TIER_GAP;
+  return Math.max(streakGap, waitGap);
 }
 
-function canPlacementRankedMatch(aEntry, bEntry, { aPlacement, bPlacement }) {
+function getAllowedRankedLpGap(waitMs) {
+  const widenSteps = getRankedMatchWidenSteps(waitMs);
+  return Math.min(
+    RANKED_MATCH_MAX_LP_GAP,
+    RANKED_MATCH_INITIAL_LP_GAP + widenSteps * RANKED_MATCH_LP_GAP_STEP,
+  );
+}
+
+function getRankedMatchWidenSteps(waitMs) {
+  return Math.max(0, Math.floor(Math.max(0, waitMs) / RANKED_MATCH_WIDEN_INTERVAL_MS));
+}
+
+function getRankedMatchWaitMs(a, b) {
+  return Math.max(getRankedQueueWaitMs(a), getRankedQueueWaitMs(b));
+}
+
+function getRankedQueueWaitMs(client, now = Date.now()) {
+  const joinedAt = getQueueJoinedAt(client);
+  return joinedAt > 0 ? Math.max(0, now - joinedAt) : 0;
+}
+
+function getQueueJoinedAt(client) {
+  return Number.isFinite(client?.queueJoinedAt) ? client.queueJoinedAt : 0;
+}
+
+function getMatchmakingProfile(entry, waitMs = 0) {
+  if (isPlacementEntry(entry)) {
+    const range = getPlacementMatchRange(entry, waitMs);
+    return {
+      placement: true,
+      tierIndex: getPlacementProvisionalTierIndex(entry),
+      rating: getPlacementMatchRating(entry),
+      minTierIndex: range.min,
+      maxTierIndex: range.max,
+    };
+  }
+
+  return {
+    placement: false,
+    tierIndex: getMatchTierIndex(entry),
+    rating: Math.max(0, entry?.lp ?? 0),
+  };
+}
+
+function getPlacementMatchRating(entry) {
+  const placement = entry?.placement ?? getPlacementSummary(entry ?? {});
+  const games = Math.max(0, placement.games ?? 0);
+  const wins = Math.max(0, placement.wins ?? 0);
+  const draws = Math.max(0, placement.draws ?? 0);
+  const losses = Math.max(0, placement.losses ?? 0);
+  const winRateBonus = games > 0 ? Math.round(getPlacementWinRateBonus(wins / games) * 0.6) : 0;
+  const raw =
+    getPlacementBaseLpForEntry(entry) +
+    wins * 70 +
+    draws * 30 -
+    losses * 26 +
+    Math.max(-30, placement.moveScore ?? 0) +
+    Math.min(PLACEMENT_OPPONENT_SCORE_CAP, Math.max(0, placement.opponentScore ?? 0)) +
+    winRateBonus;
+  return Math.min(PLACEMENT_MAX_LP, Math.max(0, Math.round(raw)));
+}
+
+function getPlacementBaseLpForEntry(entry) {
+  if (entry?.placement?.baseLp != null) {
+    return getPlacementBaseLp(entry.placement.baseLp);
+  }
+  return getPlacementBaseLpFromRecord(entry ?? {});
+}
+
+function canRankedMatch(a, b, category) {
+  return evaluateRankedMatch(a, b, category).allowed;
+}
+
+function canPlacementRankedMatch(aEntry, bEntry, { aPlacement, bPlacement }, waitMs = 0) {
   if (aPlacement && bPlacement) {
-    const aRange = getPlacementMatchRange(aEntry);
-    const bRange = getPlacementMatchRange(bEntry);
+    const aRange = getPlacementMatchRange(aEntry, waitMs);
+    const bRange = getPlacementMatchRange(bEntry, waitMs);
     return rangesOverlap(aRange, bRange);
   }
 
   const placementEntry = aPlacement ? aEntry : bEntry;
   const placedEntry = aPlacement ? bEntry : aEntry;
   const placedTierIndex = getMatchTierIndex(placedEntry);
-  const placementRange = getPlacementMatchRange(placementEntry);
+  const placementRange = getPlacementMatchRange(placementEntry, waitMs);
   return placedTierIndex >= placementRange.min && placedTierIndex <= placementRange.max;
 }
 
@@ -2914,7 +3170,7 @@ function isPlacementEntry(entry) {
   return Boolean(entry?.placement && !entry.placement.complete);
 }
 
-function getPlacementMatchRange(entry) {
+function getPlacementMatchRange(entry, waitMs = 0) {
   const previousTierRange = getHighPreviousPlacementMatchRange(entry);
   if (previousTierRange) {
     return previousTierRange;
@@ -2923,9 +3179,12 @@ function getPlacementMatchRange(entry) {
   const bronzeIndex = getTierIndex("Bronze");
   const emeraldIndex = getTierIndex("Emerald");
   const provisionalIndex = getPlacementProvisionalTierIndex(entry);
+  const widenSteps = getRankedMatchWidenSteps(waitMs);
+  const backfillExtra = Math.min(1, widenSteps);
+  const forwardExtra = Math.min(PLACEMENT_LOW_POOL_EXTRA_GAP, widenSteps);
   return {
-    min: Math.max(bronzeIndex, provisionalIndex - PLACEMENT_MATCH_BACKTRACK_GAP),
-    max: Math.min(emeraldIndex, provisionalIndex),
+    min: Math.max(bronzeIndex, provisionalIndex - PLACEMENT_MATCH_BACKTRACK_GAP - backfillExtra),
+    max: Math.min(emeraldIndex, provisionalIndex + forwardExtra),
   };
 }
 
@@ -2956,14 +3215,18 @@ function getPlacementProvisionalTierIndex(entry) {
   const placement = entry?.placement ?? getPlacementSummary(entry ?? {});
   const wins = Math.max(0, placement.wins ?? 0);
   const draws = Math.max(0, placement.draws ?? 0);
+  const losses = Math.max(0, placement.losses ?? 0);
   const baseLpBoost = Math.floor(Math.max(0, placement.baseLp ?? 0) / 100);
   const opponentBoost = Math.floor(
     Math.max(0, placement.opponentScore ?? 0) / PLACEMENT_OPPONENT_SCORE_MATCH_STEP,
   );
+  const moveBoost = Math.floor(Math.max(0, placement.moveScore ?? 0) / 24);
+  const lossPenalty = Math.floor(losses / 2);
   const streakBoost =
     (entry?.winStreak ?? 0) >= PLACEMENT_STREAK_MATCH_THRESHOLD ? PLACEMENT_STREAK_MATCH_BONUS : 0;
-  const performanceBoost = wins + Math.floor(draws / 2) + baseLpBoost + opponentBoost + streakBoost;
-  return Math.min(emeraldIndex, bronzeIndex + performanceBoost);
+  const performanceBoost =
+    wins + Math.floor(draws / 2) + baseLpBoost + opponentBoost + moveBoost + streakBoost - lossPenalty;
+  return Math.min(emeraldIndex, Math.max(bronzeIndex, bronzeIndex + performanceBoost));
 }
 
 function getTierByRawLp(lp) {

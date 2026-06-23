@@ -358,6 +358,9 @@ type OnlineClient = {
   playerName: string;
   onlineCount: number;
   queueStatus: "idle" | "waiting" | "room";
+  queueCategory: GameCategory | null;
+  queueMode: MatchMode | null;
+  queueStartedAt: number | null;
   room: OnlineRoom | null;
   reconnectDeadlineAt: string | null;
   casualRooms: CasualRooms;
@@ -575,6 +578,9 @@ function App() {
   const nicknameDirty = online.user ? online.playerName.trim() !== online.user.nickname : false;
   const visibleCasualRooms = online.casualRooms[category];
   const selectionLocked = Boolean(activeOnlineRoom) || online.queueStatus !== "idle";
+  const activeQueueCategory = online.queueCategory ?? category;
+  const showRankedQueueModal =
+    !activeOnlineRoom && online.queueStatus === "waiting" && online.queueMode === "ranked";
 
   useEffect(() => {
     if (online.room) {
@@ -869,6 +875,12 @@ function App() {
                 onDismiss={online.dismissPromotionNotice}
               />
             )}
+            {showRankedQueueModal && (
+              <RankedQueueModal
+                category={activeQueueCategory}
+                online={online}
+              />
+            )}
             <section className="lobby-hero">
               <div>
                 <h1>{mode === "casual" ? "공개 방에서 상대를 선택하세요" : "비슷한 티어와 랭크 매칭"}</h1>
@@ -1027,6 +1039,21 @@ function getCategoryLabel(category: GameCategory) {
     return "체스";
   }
   return "미니 바둑";
+}
+
+function isGameCategory(value: unknown): value is GameCategory {
+  return typeof value === "string" && GAME_CATEGORIES.includes(value as GameCategory);
+}
+
+function isMatchMode(value: unknown): value is MatchMode {
+  return value === "casual" || value === "ranked";
+}
+
+function formatQueueElapsed(seconds: number) {
+  const safeSeconds = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(safeSeconds / 60);
+  const remainingSeconds = safeSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
 }
 
 function getCategoryRankLabel(category: GameCategory) {
@@ -1598,6 +1625,87 @@ function RankedMatchPanel({
         <strong className="ranked-waiting-count">{rankedActivity.waiting}명 매칭 대기중</strong>
       </div>
     </section>
+  );
+}
+
+function RankedQueueModal({
+  category,
+  online,
+}: {
+  category: GameCategory;
+  online: OnlineClient;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const rankedActivity = online.rankedActivity[category] ?? { rooms: 0, players: 0, waiting: 0 };
+  const currentTier = online.rankings?.[category]?.current?.tier ?? UNRANKED_TIER;
+  const startedAt = online.queueStartedAt ?? now;
+  const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const phaseProgress = Math.min(100, Math.round(((elapsedSeconds % 30) / 30) * 100));
+  const phaseText =
+    elapsedSeconds < 30
+      ? "가장 가까운 티어와 LP 범위를 확인 중"
+      : elapsedSeconds < 90
+        ? "공정 범위 안에서 후보군을 세밀하게 확장 중"
+        : "대기 시간이 길어져 허용 범위 안에서 더 넓게 탐색 중";
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="notice-modal-backdrop ranked-queue-backdrop" role="dialog" aria-modal="true">
+      <section
+        className="ranked-queue-modal"
+        style={{ "--tier": currentTier.accent } as React.CSSProperties}
+        aria-live="polite"
+      >
+        <div className="ranked-queue-loader" aria-hidden="true">
+          <div className="ranked-queue-ring" />
+          <div className="ranked-queue-core">
+            <Search size={24} />
+          </div>
+        </div>
+
+        <div className="ranked-queue-copy">
+          <span>{getCategoryLabel(category)} 랭크 매칭</span>
+          <strong>상대를 찾고 있습니다</strong>
+          <p>{phaseText}</p>
+        </div>
+
+        <div className="ranked-queue-timer">
+          <span>대기 시간</span>
+          <strong>{formatQueueElapsed(elapsedSeconds)}</strong>
+        </div>
+
+        <div className="ranked-queue-progress" aria-hidden="true">
+          <i style={{ width: `${phaseProgress}%` }} />
+        </div>
+
+        <div className="ranked-queue-stats">
+          <div>
+            <Users size={16} />
+            <span>매칭 대기</span>
+            <strong>{rankedActivity.waiting}명</strong>
+          </div>
+          <div>
+            <Swords size={16} />
+            <span>대국 중</span>
+            <strong>{rankedActivity.players}명</strong>
+          </div>
+          <div>
+            <Trophy size={16} />
+            <span>진행 대국</span>
+            <strong>{rankedActivity.rooms}개</strong>
+          </div>
+        </div>
+
+        <button className="ranked-queue-cancel" onClick={online.cancelQueue}>
+          <X size={16} />
+          대기 취소
+        </button>
+      </section>
+    </div>
   );
 }
 
@@ -4445,6 +4553,9 @@ function useOnlineClient(): OnlineClient {
   const [playerName, setPlayerNameState] = useState("Guest");
   const [onlineCount, setOnlineCount] = useState(0);
   const [queueStatus, setQueueStatus] = useState<"idle" | "waiting" | "room">("idle");
+  const [queueCategory, setQueueCategory] = useState<GameCategory | null>(null);
+  const [queueMode, setQueueMode] = useState<MatchMode | null>(null);
+  const [queueStartedAt, setQueueStartedAt] = useState<number | null>(null);
   const [room, setRoom] = useState<OnlineRoom | null>(null);
   const [reconnectDeadlineAt, setReconnectDeadlineAt] = useState<string | null>(null);
   const [casualRooms, setCasualRooms] = useState<CasualRooms>(EMPTY_CASUAL_ROOMS);
@@ -4577,6 +4688,10 @@ function useOnlineClient(): OnlineClient {
           setPromotionNotice(null);
           setPlacementNotice(null);
           setPlayerNameState("Guest");
+          setQueueStatus("idle");
+          setQueueCategory(null);
+          setQueueMode(null);
+          setQueueStartedAt(null);
         }
       }
       if (message.user) {
@@ -4628,13 +4743,26 @@ function useOnlineClient(): OnlineClient {
       }
 
       if (message.type === "queue") {
-        setQueueStatus(message.status === "waiting" ? "waiting" : "idle");
+        if (message.status === "waiting") {
+          setQueueStatus("waiting");
+          setQueueCategory(isGameCategory(message.category) ? message.category : null);
+          setQueueMode(isMatchMode(message.mode) ? message.mode : "ranked");
+          setQueueStartedAt((current) => current ?? Date.now());
+        } else {
+          setQueueStatus("idle");
+          setQueueCategory(null);
+          setQueueMode(null);
+          setQueueStartedAt(null);
+        }
         setError(null);
         return;
       }
 
       if (message.type === "casualRoom") {
         setQueueStatus(message.status === "waiting" ? "room" : "idle");
+        setQueueCategory(null);
+        setQueueMode(null);
+        setQueueStartedAt(null);
         setError(null);
         return;
       }
@@ -4644,6 +4772,9 @@ function useOnlineClient(): OnlineClient {
         if (!message.room) {
           setRoom(null);
           setQueueStatus("idle");
+          setQueueCategory(null);
+          setQueueMode(null);
+          setQueueStartedAt(null);
           setError(null);
           return;
         }
@@ -4661,6 +4792,9 @@ function useOnlineClient(): OnlineClient {
           rankResult: normalizeRankResultNotice(message.room?.rankResult),
         });
         setQueueStatus("idle");
+        setQueueCategory(null);
+        setQueueMode(null);
+        setQueueStartedAt(null);
         setError(null);
         return;
       }
@@ -4684,6 +4818,15 @@ function useOnlineClient(): OnlineClient {
       }
 
       if (message.type === "error") {
+        setQueueStatus((current) => {
+          if (current === "waiting") {
+            setQueueCategory(null);
+            setQueueMode(null);
+            setQueueStartedAt(null);
+            return "idle";
+          }
+          return current;
+        });
         setError(message.message ?? "온라인 요청을 처리하지 못했습니다.");
       }
     };
@@ -4695,6 +4838,9 @@ function useOnlineClient(): OnlineClient {
       const hadActiveRoom = Boolean(activeRoomRef.current);
       setConnected(false);
       setQueueStatus("idle");
+      setQueueCategory(null);
+      setQueueMode(null);
+      setQueueStartedAt(null);
       if (hadActiveRoom && shouldReconnectRef.current) {
         const reconnectDeadline = new Date(Date.now() + ROOM_RECONNECT_VIEW_GRACE_MS).toISOString();
         setError("대국 서버 연결이 끊겨 재접속 중입니다. 잠시만 기다려주세요.");
@@ -4810,6 +4956,9 @@ function useOnlineClient(): OnlineClient {
     playerName,
     onlineCount,
     queueStatus,
+    queueCategory,
+    queueMode,
+    queueStartedAt,
     room,
     reconnectDeadlineAt,
     casualRooms,
@@ -4881,6 +5030,9 @@ function useOnlineClient(): OnlineClient {
       setPlacementNotice(null);
       if (sendJson({ type: "queue", category, mode })) {
         setQueueStatus("waiting");
+        setQueueCategory(category);
+        setQueueMode(mode);
+        setQueueStartedAt(Date.now());
       }
     },
     createCasualRoom: (category) => {
@@ -4893,6 +5045,9 @@ function useOnlineClient(): OnlineClient {
       setPlacementNotice(null);
       if (sendJson({ type: "createCasualRoom", category })) {
         setQueueStatus("room");
+        setQueueCategory(null);
+        setQueueMode(null);
+        setQueueStartedAt(null);
       }
     },
     joinCasualRoom: (roomId) => {
@@ -4915,6 +5070,9 @@ function useOnlineClient(): OnlineClient {
       setPlacementNotice(null);
       if (sendJson({ type: "spectateRoom", roomId })) {
         setQueueStatus("idle");
+        setQueueCategory(null);
+        setQueueMode(null);
+        setQueueStartedAt(null);
       }
     },
     reportUser: async (reportedUserId, matchId, reasons = ["cheating"], detail) => {
@@ -4937,6 +5095,10 @@ function useOnlineClient(): OnlineClient {
         await postJson("/api/blocks", { blockedUserId });
         setError("차단되었습니다. 이후 해당 유저와 매칭되지 않습니다.");
         sendJson({ type: "cancelQueue" });
+        setQueueStatus("idle");
+        setQueueCategory(null);
+        setQueueMode(null);
+        setQueueStartedAt(null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "차단하지 못했습니다.");
         throw err;
@@ -5045,6 +5207,9 @@ function useOnlineClient(): OnlineClient {
     cancelQueue: () => {
       sendJson({ type: "cancelQueue" });
       setQueueStatus("idle");
+      setQueueCategory(null);
+      setQueueMode(null);
+      setQueueStartedAt(null);
     },
     leaveRoom: () => {
       if (room?.role === "spectator") {
@@ -5063,6 +5228,9 @@ function useOnlineClient(): OnlineClient {
       }
       setRoom(null);
       setQueueStatus("idle");
+      setQueueCategory(null);
+      setQueueMode(null);
+      setQueueStartedAt(null);
     },
     dismissPromotionNotice: () => {
       setPromotionNotice(null);
