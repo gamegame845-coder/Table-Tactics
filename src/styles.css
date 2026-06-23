@@ -1203,11 +1203,11 @@ body {
 .lobby-action-card {
   display: grid;
   align-content: center;
-  gap: 10px;
+  gap: 8px;
   align-self: start;
-  height: 122px;
-  min-height: 122px;
-  padding: 16px;
+  height: 136px;
+  min-height: 136px;
+  padding: 14px 16px;
   border: 1px solid rgba(215, 180, 106, 0.16);
   border-radius: 8px;
   background:
@@ -1228,11 +1228,11 @@ body {
   font-size: 0.78rem;
   line-height: 1.42;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
 }
 
 .lobby-action-card p {
-  margin: 2px 0 0;
+  margin: 0;
   color: rgba(244, 239, 228, 0.72);
   font-size: 0.82rem;
   font-weight: 800;
@@ -1279,8 +1279,8 @@ body {
 
 .ai-practice-heading {
   align-items: flex-start;
-  padding: 10px 8px 0 6px;
-  margin-bottom: 0;
+  padding: 2px 8px 8px 6px;
+  margin-bottom: 4px;
 }
 
 .ai-practice-heading > div {
@@ -1289,7 +1289,7 @@ body {
 }
 
 .ai-practice-heading svg {
-  margin-top: 0;
+  margin-top: -1px;
   color: #d7b46a;
   filter: drop-shadow(0 0 16px rgba(215, 180, 106, 0.24));
 }
