@@ -9,6 +9,7 @@ import {
 import {
   ArrowLeft,
   Bell,
+  Bot,
   Check,
   ChevronRight,
   Circle,
@@ -42,7 +43,7 @@ import {
 } from "lucide-react";
 
 type GameCategory = "gomoku" | "chess" | "baduk";
-type MatchMode = "casual" | "ranked";
+type MatchMode = "casual" | "ranked" | "ai";
 type ProfileRecordScope = "total" | "casual" | "ranked";
 type PlayerColor = "black" | "white";
 type MatchWinner = PlayerColor | "draw";
@@ -726,6 +727,14 @@ function App() {
               <Trophy size={18} />
               랭크
             </button>
+            <button
+              className={mode === "ai" ? "active" : ""}
+              onClick={() => setMode("ai")}
+              disabled={selectionLocked}
+            >
+              <Bot size={18} />
+              AI
+            </button>
           </div>
         </div>
 
@@ -881,11 +890,19 @@ function App() {
             )}
             <section className="lobby-hero">
               <div>
-                <h1>{mode === "casual" ? "공개 방에서 상대를 선택하세요" : "비슷한 티어와 랭크 매칭"}</h1>
+                <h1>
+                  {mode === "casual"
+                    ? "공개 방에서 상대를 선택하세요"
+                    : mode === "ranked"
+                      ? "비슷한 티어와 랭크 매칭"
+                      : "AI 상대와 별도 연습 대국"}
+                </h1>
                 <p>
                   {mode === "casual"
                     ? "일반 대국은 방을 만들거나 공개 방 목록에서 열린 방을 골라 입장하는 방식으로 진행됩니다."
-                    : "랭크 대국은 방 선택 없이 현재 티어와 LP가 가까운 유저와만 랜덤 매칭됩니다."}
+                    : mode === "ranked"
+                      ? "랭크 대국은 방 선택 없이 현재 티어와 LP가 가까운 유저와만 랜덤 매칭됩니다."
+                      : "AI 대국은 일반전과 랭크전에서 분리된 연습 모드로 운영되며 전적, LP, 랭킹에 반영되지 않습니다."}
                 </p>
               </div>
               <LobbyActions
@@ -904,24 +921,28 @@ function App() {
                     online={online}
                     category={category}
                   />
-                ) : (
+                ) : mode === "ranked" ? (
                   <RankedMatchPanel
                     online={online}
                     currentEntry={currentEntry}
                     rankTarget={rankTarget}
                     season={serverSnapshot?.season}
                   />
+                ) : (
+                  <AiPracticePanel category={category} />
                 )}
                 <RulePanel category={category} />
-                <LeaderboardPanel
-                  category={category}
-                  leaderboard={leaderboard}
-                  currentTier={currentTier}
-                  cutlines={cutlines}
-                  distribution={distribution}
-                  hasServerRanking={Boolean(serverSnapshot)}
-                  onOpenProfile={openProfile}
-                />
+                {mode !== "ai" && (
+                  <LeaderboardPanel
+                    category={category}
+                    leaderboard={leaderboard}
+                    currentTier={currentTier}
+                    cutlines={cutlines}
+                    distribution={distribution}
+                    hasServerRanking={Boolean(serverSnapshot)}
+                    onOpenProfile={openProfile}
+                  />
+                )}
               </section>
 
               <aside className="lobby-side-panel">
@@ -1043,7 +1064,7 @@ function isGameCategory(value: unknown): value is GameCategory {
 }
 
 function isMatchMode(value: unknown): value is MatchMode {
-  return value === "casual" || value === "ranked";
+  return value === "casual" || value === "ranked" || value === "ai";
 }
 
 function formatQueueElapsed(seconds: number) {
@@ -1221,8 +1242,18 @@ function LobbyActions({
     return (
       <div className="lobby-action-card">
         <strong>로그인이 필요합니다</strong>
-        <span>일반전과 랭크전 모두 로그인 후 이용할 수 있습니다.</span>
+        <span>일반전, 랭크전, AI 연습 모두 로그인 후 이용할 수 있습니다.</span>
         <p>우측 상단의 로그인 버튼으로 입장하세요.</p>
+      </div>
+    );
+  }
+
+  if (mode === "ai") {
+    return (
+      <div className="lobby-action-card">
+        <strong>AI 연습 모드</strong>
+        <span>사람과의 일반/랭크 대국에서 분리된 개인 연습 공간입니다.</span>
+        <p>전적, LP, 랭킹에는 반영되지 않습니다.</p>
       </div>
     );
   }
@@ -1266,6 +1297,89 @@ function LobbyActions({
       </div>
     </div>
   );
+}
+
+function AiPracticePanel({ category }: { category: GameCategory }) {
+  const profile = getAiPracticeProfile(category);
+  const [selectedLevel, setSelectedLevel] = useState("보통");
+  const selectedProfile = profile.levels.find((level) => level.name === selectedLevel) ?? profile.levels[1] ?? profile.levels[0];
+
+  return (
+    <section className="ai-practice-panel lobby-card" aria-label={`${getCategoryLabel(category)} AI 연습`}>
+      <div className="panel-heading">
+        <Bot size={20} />
+        <div>
+          <span>AI Practice</span>
+          <strong>{profile.title}</strong>
+          <em>전적/LP 미반영</em>
+        </div>
+      </div>
+
+      <div className="ai-practice-grid">
+        {profile.levels.map((level) => (
+          <button
+            className={`ai-level-card ${selectedProfile.name === level.name ? "selected" : ""}`}
+            key={level.name}
+            type="button"
+            onClick={() => setSelectedLevel(level.name)}
+            aria-pressed={selectedProfile.name === level.name}
+          >
+            <span>
+              {level.name}
+              {selectedProfile.name === level.name ? <Check size={14} /> : null}
+            </span>
+            <strong>{level.title}</strong>
+            <p>{level.detail}</p>
+          </button>
+        ))}
+      </div>
+
+      <div className="ai-practice-note">
+        <Info size={17} />
+        <span>{profile.note}</span>
+      </div>
+      <button className="ai-practice-button" type="button" disabled>
+        <Bot size={17} />
+        {selectedProfile.name} 난이도 AI 대국 준비 중
+      </button>
+    </section>
+  );
+}
+
+function getAiPracticeProfile(category: GameCategory) {
+  if (category === "gomoku") {
+    return {
+      title: "오목 AI 상대",
+      note: "렌주룰 금수와 마지막 수 표시를 유지한 채 별도 연습 대국으로 연결됩니다.",
+      levels: [
+        { name: "입문", title: "기초 응수", detail: "열린 3, 열린 4를 우선 차단하는 연습 상대" },
+        { name: "보통", title: "공격 균형", detail: "연속 위협과 방어 수를 같이 계산하는 상대" },
+        { name: "어려움", title: "전술 탐색", detail: "후보 수를 좁혀 몇 수 앞을 탐색하는 상대" },
+      ],
+    };
+  }
+
+  if (category === "chess") {
+    return {
+      title: "체스 AI 상대",
+      note: "체스는 향후 엔진 연결로 난이도와 사고 시간을 안정적으로 분리할 수 있습니다.",
+      levels: [
+        { name: "입문", title: "합법수 중심", detail: "기본 규칙과 기물 이동을 익히는 상대" },
+        { name: "보통", title: "기물 가치", detail: "교환과 체크 위협을 반영하는 상대" },
+        { name: "어려움", title: "엔진 기반", detail: "Stockfish 연결을 전제로 한 고난도 상대" },
+      ],
+    };
+  }
+
+  return {
+    title: "미니 바둑 AI 상대",
+    note: "9x9 미니 바둑은 포획, 패스, 계가 흐름을 연습하는 별도 대국으로 운영됩니다.",
+    levels: [
+      { name: "입문", title: "합법수 중심", detail: "둘 수 있는 자리와 포획 흐름을 익히는 상대" },
+      { name: "보통", title: "영역 감각", detail: "집과 포획 가능성을 함께 보는 상대" },
+      { name: "어려움", title: "끝내기 판단", detail: "패스와 영역 집계를 고려하는 상대" },
+    ],
+  };
 }
 
 function PromotionNotice({
@@ -4542,7 +4656,7 @@ function MatchEndNotice({
           <Icon size={22} />
         </div>
         <div>
-          <span>{mode === "ranked" ? "Ranked Result" : "Casual Result"}</span>
+          <span>{mode === "ranked" ? "Ranked Result" : mode === "ai" ? "AI Practice Result" : "Casual Result"}</span>
           <strong>{title}</strong>
           <p className="match-end-detail">{result.detail}</p>
           <p>{pointText}</p>
@@ -5174,6 +5288,10 @@ function useOnlineClient(): OnlineClient {
       }
       if (mode === "casual") {
         setError("일반전은 방 목록에서 열린 방을 선택하거나 방을 만들어 진행하세요.");
+        return;
+      }
+      if (mode === "ai") {
+        setError("AI 연습은 일반/랭크 매칭과 분리된 별도 모드입니다.");
         return;
       }
       setRoom(null);
