@@ -671,6 +671,22 @@ export async function createStore({ dataDir, rankingPath }) {
     return friendship;
   }
 
+  async function deleteFriendship(userId, friendUserId) {
+    const id = makeFriendshipId(userId, friendUserId);
+    const friendship = data.friends[id] ?? null;
+    if (!friendship) {
+      return null;
+    }
+
+    delete data.friends[id];
+    if (pool) {
+      await pool.query(`delete from friendships where id = $1`, [id]);
+    } else {
+      await persistJson();
+    }
+    return friendship;
+  }
+
   function getFriendshipStatus(viewerUserId, targetUserId) {
     if (!viewerUserId || !targetUserId) {
       return "none";
@@ -875,6 +891,7 @@ export async function createStore({ dataDir, rankingPath }) {
     createBlock,
     deleteBlock,
     requestFriend,
+    deleteFriendship,
     getFriendshipStatus,
     getPendingFriendRequestsForUser,
     createDirectMessage,

@@ -235,7 +235,7 @@ body {
 }
 
 .nav-profile strong,
-.nav-profile span {
+.nav-profile > div > span {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -246,7 +246,7 @@ body {
   font-size: 0.82rem;
 }
 
-.nav-profile span {
+.nav-profile > div > span {
   margin-top: 2px;
   color: rgba(244, 239, 228, 0.58);
   font-family: var(--profile-tier-font);
@@ -1618,6 +1618,241 @@ body {
   font-weight: 900;
 }
 
+.tier-emblem {
+  --tier: #d7b46a;
+  position: relative;
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--tier);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--tier) 38%, transparent));
+}
+
+.tier-emblem.compact {
+  width: 14px;
+  height: 14px;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--tier) 32%, transparent));
+}
+
+.tier-emblem::before,
+.tier-emblem::after,
+.tier-emblem i,
+.tier-emblem b {
+  content: "";
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+}
+
+.tier-emblem::before {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid currentColor;
+  background: color-mix(in srgb, var(--tier) 16%, rgba(255, 255, 255, 0.03));
+}
+
+.tier-emblem.compact::before {
+  width: 10px;
+  height: 10px;
+  border-width: 1.2px;
+}
+
+.tier-emblem i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tier) 84%, #fff8dc);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--tier) 55%, transparent);
+}
+
+.tier-emblem.compact i {
+  width: 3px;
+  height: 3px;
+}
+
+.tier-emblem b {
+  width: 10px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.76;
+}
+
+.tier-emblem.compact b {
+  width: 7px;
+  height: 1.2px;
+}
+
+.tier-unranked::before {
+  border-radius: 50%;
+  opacity: 0.68;
+}
+
+.tier-unranked::after {
+  width: 7px;
+  height: 1px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+.tier-unranked b {
+  display: none;
+}
+
+.tier-bronze::before {
+  border-radius: 4px 4px 7px 7px;
+  clip-path: polygon(50% 0, 100% 18%, 88% 82%, 50% 100%, 12% 82%, 0 18%);
+}
+
+.tier-bronze b {
+  bottom: 3px;
+  width: 7px;
+}
+
+.tier-silver::before {
+  border-radius: 50%;
+  clip-path: polygon(42% 0, 100% 0, 100% 100%, 42% 100%, 72% 50%);
+}
+
+.tier-silver::after {
+  width: 8px;
+  height: 8px;
+  border: 1.2px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.42;
+}
+
+.tier-silver b {
+  transform: rotate(90deg);
+}
+
+.tier-gold::before {
+  clip-path: polygon(50% 0, 62% 35%, 100% 35%, 69% 56%, 82% 100%, 50% 73%, 18% 100%, 31% 56%, 0 35%, 38% 35%);
+}
+
+.tier-gold b {
+  width: 5px;
+  height: 5px;
+  transform: rotate(45deg);
+}
+
+.tier-platinum::before {
+  border-radius: 3px;
+  clip-path: polygon(50% 0, 95% 88%, 50% 68%, 5% 88%);
+}
+
+.tier-platinum::after {
+  width: 12px;
+  height: 12px;
+  border: 1px solid currentColor;
+  clip-path: polygon(50% 0, 95% 88%, 50% 68%, 5% 88%);
+  opacity: 0.42;
+  transform: translateY(2px);
+}
+
+.tier-platinum b {
+  bottom: 2px;
+}
+
+.tier-emerald::before {
+  border-radius: 2px;
+  clip-path: polygon(50% 0, 96% 28%, 82% 86%, 50% 100%, 18% 86%, 4% 28%);
+}
+
+.tier-emerald::after {
+  width: 8px;
+  height: 8px;
+  border-top: 1px solid currentColor;
+  border-left: 1px solid currentColor;
+  opacity: 0.58;
+  transform: rotate(45deg);
+}
+
+.tier-diamond::before {
+  transform: rotate(45deg);
+}
+
+.tier-diamond::after {
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  transform: rotate(45deg);
+  opacity: 0.62;
+}
+
+.tier-master::before {
+  border-radius: 50% 50% 7px 7px;
+  clip-path: polygon(50% 0, 100% 18%, 82% 100%, 18% 100%, 0 18%);
+}
+
+.tier-master::after {
+  width: 15px;
+  height: 15px;
+  border-top: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.52;
+}
+
+.tier-master b {
+  bottom: 4px;
+}
+
+.tier-grandmaster::before {
+  clip-path: polygon(8% 100%, 8% 32%, 28% 58%, 50% 0, 72% 58%, 92% 32%, 92% 100%);
+}
+
+.tier-grandmaster::after {
+  width: 11px;
+  height: 2px;
+  bottom: 4px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.tier-grandmaster b {
+  top: 4px;
+  width: 4px;
+  height: 4px;
+  transform: rotate(45deg);
+}
+
+.tier-challenger::before {
+  border-radius: 50%;
+  clip-path: polygon(50% 0, 61% 28%, 91% 9%, 72% 39%, 100% 50%, 72% 61%, 91% 91%, 61% 72%, 50% 100%, 39% 72%, 9% 91%, 28% 61%, 0 50%, 28% 39%, 9% 9%, 39% 28%);
+}
+
+.tier-challenger::after {
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.7;
+}
+
+.tier-pro::before {
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--tier) 42%, #ffffff) 0 22%, transparent 23%),
+    conic-gradient(from 22deg, transparent 0 10%, currentColor 11% 15%, transparent 16% 35%, currentColor 36% 41%, transparent 42% 60%, currentColor 61% 66%, transparent 67% 85%, currentColor 86% 91%, transparent 92%);
+}
+
+.tier-pro::after {
+  width: 11px;
+  height: 11px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.68;
+}
+
+.tier-pro b {
+  width: 5px;
+  height: 5px;
+  transform: rotate(45deg);
+}
+
 .leaderboard-empty {
   display: grid;
   place-items: center;
@@ -2217,7 +2452,7 @@ body {
   color: var(--tier);
 }
 
-.profile-result-main span {
+.profile-result-main > span {
   display: grid;
   min-width: 0;
   gap: 2px;
@@ -2355,6 +2590,7 @@ body {
 }
 
 .friend-list-dialog {
+  position: relative;
   width: min(520px, calc(100vw - 28px));
 }
 
@@ -3327,7 +3563,7 @@ body {
   white-space: nowrap;
 }
 
-.rank-user span {
+.rank-user > .inline-tier-name {
   color: rgba(244, 239, 228, 0.52);
   font-family: var(--profile-tier-font);
   font-size: 0.7rem;
@@ -3450,7 +3686,7 @@ body {
   background: color-mix(in srgb, var(--tier) 12%, transparent);
 }
 
-.cutline-row span {
+.cutline-row > .inline-tier-name {
   overflow: hidden;
   color: rgba(244, 239, 228, 0.68);
   font-family: var(--profile-tier-font);
@@ -3483,7 +3719,7 @@ body {
   gap: 8px;
 }
 
-.distribution-row span,
+.distribution-row > .inline-tier-name,
 .distribution-row strong {
   font-family: var(--profile-tier-font);
   font-size: 0.7rem;
@@ -3491,7 +3727,7 @@ body {
   letter-spacing: 0;
 }
 
-.distribution-row span {
+.distribution-row > .inline-tier-name {
   overflow: hidden;
   color: rgba(244, 239, 228, 0.64);
   font-size: 0.75rem;
@@ -3809,10 +4045,106 @@ body {
 }
 
 .inline-tier-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   color: var(--tier, #d7b46a);
   font-family: var(--profile-tier-font);
   font-weight: 900;
   letter-spacing: 0;
+  vertical-align: -0.08em;
+}
+
+.inline-tier-name .tier-emblem {
+  color: var(--tier);
+}
+
+.inline-tier-name > span:last-child {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.friend-list-status {
+  min-height: 34px;
+  padding: 9px 10px;
+  border: 1px solid rgba(215, 180, 106, 0.18);
+  border-radius: 8px;
+  color: rgba(255, 244, 216, 0.72);
+  background: rgba(215, 180, 106, 0.07);
+  font-size: 0.75rem;
+  font-weight: 850;
+}
+
+.friend-list-actions button.danger {
+  border-color: rgba(204, 106, 95, 0.32);
+  color: #f0b4ad;
+  background: rgba(204, 106, 95, 0.08);
+}
+
+.friend-list-actions button:disabled {
+  cursor: progress;
+  opacity: 0.55;
+  transform: none;
+}
+
+.friend-remove-confirm {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid rgba(204, 106, 95, 0.3);
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, rgba(204, 106, 95, 0.14), rgba(22, 20, 17, 0.94)),
+    rgba(255, 255, 255, 0.04);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.22);
+}
+
+.friend-remove-confirm span {
+  display: block;
+  color: #f0b4ad;
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+.friend-remove-confirm strong {
+  display: block;
+  margin-top: 3px;
+  color: #fff4d8;
+  font-size: 0.88rem;
+  line-height: 1.35;
+}
+
+.friend-remove-confirm > div:last-child {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.friend-remove-confirm button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(215, 180, 106, 0.26);
+  border-radius: 8px;
+  color: #fff4d8;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 0.76rem;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.friend-remove-confirm button.danger {
+  border-color: rgba(204, 106, 95, 0.38);
+  color: #f0b4ad;
+  background: rgba(204, 106, 95, 0.1);
+}
+
+.friend-remove-confirm button:disabled {
+  cursor: progress;
+  opacity: 0.55;
 }
 
 .profile-rank-record {

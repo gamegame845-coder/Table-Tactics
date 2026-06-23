@@ -382,6 +382,7 @@ type OnlineClient = {
   blockUser: (blockedUserId: string) => Promise<void>;
   unblockUser: (blockedUserId: string) => Promise<void>;
   sendFriendRequest: (friendUserId: string) => Promise<ProfileRelationship>;
+  removeFriend: (friendUserId: string) => Promise<ProfileRelationship>;
   sendDirectMessage: (receiverUserId: string, body: string) => Promise<void>;
   searchProfiles: (query: string) => Promise<PublicProfile[]>;
   loadProfile: (profileId: string) => Promise<PublicProfile>;
@@ -744,7 +745,7 @@ function App() {
                 <UserRound size={17} />
                 <div>
                   <strong>{online.user?.nickname ?? "Player"}</strong>
-                  <span>{getRankTierLabel(currentEntry)} · {currentEntry.rp} {POINT_LABEL}</span>
+                  <span><InlineTierName name={getRankTierLabel(currentEntry)} /> · {currentEntry.rp} {POINT_LABEL}</span>
                 </div>
               </button>
               <button className="auth-button secondary" onClick={online.logout}>
@@ -975,6 +976,7 @@ function App() {
       )}
       {friendListOpen && (
         <FriendListDialog
+          online={online}
           onClose={() => setFriendListOpen(false)}
           onOpenProfile={(profileId) => {
             setFriendListOpen(false);
@@ -2045,11 +2047,14 @@ function ProfileSearchPanel({
               style={{ "--tier": profile.primaryTier.accent } as React.CSSProperties}
             >
               <button className="profile-result-main" onClick={() => onOpenProfile(profile.id)}>
-              <UserRound size={16} />
-              <span>
-                <strong>{profile.nickname}</strong>
-                <em>{profile.primaryTier.name} · {Math.max(...Object.values(profile.ranks).map((rank) => rank.lp))} {POINT_LABEL}</em>
-              </span>
+                <UserRound size={16} />
+                <span>
+                  <strong>{profile.nickname}</strong>
+                  <em>
+                    <InlineTierName name={profile.primaryTier.name} />
+                    {` · ${Math.max(...Object.values(profile.ranks).map((rank) => rank.lp))} ${POINT_LABEL}`}
+                  </em>
+                </span>
               </button>
               {!profile.relationship?.isSelf && !profile.relationship?.isBlockedByViewer && !profile.relationship?.isBlockedByTarget && (
                 <div className="profile-result-actions">
@@ -2304,7 +2309,7 @@ function ProfileDetailPage({
                   <p>
                     {recordScope === "ranked" ? (
                       <>
-                        <span className="inline-tier-name">{getRankTierLabel(rank)}</span>
+                        <InlineTierName name={getRankTierLabel(rank)} />
                         {` · #${rank.rank} · ${rank.lp} ${POINT_LABEL}`}
                       </>
                     ) : (
@@ -2326,10 +2331,12 @@ function ProfileDetailPage({
 }
 
 function FriendListDialog({
+  online,
   onClose,
   onOpenProfile,
   onMessageProfile,
 }: {
+  online: OnlineClient;
   onClose: () => void;
   onOpenProfile: (profileId: string) => void;
   onMessageProfile: (target: SocialTarget) => void;
@@ -2337,6 +2344,8 @@ function FriendListDialog({
   const [friends, setFriends] = useState<PublicProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<PublicProfile | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -2368,6 +2377,21 @@ function FriendListDialog({
     };
   }, []);
 
+  async function removeFriend(profile: PublicProfile) {
+    setRemovingId(profile.id);
+    setStatus(null);
+    try {
+      await online.removeFriend(profile.id);
+      setFriends((current) => current.filter((friend) => friend.id !== profile.id));
+      setStatus(`${profile.nickname}님을 친구 목록에서 삭제했습니다.`);
+      setRemoveTarget(null);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : "친구를 삭제하지 못했습니다.");
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
   return (
     <div className="message-dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section
@@ -2390,47 +2414,81 @@ function FriendListDialog({
         <div className="friend-list-content">
           {loading ? (
             <div className="notification-empty">친구 목록을 불러오는 중입니다.</div>
-          ) : status ? (
-            <div className="notification-empty">{status}</div>
-          ) : friends.length > 0 ? (
-            friends.map((profile) => (
-              <div
-                className="friend-list-row"
-                key={profile.id}
-                style={{ "--tier": profile.primaryTier?.accent ?? "#d7b46a" } as React.CSSProperties}
-              >
-                <button
-                  type="button"
-                  className="friend-list-main"
-                  onClick={() => onOpenProfile(profile.id)}
-                >
-                  <UserRound size={17} />
-                  <span>
-                    <strong>{profile.nickname}</strong>
-                    <em>
-                      <span className="inline-tier-name">{profile.primaryTier?.name ?? "Unranked"}</span>
-                      {` · ${getPublicProfileWinRate(profile)} 승률`}
-                    </em>
-                  </span>
-                </button>
-                <div className="friend-list-actions">
-                  <button type="button" onClick={() => onOpenProfile(profile.id)} aria-label={`${profile.nickname} 프로필`}>
-                    <UserRound size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onMessageProfile({ id: profile.id, nickname: profile.nickname })}
-                    aria-label={`${profile.nickname} 쪽지`}
-                  >
-                    <Mail size={15} />
-                  </button>
-                </div>
-              </div>
-            ))
           ) : (
-            <div className="notification-empty">아직 친구가 없습니다.</div>
+            <>
+              {status && <div className="friend-list-status">{status}</div>}
+              {friends.length > 0 ? (
+                friends.map((profile) => (
+                  <div
+                    className="friend-list-row"
+                    key={profile.id}
+                    style={{ "--tier": profile.primaryTier?.accent ?? "#d7b46a" } as React.CSSProperties}
+                  >
+                    <button
+                      type="button"
+                      className="friend-list-main"
+                      onClick={() => onOpenProfile(profile.id)}
+                    >
+                      <UserRound size={17} />
+                      <span>
+                        <strong>{profile.nickname}</strong>
+                        <em>
+                          <InlineTierName name={profile.primaryTier?.name ?? "Unranked"} />
+                          {` · ${getPublicProfileWinRate(profile)} 승률`}
+                        </em>
+                      </span>
+                    </button>
+                    <div className="friend-list-actions">
+                      <button type="button" onClick={() => onOpenProfile(profile.id)} aria-label={`${profile.nickname} 프로필`}>
+                        <UserRound size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onMessageProfile({ id: profile.id, nickname: profile.nickname })}
+                        aria-label={`${profile.nickname} 쪽지`}
+                      >
+                        <Mail size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={removingId === profile.id}
+                        onClick={() => setRemoveTarget(profile)}
+                        aria-label={`${profile.nickname} 친구 삭제`}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="notification-empty">아직 친구가 없습니다.</div>
+              )}
+            </>
           )}
         </div>
+
+        {removeTarget && (
+          <div className="friend-remove-confirm" role="alertdialog" aria-modal="false">
+            <div>
+              <span>친구 삭제</span>
+              <strong>{removeTarget.nickname}님을 친구 목록에서 삭제할까요?</strong>
+            </div>
+            <div>
+              <button type="button" className="secondary" onClick={() => setRemoveTarget(null)}>
+                취소
+              </button>
+              <button
+                type="button"
+                className="danger"
+                disabled={removingId === removeTarget.id}
+                onClick={() => void removeFriend(removeTarget)}
+              >
+                삭제
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );
@@ -2835,7 +2893,7 @@ function NotificationMenu({
                   >
                     <strong>{profile.nickname}</strong>
                     <span>
-                      <span className="inline-tier-name">{profile.primaryTier?.name ?? "Unranked"}</span> · 친구요청
+                      <InlineTierName name={profile.primaryTier?.name ?? "Unranked"} /> · 친구요청
                     </span>
                   </button>
                   <button
@@ -3168,10 +3226,38 @@ function ChatMessageList({
 function TierBadge({ tier }: { tier: Tier }) {
   return (
     <div className="tier-badge" style={{ "--tier": tier.accent } as React.CSSProperties}>
-      <Medal size={17} />
+      <TierEmblem name={tier.name} />
       <span>{tier.name}</span>
     </div>
   );
+}
+
+function InlineTierName({ name }: { name: string }) {
+  const tier = getTierByName(name);
+  return (
+    <span className="inline-tier-name" style={{ "--tier": tier.accent } as React.CSSProperties}>
+      <TierEmblem name={tier.name} compact />
+      <span>{tier.name}</span>
+    </span>
+  );
+}
+
+function TierEmblem({ name, compact = false }: { name: string; compact?: boolean }) {
+  const tier = getTierByName(name);
+  return (
+    <span
+      className={`tier-emblem ${compact ? "compact" : ""} ${getTierEmblemClass(tier.name)}`}
+      style={{ "--tier": tier.accent } as React.CSSProperties}
+      aria-hidden="true"
+    >
+      <i />
+      <b />
+    </span>
+  );
+}
+
+function getTierEmblemClass(name: string) {
+  return `tier-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 }
 
 function getRankTierLabel(entry: LeaderboardEntry | PublicRank) {
@@ -3219,7 +3305,7 @@ function LeaderboardPanel({
               <span className="rank-number">#{entry.rank}</span>
               <div className="rank-user">
                 <strong>{entry.name}</strong>
-                <span>{getRankTierLabel(entry)}</span>
+                <InlineTierName name={getRankTierLabel(entry)} />
               </div>
               <div className="leaderboard-season-record" aria-label="이번 시즌 승무패">
                 <span><strong>{entry.wins}</strong>승</span>
@@ -3274,7 +3360,7 @@ function RankSystemPanel({
             key={cutline.name}
             style={{ "--tier": cutline.accent } as React.CSSProperties}
           >
-            <span>{cutline.name}</span>
+            <InlineTierName name={cutline.name} />
             <strong>{cutline.lp} {POINT_LABEL}</strong>
           </div>
         ))}
@@ -3289,7 +3375,7 @@ function RankSystemPanel({
               key={row.name}
               style={{ "--tier": row.accent } as React.CSSProperties}
             >
-              <span>{row.name}</span>
+              <InlineTierName name={row.name} />
               <div className="distribution-track">
                 <div style={{ width: `${Math.max(5, (row.count / maxCount) * 100)}%` }} />
               </div>
@@ -4884,6 +4970,24 @@ function useOnlineClient(): OnlineClient {
         return relationship ?? { isSelf: false, isBlockedByViewer: false, isBlockedByTarget: false, friendship: "sent" };
       } catch (err) {
         setError(err instanceof Error ? err.message : "친구 요청을 보내지 못했습니다.");
+        throw err;
+      }
+    },
+    removeFriend: async (friendUserId) => {
+      try {
+        const response = await fetch(`/api/friends/${encodeURIComponent(friendUserId)}`, {
+          method: "DELETE",
+          credentials: "include",
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.message ?? "친구를 삭제하지 못했습니다.");
+        }
+        setFriendRequests((current) => current.filter((profile) => profile.id !== friendUserId));
+        setError("친구 목록에서 삭제했습니다.");
+        return payload.relationship ?? { isSelf: false, isBlockedByViewer: false, isBlockedByTarget: false, friendship: "none" };
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "친구를 삭제하지 못했습니다.");
         throw err;
       }
     },

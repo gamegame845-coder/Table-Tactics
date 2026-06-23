@@ -398,6 +398,21 @@ async function handleHttpRequest(req, res) {
     return;
   }
 
+  if (url.pathname.startsWith("/api/friends/") && req.method === "DELETE") {
+    const user = requireRequestUser(req);
+    const friendUserId = coerceUserId(safeDecodeURIComponent(url.pathname.replace("/api/friends/", "")));
+    if (!friendUserId || !data.users[friendUserId]) {
+      throw Object.assign(new Error("삭제할 친구를 찾을 수 없습니다."), { status: 404 });
+    }
+    await store.deleteFriendship(user.id, friendUserId);
+    notifyFriendshipRemoved(user.id, friendUserId);
+    sendJsonResponse(res, 200, {
+      ok: true,
+      relationship: buildRelationship(user.id, friendUserId),
+    });
+    return;
+  }
+
   if (url.pathname === "/api/friends/requests" && req.method === "GET") {
     const user = requireRequestUser(req);
     sendJsonResponse(res, 200, {
@@ -2610,6 +2625,24 @@ function notifyFriendshipChanged(friendship) {
       type: "friendship",
       profile: buildPublicProfile(otherUser, { compact: true, viewerId: client.id }),
       message: getFriendshipNotice(client.id, friendship),
+    });
+  }
+}
+
+function notifyFriendshipRemoved(userId, friendUserId) {
+  for (const client of clients.values()) {
+    if (client.id !== userId && client.id !== friendUserId) {
+      continue;
+    }
+    const otherUserId = client.id === userId ? friendUserId : userId;
+    const otherUser = data.users[otherUserId];
+    if (!client.user || !otherUser || client.ws.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+    send(client.ws, {
+      type: "friendship",
+      profile: buildPublicProfile(otherUser, { compact: true, viewerId: client.id }),
+      message: "친구가 삭제되었습니다.",
     });
   }
 }
