@@ -908,7 +908,6 @@ function App() {
                   />
                 ) : (
                   <RankedMatchPanel
-                    category={category}
                     online={online}
                     currentEntry={currentEntry}
                     rankTarget={rankTarget}
@@ -1540,13 +1539,11 @@ function CasualRoomBrowser({
 }
 
 function RankedMatchPanel({
-  category,
   online,
   currentEntry,
   rankTarget,
   season,
 }: {
-  category: GameCategory;
   online: OnlineClient;
   currentEntry: LeaderboardEntry;
   rankTarget: string;
@@ -1555,7 +1552,6 @@ function RankedMatchPanel({
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
   const projectedTier = placement ? getPlacementProjectedTier(placement) : null;
-  const rankedActivity = online.rankedActivity[category] ?? { rooms: 0, players: 0, waiting: 0 };
   return (
     <section className="ranked-lobby lobby-card" style={{ "--tier": currentEntry.tier.accent } as React.CSSProperties}>
       <div className="panel-heading">
@@ -1617,13 +1613,6 @@ function RankedMatchPanel({
           상대를 찾는 중입니다.
         </div>
       )}
-      <div className="ranked-activity-strip">
-        <Swords size={15} />
-        <span>현재 랭크 활동</span>
-        <strong>{rankedActivity.players}명 대국 중</strong>
-        <em>{rankedActivity.rooms}개 대국</em>
-        <strong className="ranked-waiting-count">{rankedActivity.waiting}명 매칭 대기중</strong>
-      </div>
     </section>
   );
 }

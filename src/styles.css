@@ -1542,41 +1542,6 @@ body {
   font-weight: 900;
 }
 
-.ranked-activity-strip {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 10px 11px;
-  border: 1px solid rgba(255, 244, 216, 0.12);
-  border-radius: 8px;
-  color: rgba(244, 239, 228, 0.66);
-  background: rgba(255, 255, 255, 0.04);
-  font-size: 0.76rem;
-  font-weight: 850;
-}
-
-.ranked-activity-strip svg {
-  color: var(--tier);
-}
-
-.ranked-activity-strip strong {
-  color: #fff4d8;
-  font-size: 0.86rem;
-  white-space: nowrap;
-}
-
-.ranked-activity-strip em {
-  color: rgba(244, 239, 228, 0.44);
-  font-style: normal;
-  white-space: nowrap;
-}
-
-.ranked-waiting-count {
-  color: #bfe8c5;
-}
-
 .ranked-queue-backdrop {
   z-index: 86;
   background:
@@ -5933,18 +5898,6 @@ body {
     grid-column: 3;
     grid-row: 1;
     min-width: 0;
-  }
-
-  .ranked-activity-strip {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-
-  .ranked-activity-strip em {
-    grid-column: 2 / 3;
-  }
-
-  .ranked-waiting-count {
-    grid-column: 2 / 4;
   }
 
   .match-kicker {
