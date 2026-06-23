@@ -2916,7 +2916,6 @@ function AuthProviderDialog({ online, onClose }: { online: OnlineClient; onClose
         {providers.length > 0 ? (
           <div className="auth-provider-list" aria-label="로그인 선택">
             {providers.map((provider) => {
-              const Icon = getAuthProviderIcon(provider.id);
               return (
                 <button
                   className={`auth-provider-option provider-${provider.id}`}
@@ -2924,8 +2923,8 @@ function AuthProviderDialog({ online, onClose }: { online: OnlineClient; onClose
                   onClick={() => online.login(provider.id)}
                   disabled={online.authLoading}
                 >
-                  <Icon size={19} />
-                  <span>{getAuthProviderLabel(provider)}</span>
+                  <AuthProviderLogo providerId={provider.id} />
+                  <span className="auth-provider-label">{getAuthProviderLabel(provider)}</span>
                   <ChevronRight size={17} />
                 </button>
               );
@@ -2949,14 +2948,55 @@ function getOrderedAuthProviders(providers: AuthProvider[]) {
     .sort((left, right) => order.indexOf(left.id) - order.indexOf(right.id));
 }
 
-function getAuthProviderIcon(providerId: AuthProviderId) {
-  if (providerId === "discord") {
-    return MessageCircle;
-  }
+function AuthProviderLogo({ providerId }: { providerId: AuthProviderId }) {
   if (providerId === "google") {
-    return Search;
+    return (
+      <span className="auth-provider-logo auth-provider-logo-google" aria-hidden="true">
+        <svg viewBox="0 0 18 18" focusable="false">
+          <path
+            fill="#4285F4"
+            d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"
+          />
+          <path
+            fill="#34A853"
+            d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.81.54-1.84.86-3.04.86-2.34 0-4.33-1.58-5.04-3.7H.94v2.33A9 9 0 0 0 9 18z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M3.96 10.72A5.41 5.41 0 0 1 3.68 9c0-.6.1-1.18.28-1.72V4.95H.94A9 9 0 0 0 0 9c0 1.45.35 2.82.94 4.05l3.02-2.33z"
+          />
+          <path
+            fill="#EA4335"
+            d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A8.66 8.66 0 0 0 9 0 9 9 0 0 0 .94 4.95l3.02 2.33C4.67 5.16 6.66 3.58 9 3.58z"
+          />
+        </svg>
+      </span>
+    );
   }
-  return LogIn;
+
+  if (providerId === "discord") {
+    return (
+      <span className="auth-provider-logo auth-provider-logo-discord" aria-hidden="true">
+        <svg viewBox="0 0 127.14 96.36" focusable="false">
+          <path
+            fill="currentColor"
+            d="M107.7 8.07A105.15 105.15 0 0 0 81.47 0a72.06 72.06 0 0 0-3.36 6.83 97.68 97.68 0 0 0-29.11 0A72.37 72.37 0 0 0 45.64 0 105.89 105.89 0 0 0 19.39 8.09C2.79 32.65-1.71 56.6.54 80.21a105.73 105.73 0 0 0 32.17 16.15 77.7 77.7 0 0 0 6.89-11.11 68.42 68.42 0 0 1-10.85-5.18c.91-.66 1.8-1.34 2.66-2a75.57 75.57 0 0 0 64.32 0c.87.71 1.76 1.39 2.66 2a68.68 68.68 0 0 1-10.87 5.19 77 77 0 0 0 6.89 11.1 105.25 105.25 0 0 0 32.19-16.14c2.64-27.38-4.51-51.11-18.9-72.15ZM42.45 65.69C36.18 65.69 31 60 31 53s5-12.74 11.43-12.74S54 46 53.89 53s-5.05 12.69-11.44 12.69Zm42.24 0C78.41 65.69 73.25 60 73.25 53s5-12.74 11.44-12.74S96.23 46 96.12 53s-5.04 12.69-11.43 12.69Z"
+          />
+        </svg>
+      </span>
+    );
+  }
+
+  return (
+    <span className="auth-provider-logo auth-provider-logo-kakao" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false">
+        <path
+          fill="currentColor"
+          d="M12 4C6.48 4 2 7.58 2 11.99c0 2.83 1.85 5.31 4.64 6.73l-.67 2.48c-.09.34.29.61.58.41l3.05-2.03c.77.14 1.57.21 2.4.21 5.52 0 10-3.58 10-7.8C22 7.58 17.52 4 12 4Z"
+        />
+      </svg>
+    </span>
+  );
 }
 
 function getAuthProviderLabel(provider: AuthProvider) {

@@ -30,6 +30,8 @@ const PLACEMENT_MATCHES = 6;
 const PLACEMENT_MAX_LP = 499;
 const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
 const PLACEMENT_OPPONENT_SCORE_CAP = 120;
+const DIRECT_MESSAGE_CACHE_LIMIT = readPositiveIntegerEnv("DIRECT_MESSAGE_CACHE_LIMIT", 500);
+const LOBBY_CHAT_RETENTION_LIMIT = readPositiveIntegerEnv("LOBBY_CHAT_RETENTION_LIMIT", 80);
 
 export async function createStore({ dataDir, rankingPath }) {
   const data = await loadJsonData(dataDir, rankingPath);
@@ -735,7 +737,7 @@ export async function createStore({ dataDir, rankingPath }) {
       createdAt: new Date().toISOString(),
     };
     data.directMessages.push(message);
-    data.directMessages = data.directMessages.slice(-500);
+    data.directMessages = data.directMessages.slice(-DIRECT_MESSAGE_CACHE_LIMIT);
 
     if (pool) {
       await pool.query(
@@ -838,7 +840,7 @@ export async function createStore({ dataDir, rankingPath }) {
       createdAt: new Date().toISOString(),
     };
     data.lobbyChat.push(message);
-    data.lobbyChat = data.lobbyChat.slice(-80);
+    data.lobbyChat = data.lobbyChat.slice(-LOBBY_CHAT_RETENTION_LIMIT);
 
     if (pool) {
       await pool.query(
@@ -853,9 +855,9 @@ export async function createStore({ dataDir, rankingPath }) {
             select id from chat_messages
             where scope = 'lobby'
             order by created_at desc
-            limit 80
+            limit $1
           )
-      `);
+      `, [LOBBY_CHAT_RETENTION_LIMIT]);
     } else {
       await persistJson();
     }
@@ -1061,6 +1063,14 @@ function shouldRequireDatabase() {
   );
 }
 
+function readPositiveIntegerEnv(key, fallback) {
+  const value = Number(process.env[key]);
+  if (!Number.isFinite(value) || value < 1) {
+    return fallback;
+  }
+  return Math.floor(value);
+}
+
 function makeHttpError(status, message, extra = {}) {
   const error = new Error(message);
   error.status = status;
@@ -1098,8 +1108,10 @@ async function loadJsonData(dataDir, rankingPath) {
     data.reports = parsed.reports ?? {};
     data.blocks = parsed.blocks ?? {};
     data.friends = parsed.friends ?? {};
-    data.directMessages = Array.isArray(parsed.directMessages) ? parsed.directMessages.slice(-500) : [];
-    data.lobbyChat = Array.isArray(parsed.lobbyChat) ? parsed.lobbyChat.slice(-80) : [];
+    data.directMessages = Array.isArray(parsed.directMessages)
+      ? parsed.directMessages.slice(-DIRECT_MESSAGE_CACHE_LIMIT)
+      : [];
+    data.lobbyChat = Array.isArray(parsed.lobbyChat) ? parsed.lobbyChat.slice(-LOBBY_CHAT_RETENTION_LIMIT) : [];
     if (data.rankPlacementVersion !== RANK_PLACEMENT_SCHEMA_VERSION) {
       migrateLegacyRankPlacementRecords(data.players);
       data.rankPlacementVersion = RANK_PLACEMENT_SCHEMA_VERSION;
@@ -1267,7 +1279,46 @@ async function initPostgres(pool) {
     const message = error instanceof Error ? error.message : "unknown error";
     console.warn(`Nickname uniqueness index unavailable: ${message}`);
   }
+  await pool.query(`
+    create index if not exists sessions_expires_at_idx
+      on sessions (expires_at);
+    create index if not exists rank_records_category_lp_idx
+      on rank_records (category, placement_complete, lp desc);
+    create index if not exists matches_finished_at_idx
+      on matches (finished_at desc);
+    create index if not exists matches_black_user_finished_at_idx
+      on matches (black_user_id, finished_at desc);
+    create index if not exists matches_white_user_finished_at_idx
+      on matches (white_user_id, finished_at desc);
+    create index if not exists friendships_addressee_status_idx
+      on friendships (addressee_user_id, status, updated_at desc);
+    create index if not exists friendships_requester_status_idx
+      on friendships (requester_user_id, status, updated_at desc);
+    create index if not exists direct_messages_receiver_created_at_idx
+      on direct_messages (receiver_user_id, created_at desc);
+    create index if not exists direct_messages_sender_created_at_idx
+      on direct_messages (sender_user_id, created_at desc);
+    create index if not exists chat_messages_scope_created_at_idx
+      on chat_messages (scope, created_at desc);
+  `);
   await pool.query(`delete from sessions where expires_at <= now()`);
+  await prunePostgresOperationalData(pool);
+}
+
+async function prunePostgresOperationalData(pool) {
+  await pool.query(
+    `
+      delete from chat_messages
+      where scope = 'lobby'
+        and id not in (
+          select id from chat_messages
+          where scope = 'lobby'
+          order by created_at desc
+          limit $1
+        )
+    `,
+    [LOBBY_CHAT_RETENTION_LIMIT],
+  );
 }
 
 async function ensurePostgresRankSeason(pool, data, currentSeason) {

@@ -22,6 +22,7 @@ const sessionSecret = process.env.SESSION_SECRET ?? "local-dev-session-secret";
 const sessionCookieName = "tt_session";
 const oauthStateCookieName = "tt_oauth_state";
 const sessionMaxAgeSeconds = 30 * 24 * 60 * 60;
+const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 25_000);
 const chessTurnTimeoutMs = Number(process.env.CHESS_TURN_TIMEOUT_MS ?? 45_000);
 const reconnectGraceMs = Number(process.env.RECONNECT_GRACE_MS ?? 15_000);
@@ -32,6 +33,12 @@ const MAX_WS_CONNECTIONS_PER_IP = Number(process.env.MAX_WS_CONNECTIONS_PER_IP ?
 const MAX_WS_CONNECTIONS_PER_USER = Number(process.env.MAX_WS_CONNECTIONS_PER_USER ?? 4);
 const MAX_WS_BUFFERED_AMOUNT = Number(process.env.MAX_WS_BUFFERED_AMOUNT ?? 2_000_000);
 const RUNTIME_CLEANUP_INTERVAL_MS = Number(process.env.RUNTIME_CLEANUP_INTERVAL_MS ?? 60_000);
+const HTTP_RATE_WINDOW_MS = Number(process.env.HTTP_RATE_WINDOW_MS ?? 60_000);
+const HTTP_RATE_BUCKET_PRUNE_LIMIT = Number(process.env.HTTP_RATE_BUCKET_PRUNE_LIMIT ?? 5000);
+const SHUTDOWN_GRACE_MS = Number(process.env.SHUTDOWN_GRACE_MS ?? 10_000);
+const HTTP_REQUEST_TIMEOUT_MS = Number(process.env.HTTP_REQUEST_TIMEOUT_MS ?? 30_000);
+const HTTP_HEADERS_TIMEOUT_MS = Number(process.env.HTTP_HEADERS_TIMEOUT_MS ?? 35_000);
+const HTTP_KEEP_ALIVE_TIMEOUT_MS = Number(process.env.HTTP_KEEP_ALIVE_TIMEOUT_MS ?? 10_000);
 const appOrigin = new URL(appBaseUrl).origin;
 const allowedOrigins = new Set(
   [appOrigin, ...(process.env.ALLOWED_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean)],
@@ -242,6 +249,14 @@ const server = createServer(async (req, res) => {
     });
   }
 });
+server.requestTimeout = HTTP_REQUEST_TIMEOUT_MS;
+server.headersTimeout = Math.min(HTTP_HEADERS_TIMEOUT_MS, HTTP_REQUEST_TIMEOUT_MS);
+server.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
+server.on("clientError", (_error, socket) => {
+  if (socket.writable) {
+    socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+  }
+});
 
 async function handleHttpRequest(req, res) {
   const url = new URL(req.url ?? "/", appBaseUrl);
@@ -249,12 +264,17 @@ async function handleHttpRequest(req, res) {
   assertTrustedOrigin(req);
 
   if (url.pathname === "/api/health") {
+    const health = getOperationalHealth();
     sendJsonResponse(res, 200, {
       ok: true,
-      online: getOnlineUserCount(),
-      socketConnections: clients.size,
-      rooms: rooms.size,
-      casualRooms: casualRooms.size,
+      online: health.online,
+      socketConnections: health.socketConnections,
+      rooms: health.rooms,
+      casualRooms: health.casualRooms,
+      queues: health.queues,
+      rankedActivity: health.rankedActivity,
+      uptimeSeconds: health.uptimeSeconds,
+      memoryMb: health.memoryMb,
       storage: store.mode,
       databaseError: store.databaseError ? (isProductionRuntime ? true : store.databaseError) : null,
       authConfigured: getAuthProviderStatus().some((provider) => provider.configured),
@@ -603,11 +623,10 @@ function isAllowedOrigin(origin) {
 }
 
 function enforceHttpRateLimit(req, url) {
-  const windowMs = 60_000;
   const limit = url.pathname.startsWith("/auth/") ? 30 : req.method === "GET" ? 240 : 80;
   const now = Date.now();
   const key = `${getClientIp(req)}:${url.pathname}`;
-  const bucket = (httpRateBuckets.get(key) ?? []).filter((timestamp) => now - timestamp < windowMs);
+  const bucket = (httpRateBuckets.get(key) ?? []).filter((timestamp) => now - timestamp < HTTP_RATE_WINDOW_MS);
   bucket.push(now);
 
   if (bucket.length > limit) {
@@ -616,11 +635,18 @@ function enforceHttpRateLimit(req, url) {
   }
 
   httpRateBuckets.set(key, bucket);
-  if (httpRateBuckets.size > 5000) {
-    for (const [bucketKey, timestamps] of httpRateBuckets.entries()) {
-      if (!timestamps.some((timestamp) => now - timestamp < windowMs)) {
-        httpRateBuckets.delete(bucketKey);
-      }
+  if (httpRateBuckets.size > HTTP_RATE_BUCKET_PRUNE_LIMIT) {
+    cleanupHttpRateBuckets(now);
+  }
+}
+
+function cleanupHttpRateBuckets(now = Date.now()) {
+  for (const [bucketKey, timestamps] of httpRateBuckets.entries()) {
+    const active = timestamps.filter((timestamp) => now - timestamp < HTTP_RATE_WINDOW_MS);
+    if (active.length) {
+      httpRateBuckets.set(bucketKey, active);
+    } else {
+      httpRateBuckets.delete(bucketKey);
     }
   }
 }
@@ -738,7 +764,9 @@ const heartbeatInterval = setInterval(() => {
 heartbeatInterval.unref?.();
 
 const runtimeCleanupInterval = setInterval(() => {
-  if (cleanupRuntimeState()) {
+  const lobbyChanged = cleanupRuntimeState();
+  cleanupHttpRateBuckets();
+  if (lobbyChanged) {
     broadcastLobby();
   }
 }, RUNTIME_CLEANUP_INTERVAL_MS);
@@ -755,14 +783,27 @@ async function shutdown(signal) {
   }
   shuttingDown = true;
   console.log(`Received ${signal}; shutting down Table Tactics.`);
+  const shutdownDeadline = setTimeout(() => {
+    console.error(`Shutdown exceeded ${SHUTDOWN_GRACE_MS}ms; forcing process exit.`);
+    process.exit(1);
+  }, SHUTDOWN_GRACE_MS);
+  shutdownDeadline.unref?.();
+
   clearInterval(heartbeatInterval);
   clearInterval(runtimeCleanupInterval);
   for (const client of clients.values()) {
     client.ws.close(1012, "Server restarting");
   }
-  wss.close();
-  await new Promise((resolve) => server.close(resolve));
+
+  await withTimeout(closeWebSocketServer(), Math.max(1_000, Math.floor(SHUTDOWN_GRACE_MS / 2)));
+  for (const client of clients.values()) {
+    if (client.ws.readyState !== WebSocket.CLOSED) {
+      client.ws.terminate();
+    }
+  }
+  await withTimeout(closeHttpServer(), Math.max(1_000, Math.floor(SHUTDOWN_GRACE_MS / 2)));
   await store.close?.();
+  clearTimeout(shutdownDeadline);
 }
 
 process.on("SIGTERM", () => {
@@ -772,6 +813,36 @@ process.on("SIGTERM", () => {
 process.on("SIGINT", () => {
   shutdown("SIGINT").finally(() => process.exit(0));
 });
+
+function closeWebSocketServer() {
+  return new Promise((resolve) => {
+    wss.close(() => resolve());
+  });
+}
+
+function closeHttpServer() {
+  return new Promise((resolve) => {
+    server.close((error) => {
+      if (error && error.code !== "ERR_SERVER_NOT_RUNNING") {
+        console.error(`HTTP server close failed: ${error.message}`);
+      }
+      resolve();
+    });
+  });
+}
+
+function withTimeout(promise, timeoutMs) {
+  let timeout = null;
+  const timeoutPromise = new Promise((resolve) => {
+    timeout = setTimeout(resolve, timeoutMs);
+    timeout.unref?.();
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  });
+}
 
 function matchOAuthRoute(pathname) {
   const match = pathname.match(/^\/auth\/(kakao|discord|google)\/(start|callback)$/);
@@ -959,7 +1030,7 @@ async function issueSession(res, userId) {
 
 function getRequestUser(req) {
   const token = parseCookies(req.headers.cookie)[sessionCookieName];
-  return token ? store.getUserBySessionHash(hashToken(token)) : null;
+  return token && SESSION_TOKEN_PATTERN.test(token) ? store.getUserBySessionHash(hashToken(token)) : null;
 }
 
 function requireRequestUser(req) {
@@ -977,7 +1048,11 @@ function parseCookies(header) {
     if (!rawKey) {
       continue;
     }
-    cookies[rawKey] = decodeURIComponent(rawValue.join("="));
+    try {
+      cookies[rawKey] = decodeURIComponent(rawValue.join("="));
+    } catch {
+      continue;
+    }
   }
   return cookies;
 }
@@ -1993,6 +2068,10 @@ async function handleMove(client, message) {
   const from = typeof message.from === "string" ? message.from : "";
   const to = typeof message.to === "string" ? message.to : "";
   const promotion = typeof message.promotion === "string" ? message.promotion : undefined;
+  if (!isChessSquare(from) || !isChessSquare(to)) {
+    send(client.ws, { type: "error", message: "체스 좌표가 올바르지 않습니다." });
+    return;
+  }
   const piece = room.chess.get(from);
   const chessTurn = room.chess.turn() === "w" ? "white" : "black";
 
@@ -2026,6 +2105,10 @@ async function handleResign(client) {
   }
 
   const color = room.colorsById[client.id];
+  if (!color) {
+    send(client.ws, { type: "error", message: "대국 참가자만 기권할 수 있습니다." });
+    return;
+  }
   const winner = color === "black" ? "white" : "black";
   await finishRoom(room, {
     winner,
@@ -2799,6 +2882,35 @@ function getOnlineUserCount() {
   return getOnlineUserIds().size;
 }
 
+function getOperationalHealth() {
+  const memory = process.memoryUsage();
+  return {
+    online: getOnlineUserCount(),
+    socketConnections: clients.size,
+    rooms: rooms.size,
+    casualRooms: casualRooms.size,
+    queues: getQueueDepthSnapshot(),
+    rankedActivity: getRankedActivitySnapshot(),
+    uptimeSeconds: Math.round(process.uptime()),
+    memoryMb: {
+      rss: Math.round(memory.rss / 1024 / 1024),
+      heapUsed: Math.round(memory.heapUsed / 1024 / 1024),
+      heapTotal: Math.round(memory.heapTotal / 1024 / 1024),
+    },
+  };
+}
+
+function getQueueDepthSnapshot() {
+  return Object.fromEntries(
+    GAME_CATEGORIES.map((category) => {
+      const key = `${category}:ranked`;
+      const queue = queues.get(key) ?? [];
+      const waiting = queue.filter((client) => isQueuedClientActive(client, key)).length;
+      return [category, { rankedWaiting: waiting }];
+    }),
+  );
+}
+
 function getOnlineUserIds() {
   const userIds = new Set();
   for (const client of clients.values()) {
@@ -3439,6 +3551,10 @@ function isCategory(value) {
 
 function isMode(value) {
   return value === "casual" || value === "ranked";
+}
+
+function isChessSquare(value) {
+  return typeof value === "string" && /^[a-h][1-8]$/.test(value);
 }
 
 function createEmptyGomokuBoard() {

@@ -803,7 +803,7 @@ body {
 
 .auth-provider-option {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 18px;
+  grid-template-columns: 28px minmax(0, 1fr) 18px;
   align-items: center;
   gap: 10px;
   min-height: 50px;
@@ -834,25 +834,60 @@ body {
   transform: none;
 }
 
-.auth-provider-option span {
+.auth-provider-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.auth-provider-option.provider-kakao svg:first-child {
-  color: #f6d15c;
+.auth-provider-logo {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 8px 18px rgba(0, 0, 0, 0.22);
 }
 
-.auth-provider-option.provider-google svg:first-child {
-  color: #f1dfb0;
+.auth-provider-logo svg {
+  display: block;
+  width: 19px;
+  height: 19px;
 }
 
-.auth-provider-option.provider-discord svg:first-child {
-  color: #8c9bff;
+.auth-provider-logo-kakao {
+  color: #191600;
+  background: #fee500;
 }
 
-.auth-provider-option svg:last-child {
+.auth-provider-logo-kakao svg {
+  width: 20px;
+  height: 20px;
+}
+
+.auth-provider-logo-google {
+  background: #fff;
+}
+
+.auth-provider-logo-google svg {
+  width: 18px;
+  height: 18px;
+}
+
+.auth-provider-logo-discord {
+  color: #fff;
+  background: #5865f2;
+}
+
+.auth-provider-logo-discord svg {
+  width: 20px;
+  height: 16px;
+}
+
+.auth-provider-option > svg:last-child {
   justify-self: end;
   color: rgba(244, 239, 228, 0.45);
 }
