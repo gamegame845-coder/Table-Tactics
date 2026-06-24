@@ -1252,54 +1252,8 @@ body {
 .lobby-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(340px, 0.75fr);
-  align-items: stretch;
+  align-items: start;
   gap: 18px;
-}
-
-@media (min-width: 981px) {
-  .lobby-grid {
-    grid-auto-flow: row;
-  }
-
-  .lobby-main-panel,
-  .lobby-side-panel {
-    display: contents;
-  }
-
-  .lobby-main-panel > :is(.room-browser, .ranked-lobby, .ai-practice-panel) {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .lobby-side-panel > .profile-panel {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .lobby-main-panel > .rule-panel {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .lobby-side-panel > .shop-panel {
-    grid-column: 2;
-    grid-row: 2;
-  }
-
-  .lobby-main-panel > .leaderboard-panel {
-    grid-column: 1;
-    grid-row: 3 / span 2;
-  }
-
-  .lobby-side-panel > .profile-search-panel {
-    grid-column: 2;
-    grid-row: 3;
-  }
-
-  .lobby-side-panel > .lobby-chat-panel {
-    grid-column: 2;
-    grid-row: 4;
-  }
 }
 
 .ai-practice-panel {
