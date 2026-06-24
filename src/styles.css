@@ -2206,6 +2206,168 @@ body {
   gap: 12px;
 }
 
+.profile-frame-frame-laurel,
+.profile-frame-frame-midnight,
+.profile-frame-frame-royal {
+  position: relative;
+  overflow: hidden;
+}
+
+.profile-frame-frame-laurel {
+  border-color: rgba(215, 180, 106, 0.42);
+  box-shadow:
+    inset 0 0 0 1px rgba(246, 220, 158, 0.08),
+    0 20px 42px rgba(0, 0, 0, 0.22);
+}
+
+.profile-frame-frame-midnight {
+  border-color: rgba(124, 154, 184, 0.34);
+  background:
+    linear-gradient(145deg, rgba(82, 102, 124, 0.14), transparent 42%),
+    var(--panel);
+}
+
+.profile-frame-frame-royal {
+  border-color: rgba(246, 220, 158, 0.58);
+  box-shadow:
+    inset 0 0 0 1px rgba(246, 220, 158, 0.16),
+    0 0 28px rgba(215, 180, 106, 0.1),
+    0 20px 44px rgba(0, 0, 0, 0.28);
+}
+
+.shop-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.shop-wallet {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid rgba(215, 180, 106, 0.18);
+  border-radius: 8px;
+  background: rgba(215, 180, 106, 0.06);
+}
+
+.shop-wallet div {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #fff4d8;
+  font-weight: 950;
+}
+
+.shop-wallet svg {
+  color: #d7b46a;
+}
+
+.shop-wallet em,
+.shop-wallet p {
+  margin: 0;
+  color: rgba(255, 244, 216, 0.62);
+  font-size: 0.74rem;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.shop-groups {
+  display: grid;
+  gap: 12px;
+  max-height: 560px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.shop-group {
+  display: grid;
+  gap: 7px;
+}
+
+.shop-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(255, 244, 216, 0.72);
+  font-size: 0.74rem;
+  font-weight: 950;
+}
+
+.shop-group-title svg {
+  color: #d7b46a;
+}
+
+.shop-items {
+  display: grid;
+  gap: 7px;
+}
+
+.shop-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 10px;
+  border: 1px solid rgba(255, 244, 216, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.shop-item.equipped {
+  border-color: rgba(122, 222, 199, 0.38);
+  background:
+    linear-gradient(135deg, rgba(122, 222, 199, 0.09), transparent 54%),
+    rgba(255, 255, 255, 0.04);
+}
+
+.shop-item strong {
+  display: block;
+  color: #fff4d8;
+  font-size: 0.84rem;
+  font-weight: 950;
+}
+
+.shop-item span {
+  display: block;
+  margin-top: 3px;
+  color: rgba(255, 244, 216, 0.58);
+  font-size: 0.72rem;
+  font-weight: 750;
+  line-height: 1.35;
+}
+
+.shop-item-action {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  min-width: 82px;
+}
+
+.shop-item-action em {
+  color: rgba(255, 244, 216, 0.66);
+  font-size: 0.72rem;
+  font-style: normal;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.shop-item-action button {
+  min-width: 68px;
+  min-height: 31px;
+  border: 1px solid rgba(215, 180, 106, 0.34);
+  border-radius: 8px;
+  color: #fff4d8;
+  background: rgba(215, 180, 106, 0.12);
+  cursor: pointer;
+  font-size: 0.74rem;
+  font-weight: 950;
+}
+
+.shop-item-action button:disabled {
+  cursor: default;
+  opacity: 0.58;
+}
+
 .profile-login-note {
   display: flex;
   align-items: center;
@@ -3246,6 +3408,46 @@ body {
 .lobby-chat-panel {
   display: grid;
   gap: 12px;
+}
+
+.emote-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.emote-quick-bar.compact {
+  gap: 5px;
+}
+
+.emote-quick-bar button {
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0 9px;
+  border: 1px solid rgba(215, 180, 106, 0.18);
+  border-radius: 999px;
+  color: rgba(255, 244, 216, 0.76);
+  background: rgba(215, 180, 106, 0.07);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 850;
+  white-space: nowrap;
+}
+
+.emote-quick-bar.compact button {
+  min-height: 26px;
+  font-size: 0.68rem;
+}
+
+.emote-quick-bar button:hover:not(:disabled) {
+  border-color: rgba(215, 180, 106, 0.36);
+  color: #fff4d8;
+  background: rgba(215, 180, 106, 0.12);
+}
+
+.emote-quick-bar button:disabled {
+  cursor: default;
+  opacity: 0.46;
 }
 
 .search-field {
@@ -5154,6 +5356,49 @@ body {
   border-radius: 6px;
 }
 
+.wood-frame.board-skin-board-ebony {
+  background:
+    linear-gradient(135deg, rgba(236, 220, 176, 0.1), transparent 22%, rgba(0, 0, 0, 0.32) 58%),
+    repeating-linear-gradient(92deg, #24170f 0 15px, #342016 15px 30px, #17100b 30px 44px);
+}
+
+.wood-frame.board-skin-board-marble {
+  border-color: rgba(205, 191, 164, 0.52);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.24), transparent 24%, rgba(0, 0, 0, 0.14) 58%),
+    repeating-linear-gradient(115deg, #d7c6a4 0 16px, #b8a684 16px 32px, #eee1c4 32px 48px);
+}
+
+.wood-frame.board-skin-board-archive {
+  background:
+    linear-gradient(135deg, rgba(255, 236, 184, 0.14), transparent 20%, rgba(0, 0, 0, 0.24) 58%),
+    repeating-linear-gradient(86deg, #5b381e 0 10px, #764b2b 10px 24px, #3e2718 24px 37px, #95643c 37px 48px);
+}
+
+.wood-frame.board-skin-board-ebony .gomoku-board,
+.wood-frame.board-skin-board-ebony .baduk-board {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 228, 169, 0.12), transparent 18rem),
+    repeating-linear-gradient(8deg, rgba(255, 235, 190, 0.08) 0 1px, transparent 1px 7px),
+    linear-gradient(135deg, #5c3b24, #3b2518 48%, #684229);
+}
+
+.wood-frame.board-skin-board-marble .gomoku-board,
+.wood-frame.board-skin-board-marble .baduk-board {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.22), transparent 18rem),
+    repeating-linear-gradient(8deg, rgba(64, 50, 34, 0.14) 0 1px, transparent 1px 7px),
+    linear-gradient(135deg, #ddcda8, #bba47d 52%, #eee0bc);
+}
+
+.wood-frame.board-skin-board-archive .gomoku-board,
+.wood-frame.board-skin-board-archive .baduk-board {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 232, 180, 0.18), transparent 18rem),
+    repeating-linear-gradient(8deg, rgba(50, 29, 12, 0.22) 0 1px, transparent 1px 7px),
+    linear-gradient(135deg, #9f693e, #7c4c2a 48%, #b27748);
+}
+
 .gomoku-board,
 .baduk-board,
 .chess-board {
@@ -5305,6 +5550,38 @@ body {
     0 8px 11px rgba(0, 0, 0, 0.22);
 }
 
+.stone-skin-stone-obsidian .gomoku-cell.black .stone-piece,
+.stone-skin-stone-obsidian .baduk-cell.black .stone-piece {
+  background:
+    radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.2), transparent 0.42rem),
+    radial-gradient(circle at 64% 70%, #030303, #15110f 58%, #000);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.13),
+    inset 0 -7px 11px rgba(0, 0, 0, 0.82),
+    0 9px 13px rgba(0, 0, 0, 0.42);
+}
+
+.stone-skin-stone-obsidian .gomoku-cell.white .stone-piece,
+.stone-skin-stone-obsidian .baduk-cell.white .stone-piece {
+  background:
+    radial-gradient(circle at 30% 22%, #fffef8, transparent 0.58rem),
+    radial-gradient(circle at 65% 74%, #bcae96, #fff3dc 64%, #d7c4a6);
+}
+
+.stone-skin-stone-jade .gomoku-cell.black .stone-piece,
+.stone-skin-stone-jade .baduk-cell.black .stone-piece {
+  background:
+    radial-gradient(circle at 30% 22%, rgba(186, 255, 222, 0.18), transparent 0.42rem),
+    radial-gradient(circle at 63% 70%, #06120e, #17362b 58%, #020807);
+}
+
+.stone-skin-stone-jade .gomoku-cell.white .stone-piece,
+.stone-skin-stone-jade .baduk-cell.white .stone-piece {
+  background:
+    radial-gradient(circle at 30% 22%, #fffef8, transparent 0.58rem),
+    radial-gradient(circle at 65% 74%, #aebfaf, #edf8df 64%, #c7d4bd);
+}
+
 .move-index {
   position: absolute;
   top: 50%;
@@ -5447,6 +5724,42 @@ body {
     #704321;
 }
 
+.board-skin-board-ebony .chess-square.light {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.1), transparent 38%),
+    #8d7354;
+}
+
+.board-skin-board-ebony .chess-square.dark {
+  background:
+    linear-gradient(135deg, rgba(0, 0, 0, 0.18), transparent 44%),
+    #2b2018;
+}
+
+.board-skin-board-marble .chess-square.light {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.22), transparent 38%),
+    #e0d0af;
+}
+
+.board-skin-board-marble .chess-square.dark {
+  background:
+    linear-gradient(135deg, rgba(0, 0, 0, 0.1), transparent 44%),
+    #8b7657;
+}
+
+.board-skin-board-archive .chess-square.light {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.14), transparent 38%),
+    #d3aa6e;
+}
+
+.board-skin-board-archive .chess-square.dark {
+  background:
+    linear-gradient(135deg, rgba(0, 0, 0, 0.14), transparent 44%),
+    #5b3520;
+}
+
 .chess-square:hover {
   filter: brightness(1.06);
 }
@@ -5519,6 +5832,34 @@ body {
 .chess-piece.black {
   color: #1b1714;
   filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.12));
+}
+
+.piece-skin-piece-marble .chess-piece.white {
+  color: #fff9e9;
+  text-shadow:
+    0 1px 0 rgba(143, 120, 86, 0.48),
+    0 9px 14px rgba(0, 0, 0, 0.3);
+}
+
+.piece-skin-piece-marble .chess-piece.black {
+  color: #3a332a;
+  text-shadow:
+    0 1px 0 rgba(255, 245, 222, 0.16),
+    0 9px 14px rgba(0, 0, 0, 0.26);
+}
+
+.piece-skin-piece-gilded .chess-piece.white {
+  color: #fff0bf;
+  text-shadow:
+    0 0 10px rgba(215, 180, 106, 0.22),
+    0 8px 14px rgba(0, 0, 0, 0.34);
+}
+
+.piece-skin-piece-gilded .chess-piece.black {
+  color: #17110a;
+  text-shadow:
+    0 1px 0 rgba(255, 224, 148, 0.24),
+    0 8px 14px rgba(0, 0, 0, 0.34);
 }
 
 .file-label,

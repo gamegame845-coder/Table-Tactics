@@ -16,6 +16,11 @@ const DEFAULT_DATA = {
   reports: {},
   blocks: {},
   friends: {},
+  wallets: {},
+  inventory: {},
+  equippedCosmetics: {},
+  economyTransactions: {},
+  recordResets: {},
   directMessages: [],
   lobbyChat: [],
 };
@@ -32,6 +37,14 @@ const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
 const PLACEMENT_OPPONENT_SCORE_CAP = 120;
 const DIRECT_MESSAGE_CACHE_LIMIT = readPositiveIntegerEnv("DIRECT_MESSAGE_CACHE_LIMIT", 500);
 const LOBBY_CHAT_RETENTION_LIMIT = readPositiveIntegerEnv("LOBBY_CHAT_RETENTION_LIMIT", 80);
+const STARTER_COINS = readPositiveIntegerEnv("STARTER_COINS", 600);
+const DEFAULT_EQUIPPED_COSMETICS = {
+  boardSkin: "board_royal",
+  stoneSkin: "stone_classic",
+  pieceSkin: "piece_classic",
+  profileFrame: "frame_none",
+  emotePack: "emote_courtesy",
+};
 
 export async function createStore({ dataDir, rankingPath }) {
   const data = await loadJsonData(dataDir, rankingPath);
@@ -84,6 +97,7 @@ export async function createStore({ dataDir, rankingPath }) {
     const existingUserId = data.identities[identityKey];
     if (existingUserId && data.users[existingUserId]) {
       await ensureAllRankRecords(existingUserId, data.users[existingUserId].nickname);
+      await ensureEconomy(existingUserId);
       return data.users[existingUserId];
     }
 
@@ -103,6 +117,9 @@ export async function createStore({ dataDir, rankingPath }) {
     data.users[user.id] = user;
     data.identities[identityKey] = user.id;
     await ensureAllRankRecords(user.id, user.nickname);
+    if (!pool) {
+      await ensureEconomy(user.id);
+    }
 
     if (pool) {
       await pool.query(
@@ -125,6 +142,7 @@ export async function createStore({ dataDir, rankingPath }) {
          on conflict (provider, provider_user_id) do update set user_id = excluded.user_id`,
         [provider, providerUserId, user.id],
       );
+      await ensureEconomy(user.id);
       for (const category of CATEGORIES) {
         await saveRankRecord(category, data.players[category][user.id]);
       }
@@ -167,6 +185,7 @@ export async function createStore({ dataDir, rankingPath }) {
       record.name = clean;
       record.updatedAt = now;
     }
+    await ensureEconomy(user.id);
 
     if (pool) {
       await pool.query(
@@ -305,6 +324,16 @@ export async function createStore({ dataDir, rankingPath }) {
     for (const category of CATEGORIES) {
       delete data.players[category]?.[userId];
     }
+    delete data.wallets[userId];
+    delete data.inventory[userId];
+    delete data.equippedCosmetics[userId];
+    delete data.recordResets[userId];
+    for (const key of Object.keys(data.economyTransactions)) {
+      const transaction = data.economyTransactions[key];
+      if (transaction?.userId === userId) {
+        delete data.economyTransactions[key];
+      }
+    }
     for (const key of Object.keys(data.blocks)) {
       const block = data.blocks[key];
       if (block?.blockerUserId === userId || block?.blockedUserId === userId) {
@@ -346,6 +375,11 @@ export async function createStore({ dataDir, rankingPath }) {
         await client.query(`delete from sessions where user_id = $1`, [userId]);
         await client.query(`delete from rank_records where user_id = $1`, [userId]);
         await client.query(`delete from rank_record_snapshots where user_id = $1`, [userId]);
+        await client.query(`delete from wallets where user_id = $1`, [userId]);
+        await client.query(`delete from inventory_items where user_id = $1`, [userId]);
+        await client.query(`delete from equipped_cosmetics where user_id = $1`, [userId]);
+        await client.query(`delete from economy_transactions where user_id = $1`, [userId]);
+        await client.query(`delete from record_resets where user_id = $1`, [userId]);
         await client.query(`delete from reports where reporter_user_id = $1 or reported_user_id = $1`, [userId]);
         await client.query(`delete from blocks where blocker_user_id = $1 or blocked_user_id = $1`, [userId]);
         await client.query(`delete from friendships where requester_user_id = $1 or addressee_user_id = $1`, [userId]);
@@ -502,6 +536,279 @@ export async function createStore({ dataDir, rankingPath }) {
       data.players[category][record.id] = record;
       await persistJson();
     }
+  }
+
+  async function ensureEconomy(userId) {
+    const now = new Date().toISOString();
+    let changed = false;
+    if (!data.wallets[userId]) {
+      data.wallets[userId] = {
+        userId,
+        coins: STARTER_COINS,
+        credits: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      addEconomyTransaction(userId, {
+        type: "starter",
+        itemId: null,
+        coinsDelta: STARTER_COINS,
+        creditsDelta: 0,
+        createdAt: now,
+      });
+      changed = true;
+    }
+    if (!data.inventory[userId]) {
+      data.inventory[userId] = {};
+      changed = true;
+    }
+    const normalizedEquipped = normalizeEquippedCosmetics(data.equippedCosmetics[userId]);
+    if (JSON.stringify(data.equippedCosmetics[userId] ?? {}) !== JSON.stringify(normalizedEquipped)) {
+      data.equippedCosmetics[userId] = normalizedEquipped;
+      changed = true;
+    }
+    if (!data.recordResets[userId]) {
+      data.recordResets[userId] = { userId, resetAt: null, updatedAt: now };
+      changed = true;
+    }
+    if (pool && changed) {
+      await saveWallet(userId);
+      await saveEquippedCosmetics(userId);
+      await saveRecordReset(userId);
+    } else if (changed) {
+      await persistJson();
+    }
+    return getEconomyState(userId);
+  }
+
+  function getEconomyState(userId) {
+    const wallet = data.wallets[userId] ?? {
+      userId,
+      coins: 0,
+      credits: 0,
+      createdAt: null,
+      updatedAt: null,
+    };
+    return {
+      wallet: {
+        coins: Math.max(0, Number(wallet.coins) || 0),
+        credits: Math.max(0, Number(wallet.credits) || 0),
+      },
+      inventory: Object.fromEntries(
+        Object.entries(data.inventory[userId] ?? {}).map(([itemId, entry]) => [
+          itemId,
+          Math.max(0, Number(entry?.quantity ?? entry) || 0),
+        ]),
+      ),
+      equipped: normalizeEquippedCosmetics(data.equippedCosmetics[userId]),
+      recordResetAt: data.recordResets[userId]?.resetAt ?? null,
+    };
+  }
+
+  async function purchaseInventoryItem(userId, { itemId, coins = 0, credits = 0, quantity = 1 }) {
+    await ensureEconomy(userId);
+    const wallet = data.wallets[userId];
+    const safeCoins = Math.max(0, Math.floor(Number(coins) || 0));
+    const safeCredits = Math.max(0, Math.floor(Number(credits) || 0));
+    const safeQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
+    if (wallet.coins < safeCoins || wallet.credits < safeCredits) {
+      throw makeHttpError(402, "재화가 부족합니다.");
+    }
+    const now = new Date().toISOString();
+    wallet.coins -= safeCoins;
+    wallet.credits -= safeCredits;
+    wallet.updatedAt = now;
+    data.inventory[userId][itemId] = {
+      itemId,
+      quantity: Math.max(0, Number(data.inventory[userId][itemId]?.quantity ?? 0)) + safeQuantity,
+      updatedAt: now,
+    };
+    addEconomyTransaction(userId, {
+      type: "purchase",
+      itemId,
+      coinsDelta: safeCoins ? -safeCoins : 0,
+      creditsDelta: safeCredits ? -safeCredits : 0,
+      createdAt: now,
+    });
+    if (pool) {
+      await saveWallet(userId);
+      await saveInventoryItem(userId, itemId);
+    } else {
+      await persistJson();
+    }
+    return getEconomyState(userId);
+  }
+
+  async function grantCurrency(userId, { coins = 0, credits = 0, reason = "grant" }) {
+    await ensureEconomy(userId);
+    const safeCoins = Math.floor(Number(coins) || 0);
+    const safeCredits = Math.floor(Number(credits) || 0);
+    if (!safeCoins && !safeCredits) {
+      return getEconomyState(userId);
+    }
+    const now = new Date().toISOString();
+    const wallet = data.wallets[userId];
+    wallet.coins = Math.max(0, wallet.coins + safeCoins);
+    wallet.credits = Math.max(0, wallet.credits + safeCredits);
+    wallet.updatedAt = now;
+    addEconomyTransaction(userId, {
+      type: reason,
+      itemId: null,
+      coinsDelta: safeCoins,
+      creditsDelta: safeCredits,
+      createdAt: now,
+    });
+    if (pool) {
+      await saveWallet(userId);
+    } else {
+      await persistJson();
+    }
+    return getEconomyState(userId);
+  }
+
+  async function equipCosmetic(userId, slot, itemId) {
+    await ensureEconomy(userId);
+    data.equippedCosmetics[userId] = {
+      ...normalizeEquippedCosmetics(data.equippedCosmetics[userId]),
+      [slot]: itemId,
+      updatedAt: new Date().toISOString(),
+    };
+    if (pool) {
+      await saveEquippedCosmetics(userId);
+    } else {
+      await persistJson();
+    }
+    return getEconomyState(userId);
+  }
+
+  async function consumeInventoryItem(userId, itemId) {
+    await ensureEconomy(userId);
+    const entry = data.inventory[userId][itemId];
+    const quantity = Math.max(0, Number(entry?.quantity ?? 0));
+    if (quantity <= 0) {
+      throw makeHttpError(409, "보유하지 않은 아이템입니다.");
+    }
+    const now = new Date().toISOString();
+    if (quantity <= 1) {
+      delete data.inventory[userId][itemId];
+    } else {
+      data.inventory[userId][itemId] = { itemId, quantity: quantity - 1, updatedAt: now };
+    }
+    addEconomyTransaction(userId, {
+      type: "consume",
+      itemId,
+      coinsDelta: 0,
+      creditsDelta: 0,
+      createdAt: now,
+    });
+    if (pool) {
+      if (data.inventory[userId][itemId]) {
+        await saveInventoryItem(userId, itemId);
+      } else {
+        await pool.query(`delete from inventory_items where user_id = $1 and item_id = $2`, [userId, itemId]);
+      }
+    } else {
+      await persistJson();
+    }
+    return getEconomyState(userId);
+  }
+
+  async function resetDisplayedRecords(userId) {
+    await ensureEconomy(userId);
+    const now = new Date().toISOString();
+    data.recordResets[userId] = { userId, resetAt: now, updatedAt: now };
+    if (pool) {
+      await saveRecordReset(userId);
+    } else {
+      await persistJson();
+    }
+    return getEconomyState(userId);
+  }
+
+  function getRecordResetAt(userId) {
+    return data.recordResets[userId]?.resetAt ?? null;
+  }
+
+  function addEconomyTransaction(userId, { type, itemId = null, coinsDelta = 0, creditsDelta = 0, createdAt }) {
+    const id = `txn-${randomUUID()}`;
+    const transaction = { id, userId, type, itemId, coinsDelta, creditsDelta, createdAt };
+    data.economyTransactions[id] = transaction;
+    if (pool) {
+      void pool
+        .query(
+          `insert into economy_transactions (id, user_id, type, item_id, coins_delta, credits_delta, created_at)
+           values ($1, $2, $3, $4, $5, $6, $7)`,
+          [id, userId, type, itemId, coinsDelta, creditsDelta, createdAt],
+        )
+        .catch(() => {});
+    }
+    return transaction;
+  }
+
+  async function saveWallet(userId) {
+    if (!pool || !data.wallets[userId]) {
+      return;
+    }
+    const wallet = data.wallets[userId];
+    await pool.query(
+      `insert into wallets (user_id, coins, credits, created_at, updated_at)
+       values ($1, $2, $3, coalesce($4::timestamptz, now()), $5)
+       on conflict (user_id) do update set coins = excluded.coins, credits = excluded.credits, updated_at = excluded.updated_at`,
+      [userId, wallet.coins, wallet.credits, wallet.createdAt, wallet.updatedAt ?? new Date().toISOString()],
+    );
+  }
+
+  async function saveInventoryItem(userId, itemId) {
+    if (!pool || !data.inventory[userId]?.[itemId]) {
+      return;
+    }
+    const entry = data.inventory[userId][itemId];
+    await pool.query(
+      `insert into inventory_items (user_id, item_id, quantity, updated_at)
+       values ($1, $2, $3, $4)
+       on conflict (user_id, item_id) do update set quantity = excluded.quantity, updated_at = excluded.updated_at`,
+      [userId, itemId, entry.quantity, entry.updatedAt ?? new Date().toISOString()],
+    );
+  }
+
+  async function saveEquippedCosmetics(userId) {
+    if (!pool) {
+      return;
+    }
+    const equipped = normalizeEquippedCosmetics(data.equippedCosmetics[userId]);
+    await pool.query(
+      `insert into equipped_cosmetics (user_id, board_skin, stone_skin, piece_skin, profile_frame, emote_pack, updated_at)
+       values ($1, $2, $3, $4, $5, $6, $7)
+       on conflict (user_id) do update set
+         board_skin = excluded.board_skin,
+         stone_skin = excluded.stone_skin,
+         piece_skin = excluded.piece_skin,
+         profile_frame = excluded.profile_frame,
+         emote_pack = excluded.emote_pack,
+         updated_at = excluded.updated_at`,
+      [
+        userId,
+        equipped.boardSkin,
+        equipped.stoneSkin,
+        equipped.pieceSkin,
+        equipped.profileFrame,
+        equipped.emotePack,
+        equipped.updatedAt ?? new Date().toISOString(),
+      ],
+    );
+  }
+
+  async function saveRecordReset(userId) {
+    if (!pool) {
+      return;
+    }
+    const reset = data.recordResets[userId] ?? { resetAt: null, updatedAt: new Date().toISOString() };
+    await pool.query(
+      `insert into record_resets (user_id, reset_at, updated_at)
+       values ($1, $2, $3)
+       on conflict (user_id) do update set reset_at = excluded.reset_at, updated_at = excluded.updated_at`,
+      [userId, reset.resetAt, reset.updatedAt ?? new Date().toISOString()],
+    );
   }
 
   async function recordMatch(match) {
@@ -886,6 +1193,14 @@ export async function createStore({ dataDir, rankingPath }) {
     ensureAllRankRecords,
     ensureRankRecord,
     saveRankRecord,
+    ensureEconomy,
+    getEconomyState,
+    purchaseInventoryItem,
+    grantCurrency,
+    equipCosmetic,
+    consumeInventoryItem,
+    resetDisplayedRecords,
+    getRecordResetAt,
     recordMatch,
     rotateRankSeasonIfNeeded,
     getRankSeason,
@@ -1071,6 +1386,14 @@ function readPositiveIntegerEnv(key, fallback) {
   return Math.floor(value);
 }
 
+function normalizeEquippedCosmetics(value = {}) {
+  return {
+    ...DEFAULT_EQUIPPED_COSMETICS,
+    ...(value ?? {}),
+    updatedAt: value?.updatedAt ?? new Date().toISOString(),
+  };
+}
+
 function makeHttpError(status, message, extra = {}) {
   const error = new Error(message);
   error.status = status;
@@ -1108,6 +1431,16 @@ async function loadJsonData(dataDir, rankingPath) {
     data.reports = parsed.reports ?? {};
     data.blocks = parsed.blocks ?? {};
     data.friends = parsed.friends ?? {};
+    data.wallets = parsed.wallets ?? {};
+    data.inventory = parsed.inventory ?? {};
+    data.equippedCosmetics = parsed.equippedCosmetics ?? {};
+    data.economyTransactions = parsed.economyTransactions ?? {};
+    data.recordResets = parsed.recordResets ?? {};
+    for (const userId of Object.keys(data.users ?? {})) {
+      data.inventory[userId] ??= {};
+      data.equippedCosmetics[userId] = normalizeEquippedCosmetics(data.equippedCosmetics[userId]);
+      data.recordResets[userId] ??= { userId, resetAt: null, updatedAt: new Date().toISOString() };
+    }
     data.directMessages = Array.isArray(parsed.directMessages)
       ? parsed.directMessages.slice(-DIRECT_MESSAGE_CACHE_LIMIT)
       : [];
@@ -1234,6 +1567,49 @@ async function initPostgres(pool) {
       updated_at timestamptz not null default now()
     );
 
+    create table if not exists wallets (
+      user_id text primary key references users(id) on delete cascade,
+      coins integer not null default 0,
+      credits integer not null default 0,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+
+    create table if not exists inventory_items (
+      user_id text not null references users(id) on delete cascade,
+      item_id text not null,
+      quantity integer not null default 0,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      primary key (user_id, item_id)
+    );
+
+    create table if not exists equipped_cosmetics (
+      user_id text primary key references users(id) on delete cascade,
+      board_skin text not null default 'board_royal',
+      stone_skin text not null default 'stone_classic',
+      piece_skin text not null default 'piece_classic',
+      profile_frame text not null default 'frame_none',
+      emote_pack text not null default 'emote_courtesy',
+      updated_at timestamptz not null default now()
+    );
+
+    create table if not exists economy_transactions (
+      id text primary key,
+      user_id text not null references users(id) on delete cascade,
+      type text not null,
+      item_id text,
+      coins_delta integer not null default 0,
+      credits_delta integer not null default 0,
+      created_at timestamptz not null default now()
+    );
+
+    create table if not exists record_resets (
+      user_id text primary key references users(id) on delete cascade,
+      reset_at timestamptz,
+      updated_at timestamptz not null default now()
+    );
+
     create table if not exists direct_messages (
       id text primary key,
       sender_user_id text not null references users(id) on delete cascade,
@@ -1300,6 +1676,10 @@ async function initPostgres(pool) {
       on direct_messages (sender_user_id, created_at desc);
     create index if not exists chat_messages_scope_created_at_idx
       on chat_messages (scope, created_at desc);
+    create index if not exists inventory_items_user_idx
+      on inventory_items (user_id);
+    create index if not exists economy_transactions_user_created_at_idx
+      on economy_transactions (user_id, created_at desc);
   `);
   await pool.query(`delete from sessions where expires_at <= now()`);
   await prunePostgresOperationalData(pool);
@@ -1442,6 +1822,11 @@ async function loadPostgresData(pool, data) {
   data.reports = {};
   data.blocks = {};
   data.friends = {};
+  data.wallets = {};
+  data.inventory = {};
+  data.equippedCosmetics = {};
+  data.economyTransactions = {};
+  data.recordResets = {};
   data.directMessages = [];
   data.lobbyChat = [];
 
@@ -1558,6 +1943,71 @@ async function loadPostgresData(pool, data) {
       createdAt: row.created_at?.toISOString?.() ?? row.created_at,
       updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
     };
+  }
+
+  const wallets = await pool.query(`select * from wallets`);
+  for (const row of wallets.rows) {
+    data.wallets[row.user_id] = {
+      userId: row.user_id,
+      coins: row.coins,
+      credits: row.credits,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+      updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
+    };
+  }
+
+  const inventoryItems = await pool.query(`select * from inventory_items`);
+  for (const row of inventoryItems.rows) {
+    data.inventory[row.user_id] ??= {};
+    data.inventory[row.user_id][row.item_id] = {
+      itemId: row.item_id,
+      quantity: row.quantity,
+      updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
+    };
+  }
+
+  const equippedCosmetics = await pool.query(`select * from equipped_cosmetics`);
+  for (const row of equippedCosmetics.rows) {
+    data.equippedCosmetics[row.user_id] = normalizeEquippedCosmetics({
+      boardSkin: row.board_skin,
+      stoneSkin: row.stone_skin,
+      pieceSkin: row.piece_skin,
+      profileFrame: row.profile_frame,
+      emotePack: row.emote_pack,
+      updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
+    });
+  }
+
+  const economyTransactions = await pool.query(`
+    select * from economy_transactions
+    order by created_at desc
+    limit 2000
+  `);
+  for (const row of economyTransactions.rows) {
+    data.economyTransactions[row.id] = {
+      id: row.id,
+      userId: row.user_id,
+      type: row.type,
+      itemId: row.item_id,
+      coinsDelta: row.coins_delta,
+      creditsDelta: row.credits_delta,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+    };
+  }
+
+  const recordResets = await pool.query(`select * from record_resets`);
+  for (const row of recordResets.rows) {
+    data.recordResets[row.user_id] = {
+      userId: row.user_id,
+      resetAt: row.reset_at?.toISOString?.() ?? row.reset_at ?? null,
+      updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
+    };
+  }
+
+  for (const userId of Object.keys(data.users)) {
+    data.inventory[userId] ??= {};
+    data.equippedCosmetics[userId] = normalizeEquippedCosmetics(data.equippedCosmetics[userId]);
+    data.recordResets[userId] ??= { userId, resetAt: null, updatedAt: new Date().toISOString() };
   }
 
   const directMessages = await pool.query(`

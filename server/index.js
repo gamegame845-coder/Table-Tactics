@@ -158,6 +158,186 @@ const TIERS = [
 const UNRANKED_TIER = { name: "Unranked", min: 0, accent: "#9b9286" };
 const RANK_SYSTEM_TIERS = [UNRANKED_TIER, ...TIERS];
 
+const SHOP_ITEMS = [
+  {
+    id: "board_royal",
+    type: "cosmetic",
+    slot: "boardSkin",
+    category: "board",
+    name: "Royal Walnut",
+    description: "기본 원목 보드",
+    price: { coins: 0, credits: 0 },
+    defaultOwned: true,
+  },
+  {
+    id: "board_ebony",
+    type: "cosmetic",
+    slot: "boardSkin",
+    category: "board",
+    name: "Ebony Court",
+    description: "짙은 흑단 보드",
+    price: { coins: 260, credits: 0 },
+  },
+  {
+    id: "board_marble",
+    type: "cosmetic",
+    slot: "boardSkin",
+    category: "board",
+    name: "Ivory Marble",
+    description: "차분한 대리석 보드",
+    price: { coins: 320, credits: 0 },
+  },
+  {
+    id: "board_archive",
+    type: "cosmetic",
+    slot: "boardSkin",
+    category: "board",
+    name: "Archive Oak",
+    description: "오래된 서재의 참나무 보드",
+    price: { coins: 380, credits: 0 },
+  },
+  {
+    id: "stone_classic",
+    type: "cosmetic",
+    slot: "stoneSkin",
+    category: "stone",
+    name: "Classic Stones",
+    description: "기본 오목/바둑 돌",
+    price: { coins: 0, credits: 0 },
+    defaultOwned: true,
+  },
+  {
+    id: "stone_obsidian",
+    type: "cosmetic",
+    slot: "stoneSkin",
+    category: "stone",
+    name: "Obsidian & Pearl",
+    description: "흑요석과 진주 질감",
+    price: { coins: 240, credits: 0 },
+  },
+  {
+    id: "stone_jade",
+    type: "cosmetic",
+    slot: "stoneSkin",
+    category: "stone",
+    name: "Jade Seal",
+    description: "옥빛 포인트의 돌",
+    price: { coins: 300, credits: 0 },
+  },
+  {
+    id: "piece_classic",
+    type: "cosmetic",
+    slot: "pieceSkin",
+    category: "piece",
+    name: "Classic Pieces",
+    description: "기본 체스 말",
+    price: { coins: 0, credits: 0 },
+    defaultOwned: true,
+  },
+  {
+    id: "piece_marble",
+    type: "cosmetic",
+    slot: "pieceSkin",
+    category: "piece",
+    name: "Marble Pieces",
+    description: "석재 질감 체스 말",
+    price: { coins: 260, credits: 0 },
+  },
+  {
+    id: "piece_gilded",
+    type: "cosmetic",
+    slot: "pieceSkin",
+    category: "piece",
+    name: "Gilded Pieces",
+    description: "금장 포인트 체스 말",
+    price: { coins: 360, credits: 0 },
+  },
+  {
+    id: "frame_none",
+    type: "cosmetic",
+    slot: "profileFrame",
+    category: "profile",
+    name: "Clean Frame",
+    description: "기본 프로필 프레임",
+    price: { coins: 0, credits: 0 },
+    defaultOwned: true,
+  },
+  {
+    id: "frame_laurel",
+    type: "cosmetic",
+    slot: "profileFrame",
+    category: "profile",
+    name: "Laurel Frame",
+    description: "월계 장식 프로필 프레임",
+    price: { coins: 300, credits: 0 },
+  },
+  {
+    id: "frame_midnight",
+    type: "cosmetic",
+    slot: "profileFrame",
+    category: "profile",
+    name: "Midnight Frame",
+    description: "어두운 금속 프레임",
+    price: { coins: 340, credits: 0 },
+  },
+  {
+    id: "frame_royal",
+    type: "cosmetic",
+    slot: "profileFrame",
+    category: "profile",
+    name: "Royal Frame",
+    description: "왕실 문장 느낌의 프레임",
+    price: { coins: 440, credits: 0 },
+  },
+  {
+    id: "emote_courtesy",
+    type: "cosmetic",
+    slot: "emotePack",
+    category: "emote",
+    name: "Courtesy Phrases",
+    description: "기본 예의 문구",
+    price: { coins: 0, credits: 0 },
+    defaultOwned: true,
+  },
+  {
+    id: "emote_focus",
+    type: "cosmetic",
+    slot: "emotePack",
+    category: "emote",
+    name: "Focus Phrases",
+    description: "집중감 있는 대국 문구",
+    price: { coins: 180, credits: 0 },
+  },
+  {
+    id: "emote_victory",
+    type: "cosmetic",
+    slot: "emotePack",
+    category: "emote",
+    name: "Victory Phrases",
+    description: "승부 후 인사 문구",
+    price: { coins: 220, credits: 0 },
+  },
+  {
+    id: "record_reset",
+    type: "consumable",
+    category: "utility",
+    name: "전적 정리권",
+    description: "표시 전적만 새로 시작합니다. LP, 티어, 순위, 대국 기록은 유지됩니다.",
+    price: { coins: 420, credits: 0 },
+  },
+];
+const SHOP_ITEM_BY_ID = new Map(SHOP_ITEMS.map((item) => [item.id, item]));
+const DEFAULT_SHOP_ITEM_IDS = new Set(SHOP_ITEMS.filter((item) => item.defaultOwned).map((item) => item.id));
+const EMOTE_PACKS = {
+  emote_courtesy: ["좋은 대국 부탁드립니다.", "감사합니다.", "수고하셨습니다."],
+  emote_focus: ["집중해서 가겠습니다.", "좋은 수네요.", "조금 생각하겠습니다."],
+  emote_victory: ["멋진 승부였습니다.", "다음 판도 부탁드립니다.", "끝까지 감사합니다."],
+};
+const MATCH_COIN_REWARDS = {
+  casual: { win: 12, draw: 8, loss: 5 },
+  ranked: { win: 18, draw: 10, loss: 6 },
+};
+
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -307,12 +487,14 @@ async function handleHttpRequest(req, res) {
 
   if (url.pathname === "/api/me") {
     const user = getRequestUser(req);
+    const shop = user ? await getShopState(user.id) : null;
     sendJsonResponse(res, 200, {
       authenticated: Boolean(user),
       user: user ? serializeUser(user) : null,
       rankings: user ? getRankingsFor(user.id) : null,
       friendRequests: user ? getFriendRequestProfiles(user.id) : [],
       authProviders: getAuthProviderStatus(),
+      shop,
     });
     return;
   }
@@ -361,6 +543,89 @@ async function handleHttpRequest(req, res) {
     closeUserSockets(user.id);
     broadcastLobby();
     sendJsonResponse(res, 200, { ok: true });
+    return;
+  }
+
+  if (url.pathname === "/api/shop" && req.method === "GET") {
+    const user = requireRequestUser(req);
+    sendJsonResponse(res, 200, {
+      ok: true,
+      shop: await getShopState(user.id),
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/shop/purchase" && req.method === "POST") {
+    const user = requireRequestUser(req);
+    const body = await readJsonBody(req);
+    const item = getShopItem(body.itemId);
+    if (item.defaultOwned) {
+      sendJsonResponse(res, 200, {
+        ok: true,
+        shop: await getShopState(user.id),
+        message: "이미 기본 보유 중입니다.",
+      });
+      return;
+    }
+    const current = store.getEconomyState(user.id);
+    if (item.type === "cosmetic" && (current.inventory[item.id] > 0 || DEFAULT_SHOP_ITEM_IDS.has(item.id))) {
+      sendJsonResponse(res, 200, {
+        ok: true,
+        shop: await getShopState(user.id),
+        message: "이미 보유 중입니다.",
+      });
+      return;
+    }
+    await store.purchaseInventoryItem(user.id, {
+      itemId: item.id,
+      coins: item.price.coins,
+      credits: item.price.credits,
+      quantity: 1,
+    });
+    broadcastLobby();
+    sendJsonResponse(res, 200, {
+      ok: true,
+      shop: await getShopState(user.id),
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/shop/equip" && req.method === "POST") {
+    const user = requireRequestUser(req);
+    const body = await readJsonBody(req);
+    const item = getShopItem(body.itemId);
+    if (item.type !== "cosmetic" || !item.slot) {
+      throw Object.assign(new Error("장착할 수 없는 아이템입니다."), { status: 400 });
+    }
+    const economy = store.getEconomyState(user.id);
+    if (!DEFAULT_SHOP_ITEM_IDS.has(item.id) && !(economy.inventory[item.id] > 0)) {
+      throw Object.assign(new Error("보유하지 않은 아이템입니다."), { status: 403 });
+    }
+    await store.equipCosmetic(user.id, item.slot, item.id);
+    broadcastLobby();
+    sendJsonResponse(res, 200, {
+      ok: true,
+      shop: await getShopState(user.id),
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/shop/use" && req.method === "POST") {
+    const user = requireRequestUser(req);
+    const body = await readJsonBody(req);
+    const item = getShopItem(body.itemId);
+    if (item.type !== "consumable" || item.id !== "record_reset") {
+      throw Object.assign(new Error("사용할 수 없는 아이템입니다."), { status: 400 });
+    }
+    await store.consumeInventoryItem(user.id, item.id);
+    await store.resetDisplayedRecords(user.id);
+    invalidateRankingCache();
+    broadcastLobby();
+    sendJsonResponse(res, 200, {
+      ok: true,
+      shop: await getShopState(user.id),
+      profile: getPublicProfile(user.id, user.id),
+    });
     return;
   }
 
@@ -1275,9 +1540,39 @@ function getFriendProfiles(viewerId) {
     .map((user) => buildPublicProfile(user, { compact: true, viewerId }));
 }
 
+async function getShopState(userId) {
+  await store.ensureEconomy(userId);
+  const economy = store.getEconomyState(userId);
+  const inventory = { ...economy.inventory };
+  for (const itemId of DEFAULT_SHOP_ITEM_IDS) {
+    inventory[itemId] = Math.max(1, inventory[itemId] ?? 0);
+  }
+  return {
+    items: SHOP_ITEMS,
+    wallet: economy.wallet,
+    inventory,
+    equipped: economy.equipped,
+    recordResetAt: economy.recordResetAt,
+    emotes: getEquippedEmotes(economy.equipped),
+  };
+}
+
+function getShopItem(itemId) {
+  const item = SHOP_ITEM_BY_ID.get(String(itemId ?? ""));
+  if (!item) {
+    throw Object.assign(new Error("존재하지 않는 상점 아이템입니다."), { status: 404 });
+  }
+  return item;
+}
+
+function getEquippedEmotes(equipped) {
+  return EMOTE_PACKS[equipped?.emotePack] ?? EMOTE_PACKS.emote_courtesy;
+}
+
 function buildPublicProfile(user, { compact, viewerId = null }) {
   const ranks = Object.fromEntries(GAME_CATEGORIES.map((category) => [category, getPublicRank(category, user.id)]));
   const records = getProfileRecords(user.id, ranks);
+  const economy = store.getEconomyState(user.id);
   const totals = {
     lp: Object.values(ranks).reduce((sum, rank) => sum + rank.lp, 0),
     wins: records.total.wins,
@@ -1294,6 +1589,8 @@ function buildPublicProfile(user, { compact, viewerId = null }) {
     records,
     totals,
     primaryTier: getPrimaryTier(ranks),
+    cosmetics: economy.equipped,
+    recordResetAt: economy.recordResetAt,
     relationship: viewerId ? buildRelationship(viewerId, user.id) : null,
     compact,
   };
@@ -1306,10 +1603,15 @@ function getPrimaryTier(ranks) {
 }
 
 function getProfileRecords(userId, ranks) {
-  const casualCategories = getMatchRecordCategories(userId, "casual");
-  const rankedCategories = Object.fromEntries(
-    GAME_CATEGORIES.map((category) => [category, getRecordStatsFromRank(ranks[category])]),
-  );
+  const recordResetAt = store.getRecordResetAt(userId);
+  const casualCategories = getMatchRecordCategories(userId, "casual", recordResetAt);
+  const rankedMatchCategories = getMatchRecordCategories(userId, "ranked", recordResetAt);
+  const hasRankedMatchRecords =
+    Boolean(recordResetAt) ||
+    Object.values(rankedMatchCategories).some((record) => record.wins + record.draws + record.losses > 0);
+  const rankedCategories = hasRankedMatchRecords
+    ? rankedMatchCategories
+    : Object.fromEntries(GAME_CATEGORIES.map((category) => [category, getRecordStatsFromRank(ranks[category])]));
   const totalCategories = Object.fromEntries(
     GAME_CATEGORIES.map((category) => [
       category,
@@ -1324,10 +1626,18 @@ function getProfileRecords(userId, ranks) {
   };
 }
 
-function getMatchRecordCategories(userId, mode) {
+function getMatchRecordCategories(userId, mode, recordResetAt = null) {
   const categories = Object.fromEntries(GAME_CATEGORIES.map((category) => [category, makeEmptyRecordStats()]));
+  const resetTime = recordResetAt ? new Date(recordResetAt).getTime() : 0;
   const matches = Object.values(data.matches)
     .filter((match) => match?.mode === mode && isCategory(match.category))
+    .filter((match) => {
+      if (!resetTime) {
+        return true;
+      }
+      const finishedTime = new Date(match.finishedAt ?? match.createdAt ?? 0).getTime();
+      return Number.isFinite(finishedTime) && finishedTime >= resetTime;
+    })
     .sort((a, b) => new Date(a.finishedAt ?? a.createdAt ?? 0).getTime() - new Date(b.finishedAt ?? b.createdAt ?? 0).getTime());
 
   for (const match of matches) {
@@ -1436,6 +1746,7 @@ async function handleMessage(client, message) {
     if (client.user) {
       const hadRankRecords = GAME_CATEGORIES.every((category) => data.players[category]?.[client.id]);
       await store.ensureAllRankRecords(client.id, client.name);
+      await store.ensureEconomy(client.id);
       if (!hadRankRecords) {
         invalidateRankingCache();
       }
@@ -1450,6 +1761,7 @@ async function handleMessage(client, message) {
       rankings: client.user ? getRankingsFor(client.id) : null,
       friendRequests: client.user ? getFriendRequestProfiles(client.id) : [],
       authProviders: getAuthProviderStatus(),
+      shop: client.user ? await getShopState(client.id) : null,
       lobbyChat: client.user ? getLobbyChatSnapshot(client.id) : [],
       casualRooms: getCasualRoomSnapshot(),
       rankedActivity: getRankedActivitySnapshot(),
@@ -2407,6 +2719,12 @@ async function finishRoom(room, result) {
     persistenceErrors.push(error);
   }
 
+  try {
+    await awardMatchCoins(room, result);
+  } catch (error) {
+    persistenceErrors.push(error);
+  }
+
   if (persistenceErrors.length) {
     console.error(
       `Failed to persist finished room ${room.id}: ${persistenceErrors
@@ -2806,6 +3124,34 @@ async function recordFinishedMatch(room, result) {
     createdAt: room.createdAt,
     finishedAt: new Date().toISOString(),
   });
+}
+
+async function awardMatchCoins(room, result) {
+  const rewardTable = MATCH_COIN_REWARDS[room.mode] ?? MATCH_COIN_REWARDS.casual;
+  for (const color of ["black", "white"]) {
+    const player = room.players[color];
+    if (!player?.id) {
+      continue;
+    }
+    const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
+    const coins = rewardTable[outcome] ?? 0;
+    if (coins > 0) {
+      await store.grantCurrency(player.id, {
+        coins,
+        reason: `match_${room.mode}_${outcome}`,
+      });
+      await sendShopUpdate(player.id);
+    }
+  }
+}
+
+async function sendShopUpdate(userId) {
+  const shop = await getShopState(userId);
+  for (const client of clients.values()) {
+    if (client.id === userId && client.ws.readyState === WebSocket.OPEN) {
+      send(client.ws, { type: "shop", shop });
+    }
+  }
 }
 
 function broadcastLobby() {

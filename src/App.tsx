@@ -31,6 +31,9 @@ import {
   Send,
   Shield,
   ShieldAlert,
+  ShoppingBag,
+  Gem,
+  Palette,
   Swords,
   Trash2,
   Trophy,
@@ -51,6 +54,8 @@ type Stone = PlayerColor | null;
 type AiDifficultyId = "beginner" | "normal" | "hard";
 type AuthProviderId = "kakao" | "discord" | "google";
 type ActivityTab = "overview" | "messages" | "friends";
+type ShopItemType = "cosmetic" | "consumable";
+type CosmeticSlot = "boardSkin" | "stoneSkin" | "pieceSkin" | "profileFrame" | "emotePack";
 
 type AuthProvider = {
   id: AuthProviderId;
@@ -255,7 +260,39 @@ type PublicProfile = {
     winStreak: number;
   };
   primaryTier: Tier;
+  cosmetics?: EquippedCosmetics;
+  recordResetAt?: string | null;
   relationship?: ProfileRelationship | null;
+};
+
+type EquippedCosmetics = Record<CosmeticSlot, string> & {
+  updatedAt?: string;
+};
+
+type ShopItem = {
+  id: string;
+  type: ShopItemType;
+  slot?: CosmeticSlot;
+  category: string;
+  name: string;
+  description: string;
+  price: {
+    coins: number;
+    credits: number;
+  };
+  defaultOwned?: boolean;
+};
+
+type ShopState = {
+  items: ShopItem[];
+  wallet: {
+    coins: number;
+    credits: number;
+  };
+  inventory: Record<string, number>;
+  equipped: EquippedCosmetics;
+  recordResetAt?: string | null;
+  emotes: string[];
 };
 
 type SocialTarget = {
@@ -369,6 +406,7 @@ type OnlineClient = {
   casualRooms: CasualRooms;
   rankedActivity: RankedActivity;
   rankings: OnlineRankings | null;
+  shop: ShopState | null;
   lobbyChat: ChatMessage[];
   directMessages: DirectMessage[];
   friendRequests: PublicProfile[];
@@ -390,6 +428,9 @@ type OnlineClient = {
   sendFriendRequest: (friendUserId: string) => Promise<ProfileRelationship>;
   removeFriend: (friendUserId: string) => Promise<ProfileRelationship>;
   sendDirectMessage: (receiverUserId: string, body: string) => Promise<void>;
+  purchaseShopItem: (itemId: string) => Promise<void>;
+  equipShopItem: (itemId: string) => Promise<void>;
+  useShopItem: (itemId: string) => Promise<void>;
   searchProfiles: (query: string) => Promise<PublicProfile[]>;
   loadProfile: (profileId: string) => Promise<PublicProfile>;
   sendLobbyChat: (body: string) => boolean;
@@ -506,6 +547,21 @@ const GRANDMASTER_LIMIT = 8;
 const CHALLENGER_LIMIT = 3;
 const PRO_LIMIT = 1;
 const POINT_LABEL = "LP";
+const DEFAULT_EQUIPPED_COSMETICS: EquippedCosmetics = {
+  boardSkin: "board_royal",
+  stoneSkin: "stone_classic",
+  pieceSkin: "piece_classic",
+  profileFrame: "frame_none",
+  emotePack: "emote_courtesy",
+};
+const EMPTY_SHOP_STATE: ShopState = {
+  items: [],
+  wallet: { coins: 0, credits: 0 },
+  inventory: {},
+  equipped: DEFAULT_EQUIPPED_COSMETICS,
+  recordResetAt: null,
+  emotes: [],
+};
 const SITE_EFFECT_VOLUME = 0.42;
 const SITE_EFFECT_VOICE_VOLUME = 0.26;
 const MATCH_END_EFFECT_VOLUME = 0.58;
@@ -1080,6 +1136,7 @@ function App() {
                   onOpenFriends={() => setFriendListOpen(true)}
                   onDeleteAccount={() => setAccountDeleteOpen(true)}
                 />
+                <ShopPanel online={online} />
                 <ProfileSearchPanel
                   online={online}
                   onOpenProfile={openProfile}
@@ -1178,6 +1235,28 @@ function getCategoryLabel(category: GameCategory) {
     return "체스";
   }
   return "미니 바둑";
+}
+
+function getShopCategoryLabel(category: string) {
+  if (category === "board") {
+    return "보드 스킨";
+  }
+  if (category === "stone") {
+    return "돌 스킨";
+  }
+  if (category === "piece") {
+    return "체스 말";
+  }
+  if (category === "profile") {
+    return "프로필 장식";
+  }
+  if (category === "emote") {
+    return "대국 문구";
+  }
+  if (category === "utility") {
+    return "기능 아이템";
+  }
+  return "컬렉션";
 }
 
 function isGameCategory(value: unknown): value is GameCategory {
@@ -1967,8 +2046,12 @@ function ProfilePanel({
   const isPlacement = Boolean(placement && !placement.complete);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const showNicknameSave = nicknameDirty || Boolean(online.user?.needsNicknameSetup);
+  const profileFrameClass = getProfileFrameClass(online.shop?.equipped.profileFrame);
   return (
-    <section className="profile-panel rank-panel" style={{ "--tier": currentTier.accent } as React.CSSProperties}>
+    <section
+      className={["profile-panel rank-panel", profileFrameClass].filter(Boolean).join(" ")}
+      style={{ "--tier": currentTier.accent } as React.CSSProperties}
+    >
       <div className="rank-heading">
         <div>
           <span>프로필</span>
@@ -2088,6 +2171,108 @@ function ProfilePanel({
           { label: "연승", value: currentRecord.winStreak ?? 0 },
         ]}
       />
+    </section>
+  );
+}
+
+function ShopPanel({ online }: { online: OnlineClient }) {
+  const shop = online.shop ?? EMPTY_SHOP_STATE;
+  const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const groupedItems = useMemo(() => {
+    const groups = new Map<string, ShopItem[]>();
+    for (const item of shop.items) {
+      groups.set(item.category, [...(groups.get(item.category) ?? []), item]);
+    }
+    return [...groups.entries()];
+  }, [shop.items]);
+
+  async function runShopAction(item: ShopItem) {
+    if (!online.authenticated) {
+      return;
+    }
+    setBusyItemId(item.id);
+    try {
+      if (item.type === "consumable" && (shop.inventory[item.id] ?? 0) > 0) {
+        await online.useShopItem(item.id);
+      } else if (item.type === "cosmetic" && item.slot && (item.defaultOwned || (shop.inventory[item.id] ?? 0) > 0)) {
+        await online.equipShopItem(item.id);
+      } else {
+        await online.purchaseShopItem(item.id);
+      }
+    } finally {
+      setBusyItemId(null);
+    }
+  }
+
+  return (
+    <section className="shop-panel lobby-card">
+      <div className="panel-heading">
+        <div>
+          <span className="section-label">상점</span>
+          <strong>Collection Shop</strong>
+        </div>
+        <ShoppingBag size={18} />
+      </div>
+
+      <div className="shop-wallet">
+        <div>
+          <Gem size={15} />
+          <span>{shop.wallet.coins.toLocaleString("ko-KR")}</span>
+          <em>Coin</em>
+        </div>
+        <p>대국 보상으로 모아 꾸미기 아이템을 구매합니다.</p>
+      </div>
+
+      {!online.authenticated ? (
+        <div className="compact-empty">로그인 후 상점과 인벤토리를 이용할 수 있습니다.</div>
+      ) : groupedItems.length ? (
+        <div className="shop-groups">
+          {groupedItems.map(([category, items]) => (
+            <div className="shop-group" key={category}>
+              <div className="shop-group-title">
+                <Palette size={14} />
+                <span>{getShopCategoryLabel(category)}</span>
+              </div>
+              <div className="shop-items">
+                {items.map((item) => {
+                  const quantity = shop.inventory[item.id] ?? 0;
+                  const owned = Boolean(item.defaultOwned || quantity > 0);
+                  const equipped = Boolean(item.slot && shop.equipped[item.slot] === item.id);
+                  const usable = item.type === "consumable" && quantity > 0;
+                  const affordable = shop.wallet.coins >= item.price.coins && shop.wallet.credits >= item.price.credits;
+                  const disabled = busyItemId === item.id || equipped || (!owned && !affordable);
+                  return (
+                    <article className={`shop-item ${equipped ? "equipped" : ""}`} key={item.id}>
+                      <div>
+                        <strong>{item.name}</strong>
+                        <span>{item.description}</span>
+                      </div>
+                      <div className="shop-item-action">
+                        <em>{item.defaultOwned ? "기본" : `${item.price.coins.toLocaleString("ko-KR")} Coin`}</em>
+                        <button type="button" disabled={disabled} onClick={() => void runShopAction(item)}>
+                          {busyItemId === item.id
+                            ? "처리 중"
+                            : equipped
+                              ? "장착됨"
+                              : usable
+                                ? "사용"
+                                : owned
+                                  ? "장착"
+                                  : affordable
+                                    ? "구매"
+                                    : "부족"}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="compact-empty">상점 정보를 불러오는 중입니다.</div>
+      )}
     </section>
   );
 }
@@ -2531,7 +2716,10 @@ function ProfileDetailPage({
       ) : error || !profile ? (
         <div className="profile-detail-card loading">{error ?? "프로필을 찾을 수 없습니다."}</div>
       ) : (
-        <div className="profile-detail-card" style={{ "--tier": profile.primaryTier.accent } as React.CSSProperties}>
+        <div
+          className={["profile-detail-card", getProfileFrameClass(profile.cosmetics?.profileFrame)].filter(Boolean).join(" ")}
+          style={{ "--tier": profile.primaryTier.accent } as React.CSSProperties}
+        >
           <div className="profile-detail-hero">
             <div className="profile-avatar">
               <UserRound size={36} />
@@ -3567,6 +3755,11 @@ function LobbyChatPanel({ online }: { online: OnlineClient }) {
         <MessageCircle size={18} />
       </div>
       <ChatMessageList messages={online.lobbyChat} empty="아직 로비 메시지가 없습니다." showDate />
+      <EmoteQuickBar
+        emotes={online.shop?.emotes ?? []}
+        disabled={!online.authenticated}
+        onSend={(body) => online.sendLobbyChat(body)}
+      />
       <form className="chat-form" onSubmit={submit}>
         <input
           value={draft}
@@ -3612,6 +3805,12 @@ function MatchChatPanel({
         1대1 채팅
       </div>
       <ChatMessageList messages={room.chat ?? []} empty="상대와 첫 메시지를 나눠보세요." compact />
+      <EmoteQuickBar
+        emotes={online.shop?.emotes ?? []}
+        disabled={disabled}
+        compact
+        onSend={(body) => online.sendRoomChat(body)}
+      />
       <form className="chat-form" onSubmit={submit}>
         <input
           value={draft}
@@ -3624,6 +3823,32 @@ function MatchChatPanel({
           <Send size={16} />
         </button>
       </form>
+    </div>
+  );
+}
+
+function EmoteQuickBar({
+  emotes,
+  disabled,
+  compact = false,
+  onSend,
+}: {
+  emotes: string[];
+  disabled: boolean;
+  compact?: boolean;
+  onSend: (body: string) => boolean;
+}) {
+  const visibleEmotes = emotes.slice(0, compact ? 2 : 3);
+  if (!visibleEmotes.length) {
+    return null;
+  }
+  return (
+    <div className={`emote-quick-bar ${compact ? "compact" : ""}`}>
+      {visibleEmotes.map((emote) => (
+        <button key={emote} type="button" disabled={disabled} onClick={() => onSend(emote)}>
+          {emote}
+        </button>
+      ))}
     </div>
   );
 }
@@ -3759,6 +3984,29 @@ function TierEmblem({ name, compact = false }: { name: string; compact?: boolean
 
 function getTierEmblemClass(name: string) {
   return `tier-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+}
+
+function getBoardCosmeticClass(itemId?: string | null) {
+  return getCosmeticClass("board-skin", itemId);
+}
+
+function getStoneCosmeticClass(itemId?: string | null) {
+  return getCosmeticClass("stone-skin", itemId);
+}
+
+function getPieceCosmeticClass(itemId?: string | null) {
+  return getCosmeticClass("piece-skin", itemId);
+}
+
+function getProfileFrameClass(itemId?: string | null) {
+  return getCosmeticClass("profile-frame", itemId);
+}
+
+function getCosmeticClass(prefix: string, itemId?: string | null) {
+  if (!itemId) {
+    return "";
+  }
+  return `${prefix}-${itemId.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
 }
 
 function getRankTierLabel(entry: LeaderboardEntry | PublicRank) {
@@ -3961,6 +4209,8 @@ function GomokuGame({
     isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
   );
   const lastGomokuMove = movesView.at(-1) ?? null;
+  const boardCosmeticClass = getBoardCosmeticClass(online.shop?.equipped.boardSkin);
+  const stoneCosmeticClass = getStoneCosmeticClass(online.shop?.equipped.stoneSkin);
   const previousOnlineMoveCountRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? aiMatch?.id ?? "local-gomoku");
 
@@ -4095,7 +4345,7 @@ function GomokuGame({
   return (
     <div className="game-layout">
       <section className="board-stage" aria-label="오목 보드">
-        <div className="wood-frame">
+        <div className={["wood-frame", boardCosmeticClass, stoneCosmeticClass].filter(Boolean).join(" ")}>
           <div className="gomoku-board">
             {boardView.map((rowCells, row) =>
               rowCells.map((stone, col) => {
@@ -4264,6 +4514,8 @@ function BadukGame({
     isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
   );
   const lastBoardMove = movesView.filter((move) => !move.pass).at(-1) ?? null;
+  const boardCosmeticClass = getBoardCosmeticClass(online.shop?.equipped.boardSkin);
+  const stoneCosmeticClass = getStoneCosmeticClass(online.shop?.equipped.stoneSkin);
   const previousOnlineMoveCountRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? aiMatch?.id ?? "local-baduk");
 
@@ -4383,7 +4635,7 @@ function BadukGame({
   return (
     <div className="game-layout baduk-layout">
       <section className="board-stage" aria-label="바둑 보드">
-        <div className="wood-frame baduk-frame">
+        <div className={["wood-frame baduk-frame", boardCosmeticClass, stoneCosmeticClass].filter(Boolean).join(" ")}>
           <div className="baduk-board">
             {boardView.map((rowCells, row) =>
               rowCells.map((stone, col) => {
@@ -4575,6 +4827,8 @@ function ChessGame({
   const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
   const boardPerspective: PlayerColor = isOnline ? onlineRoom.yourColor ?? "white" : playerSide;
   const isBoardFlipped = boardPerspective === "black";
+  const boardCosmeticClass = getBoardCosmeticClass(online.shop?.equipped.boardSkin);
+  const pieceCosmeticClass = getPieceCosmeticClass(online.shop?.equipped.pieceSkin);
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
   const elapsedSeconds = useElapsedMatchSeconds(
@@ -4758,7 +5012,7 @@ function ChessGame({
   return (
     <div className="game-layout chess-layout">
       <section className="board-stage" aria-label="체스 보드">
-        <div className="wood-frame chess-frame">
+        <div className={["wood-frame chess-frame", boardCosmeticClass, pieceCosmeticClass].filter(Boolean).join(" ")}>
           <div className="chess-board">
             {boardMatrix.map((_, rowIndex) =>
               FILES.map((__, colIndex) => {
@@ -5144,6 +5398,7 @@ function useOnlineClient(): OnlineClient {
   const [casualRooms, setCasualRooms] = useState<CasualRooms>(EMPTY_CASUAL_ROOMS);
   const [rankedActivity, setRankedActivity] = useState<RankedActivity>(EMPTY_RANKED_ACTIVITY);
   const [rankings, setRankings] = useState<OnlineRankings | null>(null);
+  const [shop, setShop] = useState<ShopState | null>(null);
   const [lobbyChat, setLobbyChat] = useState<ChatMessage[]>([]);
   const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
   const [friendRequests, setFriendRequests] = useState<PublicProfile[]>([]);
@@ -5219,12 +5474,14 @@ function useOnlineClient(): OnlineClient {
       } else {
         setRankings(null);
       }
+      setShop(normalizeShopState(payload.shop));
       setFriendRequests(normalizePublicProfiles(payload.friendRequests));
     } catch {
       setAuthenticated(false);
       setUser(null);
       setPlayerNameState("Guest");
       setRankings(null);
+      setShop(null);
       setFriendRequests([]);
       setPromotionNotice(null);
       setPlacementNotice(null);
@@ -5265,6 +5522,7 @@ function useOnlineClient(): OnlineClient {
         if (!message.authenticated) {
           setUser(null);
           setRankings(null);
+          setShop(null);
           setLobbyChat([]);
           setDirectMessages([]);
           setFriendRequests([]);
@@ -5286,6 +5544,9 @@ function useOnlineClient(): OnlineClient {
       }
       if (message.rankings) {
         setRankings(message.rankings);
+      }
+      if (message.shop) {
+        setShop(normalizeShopState(message.shop));
       }
       if (Array.isArray(message.authProviders)) {
         setAuthProviders(normalizeAuthProviders(message.authProviders));
@@ -5314,6 +5575,11 @@ function useOnlineClient(): OnlineClient {
       }
 
       if (message.type === "lobby") {
+        return;
+      }
+
+      if (message.type === "shop") {
+        setShop(normalizeShopState(message.shop));
         return;
       }
 
@@ -5547,6 +5813,7 @@ function useOnlineClient(): OnlineClient {
     casualRooms,
     rankedActivity,
     rankings,
+    shop,
     lobbyChat,
     directMessages,
     friendRequests,
@@ -5753,6 +6020,39 @@ function useOnlineClient(): OnlineClient {
         throw err;
       }
     },
+    purchaseShopItem: async (itemId) => {
+      try {
+        const payload = await postJson("/api/shop/purchase", { itemId });
+        setShop(normalizeShopState(payload.shop));
+        setError(payload.message ?? "아이템을 구매했습니다.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "아이템을 구매하지 못했습니다.");
+        throw err;
+      }
+    },
+    equipShopItem: async (itemId) => {
+      try {
+        const payload = await postJson("/api/shop/equip", { itemId });
+        setShop(normalizeShopState(payload.shop));
+        setError("아이템을 장착했습니다.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "아이템을 장착하지 못했습니다.");
+        throw err;
+      }
+    },
+    useShopItem: async (itemId) => {
+      try {
+        const payload = await postJson("/api/shop/use", { itemId });
+        setShop(normalizeShopState(payload.shop));
+        setError("아이템을 사용했습니다.");
+        if (payload.profile) {
+          sendJson({ type: "hello" });
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "아이템을 사용하지 못했습니다.");
+        throw err;
+      }
+    },
     searchProfiles: async (query) => {
       const response = await fetch(`/api/profiles/search?q=${encodeURIComponent(query)}`, {
         credentials: "include",
@@ -5761,7 +6061,7 @@ function useOnlineClient(): OnlineClient {
       if (!response.ok) {
         throw new Error(payload.message ?? "프로필을 검색하지 못했습니다.");
       }
-      return Array.isArray(payload.profiles) ? payload.profiles : [];
+      return normalizePublicProfiles(payload.profiles);
     },
     loadProfile: async (profileId) => {
       const response = await fetch(`/api/profiles/${encodeURIComponent(profileId)}`, {
@@ -5771,7 +6071,11 @@ function useOnlineClient(): OnlineClient {
       if (!response.ok) {
         throw new Error(payload.message ?? "프로필을 불러오지 못했습니다.");
       }
-      return payload.profile;
+      const profile = normalizePublicProfile(payload.profile);
+      if (!profile) {
+        throw new Error("?꾨줈?꾩쓣 遺덈윭?ㅼ? 紐삵뻽?듬땲??");
+      }
+      return profile;
     },
     sendLobbyChat: (body) => {
       if (!authenticated) {
@@ -5971,6 +6275,66 @@ function normalizeAuthProviders(value: unknown): AuthProvider[] {
   return providers.length ? providers : DEFAULT_AUTH_PROVIDERS;
 }
 
+function normalizeShopState(value: unknown): ShopState | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const shop = value as Partial<ShopState>;
+  const inventorySource = shop.inventory && typeof shop.inventory === "object" ? shop.inventory : {};
+  const inventory = Object.fromEntries(
+    Object.entries(inventorySource).map(([itemId, quantity]) => [
+      itemId,
+      Math.max(0, Math.floor(Number(quantity) || 0)),
+    ]),
+  );
+  return {
+    items: Array.isArray(shop.items) ? shop.items.map(normalizeShopItem).filter((item): item is ShopItem => Boolean(item)) : [],
+    wallet: {
+      coins: Math.max(0, Math.floor(Number(shop.wallet?.coins) || 0)),
+      credits: Math.max(0, Math.floor(Number(shop.wallet?.credits) || 0)),
+    },
+    inventory,
+    equipped: normalizeEquippedCosmetics(shop.equipped),
+    recordResetAt: typeof shop.recordResetAt === "string" ? shop.recordResetAt : null,
+    emotes: Array.isArray(shop.emotes) ? shop.emotes.filter((item): item is string => typeof item === "string").slice(0, 6) : [],
+  };
+}
+
+function normalizeShopItem(value: unknown): ShopItem | null {
+  const item = value as Partial<ShopItem> | null;
+  if (!item || typeof item.id !== "string" || typeof item.name !== "string" || typeof item.description !== "string") {
+    return null;
+  }
+  if (item.type !== "cosmetic" && item.type !== "consumable") {
+    return null;
+  }
+  return {
+    id: item.id,
+    type: item.type,
+    slot: isCosmeticSlot(item.slot) ? item.slot : undefined,
+    category: typeof item.category === "string" ? item.category : "misc",
+    name: item.name,
+    description: item.description,
+    price: {
+      coins: Math.max(0, Math.floor(Number(item.price?.coins) || 0)),
+      credits: Math.max(0, Math.floor(Number(item.price?.credits) || 0)),
+    },
+    defaultOwned: Boolean(item.defaultOwned),
+  };
+}
+
+function normalizeEquippedCosmetics(value: unknown): EquippedCosmetics {
+  const equipped = value as Partial<EquippedCosmetics> | null;
+  return {
+    ...DEFAULT_EQUIPPED_COSMETICS,
+    ...(equipped && typeof equipped === "object" ? equipped : {}),
+  };
+}
+
+function isCosmeticSlot(value: unknown): value is CosmeticSlot {
+  return value === "boardSkin" || value === "stoneSkin" || value === "pieceSkin" || value === "profileFrame" || value === "emotePack";
+}
+
 function normalizeAuthUser(value: unknown): AuthUser | null {
   const user = value as Partial<AuthUser> | null;
   if (!user || typeof user.id !== "string" || typeof user.nickname !== "string") {
@@ -6003,7 +6367,11 @@ function normalizePublicProfile(value: unknown): PublicProfile | null {
   if (!profile || typeof profile.id !== "string" || typeof profile.nickname !== "string") {
     return null;
   }
-  return profile as PublicProfile;
+  return {
+    ...(profile as PublicProfile),
+    cosmetics: normalizeEquippedCosmetics(profile.cosmetics),
+    recordResetAt: typeof profile.recordResetAt === "string" ? profile.recordResetAt : null,
+  };
 }
 
 function updateFriendRequestList(current: PublicProfile[], profile: PublicProfile) {
