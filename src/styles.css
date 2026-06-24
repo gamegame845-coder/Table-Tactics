@@ -2240,6 +2240,86 @@ body {
   gap: 12px;
 }
 
+.shop-launch-card {
+  align-content: start;
+}
+
+.shop-open-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  border: 1px solid rgba(215, 180, 106, 0.32);
+  border-radius: 8px;
+  color: #fff4d8;
+  background:
+    linear-gradient(135deg, rgba(215, 180, 106, 0.18), rgba(122, 222, 199, 0.07)),
+    rgba(255, 255, 255, 0.045);
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 950;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    transform 180ms ease;
+}
+
+.shop-open-button span {
+  color: rgba(255, 244, 216, 0.62);
+  font-size: 0.72rem;
+}
+
+.shop-open-button:hover {
+  border-color: rgba(215, 180, 106, 0.52);
+  background:
+    linear-gradient(135deg, rgba(215, 180, 106, 0.24), rgba(122, 222, 199, 0.1)),
+    rgba(255, 255, 255, 0.065);
+  transform: translateY(-1px);
+}
+
+.shop-modal-backdrop {
+  padding: clamp(14px, 3vw, 34px);
+}
+
+.shop-dialog {
+  width: min(1080px, 94vw);
+  max-height: min(86vh, 860px);
+  overflow: hidden;
+  padding: clamp(18px, 2.4vw, 28px);
+  border: 1px solid rgba(215, 180, 106, 0.26);
+  border-radius: 10px;
+  background:
+    linear-gradient(145deg, rgba(46, 39, 31, 0.98), rgba(18, 16, 13, 0.97)),
+    repeating-linear-gradient(96deg, rgba(255, 255, 255, 0.026) 0 1px, transparent 1px 13px);
+  box-shadow:
+    0 32px 90px rgba(0, 0, 0, 0.54),
+    inset 0 0 0 1px rgba(255, 244, 216, 0.04);
+  animation: noticePop 220ms ease both;
+}
+
+.shop-dialog > .panel-heading {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+.shop-dialog-close {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid rgba(255, 244, 216, 0.14);
+  border-radius: 8px;
+  color: rgba(255, 244, 216, 0.78);
+  background: rgba(255, 255, 255, 0.045);
+  cursor: pointer;
+}
+
+.shop-dialog-close:hover {
+  border-color: rgba(215, 180, 106, 0.35);
+  color: #fff4d8;
+}
+
 .shop-wallet {
   display: grid;
   gap: 7px;
@@ -2278,9 +2358,24 @@ body {
   padding-right: 2px;
 }
 
+.shop-dialog .shop-groups {
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  align-items: start;
+  gap: 14px;
+  max-height: min(62vh, 620px);
+  padding: 2px 4px 2px 0;
+}
+
 .shop-group {
   display: grid;
   gap: 7px;
+}
+
+.shop-dialog .shop-group {
+  padding: 12px;
+  border: 1px solid rgba(255, 244, 216, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.028);
 }
 
 .shop-group-title {
@@ -3408,46 +3503,6 @@ body {
 .lobby-chat-panel {
   display: grid;
   gap: 12px;
-}
-
-.emote-quick-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.emote-quick-bar.compact {
-  gap: 5px;
-}
-
-.emote-quick-bar button {
-  min-height: 28px;
-  max-width: 100%;
-  padding: 0 9px;
-  border: 1px solid rgba(215, 180, 106, 0.18);
-  border-radius: 999px;
-  color: rgba(255, 244, 216, 0.76);
-  background: rgba(215, 180, 106, 0.07);
-  cursor: pointer;
-  font-size: 0.72rem;
-  font-weight: 850;
-  white-space: nowrap;
-}
-
-.emote-quick-bar.compact button {
-  min-height: 26px;
-  font-size: 0.68rem;
-}
-
-.emote-quick-bar button:hover:not(:disabled) {
-  border-color: rgba(215, 180, 106, 0.36);
-  color: #fff4d8;
-  background: rgba(215, 180, 106, 0.12);
-}
-
-.emote-quick-bar button:disabled {
-  cursor: default;
-  opacity: 0.46;
 }
 
 .search-field {

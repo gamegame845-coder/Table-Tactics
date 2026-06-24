@@ -1548,12 +1548,12 @@ async function getShopState(userId) {
     inventory[itemId] = Math.max(1, inventory[itemId] ?? 0);
   }
   return {
-    items: SHOP_ITEMS,
+    items: SHOP_ITEMS.filter((item) => item.category !== "emote"),
     wallet: economy.wallet,
     inventory,
     equipped: economy.equipped,
     recordResetAt: economy.recordResetAt,
-    emotes: getEquippedEmotes(economy.equipped),
+    emotes: [],
   };
 }
 
@@ -1561,6 +1561,9 @@ function getShopItem(itemId) {
   const item = SHOP_ITEM_BY_ID.get(String(itemId ?? ""));
   if (!item) {
     throw Object.assign(new Error("존재하지 않는 상점 아이템입니다."), { status: 404 });
+  }
+  if (item.category === "emote") {
+    throw Object.assign(new Error("현재 판매하지 않는 아이템입니다."), { status: 404 });
   }
   return item;
 }

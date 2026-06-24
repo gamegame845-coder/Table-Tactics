@@ -2177,14 +2177,16 @@ function ProfilePanel({
 
 function ShopPanel({ online }: { online: OnlineClient }) {
   const shop = online.shop ?? EMPTY_SHOP_STATE;
+  const [open, setOpen] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const groupedItems = useMemo(() => {
     const groups = new Map<string, ShopItem[]>();
-    for (const item of shop.items) {
+    for (const item of shop.items.filter((shopItem) => shopItem.category !== "emote")) {
       groups.set(item.category, [...(groups.get(item.category) ?? []), item]);
     }
     return [...groups.entries()];
   }, [shop.items]);
+  const visibleItemCount = groupedItems.reduce((sum, [, items]) => sum + items.length, 0);
 
   async function runShopAction(item: ShopItem) {
     if (!online.authenticated) {
@@ -2204,14 +2206,46 @@ function ShopPanel({ online }: { online: OnlineClient }) {
     }
   }
 
+  if (!open) {
+    return (
+      <section className="shop-panel shop-launch-card lobby-card">
+        <div className="panel-heading">
+          <div>
+            <span className="section-label">상점</span>
+            <strong>Collection Shop</strong>
+          </div>
+          <ShoppingBag size={18} />
+        </div>
+
+        <div className="shop-wallet">
+          <div>
+            <Gem size={15} />
+            <span>{shop.wallet.coins.toLocaleString("ko-KR")}</span>
+            <em>Coin</em>
+          </div>
+          <p>보드, 돌, 체스 말, 프로필 장식과 기능 아이템을 확인합니다.</p>
+        </div>
+
+        <button className="shop-open-button" type="button" onClick={() => setOpen(true)}>
+          <ShoppingBag size={16} />
+          상점 열기
+          <span>{visibleItemCount}개</span>
+        </button>
+      </section>
+    );
+  }
+
   return (
-    <section className="shop-panel lobby-card">
+    <div className="notice-modal-backdrop shop-modal-backdrop" role="presentation" onMouseDown={() => setOpen(false)}>
+      <section className="shop-panel shop-dialog" role="dialog" aria-modal="true" aria-label="Collection Shop" onMouseDown={(event) => event.stopPropagation()}>
       <div className="panel-heading">
         <div>
           <span className="section-label">상점</span>
           <strong>Collection Shop</strong>
         </div>
-        <ShoppingBag size={18} />
+        <button className="shop-dialog-close" type="button" onClick={() => setOpen(false)} aria-label="상점 닫기">
+          <X size={18} />
+        </button>
       </div>
 
       <div className="shop-wallet">
@@ -2273,7 +2307,8 @@ function ShopPanel({ online }: { online: OnlineClient }) {
       ) : (
         <div className="compact-empty">상점 정보를 불러오는 중입니다.</div>
       )}
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -3755,11 +3790,6 @@ function LobbyChatPanel({ online }: { online: OnlineClient }) {
         <MessageCircle size={18} />
       </div>
       <ChatMessageList messages={online.lobbyChat} empty="아직 로비 메시지가 없습니다." showDate />
-      <EmoteQuickBar
-        emotes={online.shop?.emotes ?? []}
-        disabled={!online.authenticated}
-        onSend={(body) => online.sendLobbyChat(body)}
-      />
       <form className="chat-form" onSubmit={submit}>
         <input
           value={draft}
@@ -3805,12 +3835,6 @@ function MatchChatPanel({
         1대1 채팅
       </div>
       <ChatMessageList messages={room.chat ?? []} empty="상대와 첫 메시지를 나눠보세요." compact />
-      <EmoteQuickBar
-        emotes={online.shop?.emotes ?? []}
-        disabled={disabled}
-        compact
-        onSend={(body) => online.sendRoomChat(body)}
-      />
       <form className="chat-form" onSubmit={submit}>
         <input
           value={draft}
@@ -3823,32 +3847,6 @@ function MatchChatPanel({
           <Send size={16} />
         </button>
       </form>
-    </div>
-  );
-}
-
-function EmoteQuickBar({
-  emotes,
-  disabled,
-  compact = false,
-  onSend,
-}: {
-  emotes: string[];
-  disabled: boolean;
-  compact?: boolean;
-  onSend: (body: string) => boolean;
-}) {
-  const visibleEmotes = emotes.slice(0, compact ? 2 : 3);
-  if (!visibleEmotes.length) {
-    return null;
-  }
-  return (
-    <div className={`emote-quick-bar ${compact ? "compact" : ""}`}>
-      {visibleEmotes.map((emote) => (
-        <button key={emote} type="button" disabled={disabled} onClick={() => onSend(emote)}>
-          {emote}
-        </button>
-      ))}
     </div>
   );
 }
