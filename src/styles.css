@@ -1698,6 +1698,11 @@ body {
     align-self: start;
   }
 
+  .lobby-grid:has(.room-browser) > .lobby-main-panel > .room-browser,
+  .lobby-grid:has(.room-browser) > .lobby-side-panel > .profile-panel {
+    align-self: stretch;
+  }
+
   .lobby-main-panel > .rule-panel {
     grid-column: 1;
     grid-row: 2;
