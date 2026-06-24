@@ -1677,7 +1677,7 @@ body {
 
 @media (min-width: 981px) {
   .lobby-grid {
-    align-items: stretch;
+    align-items: start;
     grid-template-rows: auto auto auto minmax(0, 1fr);
   }
 
@@ -1689,37 +1689,37 @@ body {
   .lobby-main-panel > :is(.room-browser, .ranked-lobby, .ai-practice-panel) {
     grid-column: 1;
     grid-row: 1;
-    align-self: stretch;
+    align-self: start;
   }
 
   .lobby-side-panel > .profile-panel {
     grid-column: 2;
     grid-row: 1;
-    align-self: stretch;
+    align-self: start;
   }
 
   .lobby-main-panel > .rule-panel {
     grid-column: 1;
     grid-row: 2;
-    align-self: stretch;
+    align-self: start;
   }
 
   .lobby-side-panel > .shop-panel {
     grid-column: 2;
     grid-row: 2;
-    align-self: stretch;
+    align-self: start;
   }
 
   .lobby-main-panel > .leaderboard-panel {
     grid-column: 1;
     grid-row: 3 / span 2;
-    align-self: stretch;
+    align-self: start;
   }
 
   .lobby-side-panel > .profile-search-panel {
     grid-column: 2;
     grid-row: 3;
-    align-self: stretch;
+    align-self: start;
   }
 
   .lobby-side-panel > .lobby-chat-panel {
@@ -3481,12 +3481,14 @@ body {
 }
 
 .profile-management-menu {
+  display: grid;
   position: relative;
   min-width: 0;
 }
 
 .profile-management-trigger {
   width: 100%;
+  height: 100%;
 }
 
 .profile-management-popover {
