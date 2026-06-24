@@ -26,6 +26,7 @@ const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 25_000);
 const chessTurnTimeoutMs = Number(process.env.CHESS_TURN_TIMEOUT_MS ?? 45_000);
 const reconnectGraceMs = Number(process.env.RECONNECT_GRACE_MS ?? 15_000);
+const devLoadTestSecret = process.env.DEV_LOAD_TEST_SECRET ?? "";
 const CHAT_HISTORY_LIMIT = 80;
 const CHAT_BODY_LIMIT = 300;
 const PROFILE_SEARCH_LIMIT = 12;
@@ -280,6 +281,11 @@ async function handleHttpRequest(req, res) {
       authConfigured: getAuthProviderStatus().some((provider) => provider.configured),
       authProviders: getAuthProviderStatus(),
     });
+    return;
+  }
+
+  if (url.pathname === "/api/dev/load-test/session" && req.method === "POST") {
+    await createDevLoadTestSession(req, res);
     return;
   }
 
@@ -623,7 +629,14 @@ function isAllowedOrigin(origin) {
 }
 
 function enforceHttpRateLimit(req, url) {
-  const limit = url.pathname.startsWith("/auth/") ? 30 : req.method === "GET" ? 240 : 80;
+  const limit =
+    url.pathname === "/api/dev/load-test/session" && isDevLoadTestAuthEnabled()
+      ? 2_000
+      : url.pathname.startsWith("/auth/")
+        ? 30
+        : req.method === "GET"
+          ? 240
+          : 80;
   const now = Date.now();
   const key = `${getClientIp(req)}:${url.pathname}`;
   const bucket = (httpRateBuckets.get(key) ?? []).filter((timestamp) => now - timestamp < HTTP_RATE_WINDOW_MS);
@@ -1026,6 +1039,56 @@ async function issueSession(res, userId) {
     maxAge: sessionMaxAgeSeconds,
     httpOnly: true,
   });
+  return token;
+}
+
+async function createDevLoadTestSession(req, res) {
+  if (!isDevLoadTestAuthEnabled()) {
+    sendJsonResponse(res, 404, { ok: false, message: "Not found." });
+    return;
+  }
+
+  const providedSecret = String(req.headers["x-load-test-secret"] ?? "");
+  if (providedSecret !== devLoadTestSecret) {
+    throw Object.assign(new Error("Invalid load-test secret."), { status: 403 });
+  }
+
+  const body = await readJsonBody(req);
+  const clientId = sanitizeLoadTestId(body.clientId ?? body.index ?? randomUUID());
+  const nickname = sanitizeLoadTestNickname(body.nickname, clientId);
+  const user = await store.upsertOAuthUser({
+    provider: "loadtest",
+    providerUserId: clientId,
+    nickname,
+  });
+  const token = await issueSession(res, user.id);
+  sendJsonResponse(res, 201, {
+    ok: true,
+    user: serializeUser(user),
+    sessionCookie: `${sessionCookieName}=${encodeURIComponent(token)}`,
+  });
+}
+
+function isDevLoadTestAuthEnabled() {
+  return !isProductionRuntime && devLoadTestSecret.length >= 16;
+}
+
+function sanitizeLoadTestId(value) {
+  const clean = String(value ?? "")
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, 48);
+  return clean || randomUUID();
+}
+
+function sanitizeLoadTestNickname(value, fallbackId) {
+  const clean = String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim()
+    .slice(0, 20);
+  if (clean.length >= 2) {
+    return clean;
+  }
+  return `LoadTest-${String(fallbackId).slice(-8)}`.slice(0, 20);
 }
 
 function getRequestUser(req) {
@@ -2366,10 +2429,11 @@ async function finishRoom(room, result) {
 
 function sendRoom(room) {
   const onlineUserIds = getOnlineUserIds();
+  const rankingContext = createRankingSnapshotContext(onlineUserIds);
   const rankingsByUserId = new Map();
   for (const [color, client] of Object.entries(room.players)) {
     if (!rankingsByUserId.has(client.id)) {
-      rankingsByUserId.set(client.id, getRankingsFor(client.id, onlineUserIds));
+      rankingsByUserId.set(client.id, getRankingsFor(client.id, onlineUserIds, rankingContext));
     }
     send(client.ws, {
       type: "room",
@@ -2379,7 +2443,7 @@ function sendRoom(room) {
   }
   for (const spectator of getRoomSpectators(room)) {
     if (!rankingsByUserId.has(spectator.id)) {
-      rankingsByUserId.set(spectator.id, getRankingsFor(spectator.id, onlineUserIds));
+      rankingsByUserId.set(spectator.id, getRankingsFor(spectator.id, onlineUserIds, rankingContext));
     }
     send(spectator.ws, {
       type: "room",
@@ -2757,6 +2821,7 @@ function broadcastLobby() {
 
 function flushLobbyBroadcast() {
   const onlineUserIds = getOnlineUserIds();
+  const rankingContext = createRankingSnapshotContext(onlineUserIds);
   const casualRooms = getCasualRoomSnapshot(onlineUserIds);
   const rankedActivity = getRankedActivitySnapshot();
   const onlineCount = onlineUserIds.size;
@@ -2766,7 +2831,7 @@ function flushLobbyBroadcast() {
   for (const client of clients.values()) {
     if (client.id && client.ws.readyState === WebSocket.OPEN) {
       if (!rankingsByUserId.has(client.id)) {
-        rankingsByUserId.set(client.id, getRankingsFor(client.id, onlineUserIds));
+        rankingsByUserId.set(client.id, getRankingsFor(client.id, onlineUserIds, rankingContext));
       }
       if (!lobbyChatByUserId.has(client.id)) {
         lobbyChatByUserId.set(client.id, getLobbyChatSnapshot(client.id));
@@ -2963,19 +3028,52 @@ function sanitizeChatBody(value) {
     .slice(0, CHAT_BODY_LIMIT);
 }
 
-function getRankingsFor(playerId, onlineUserIds = getOnlineUserIds()) {
+function getRankingsFor(playerId, onlineUserIds = getOnlineUserIds(), rankingContext = null) {
+  if (rankingContext) {
+    return rankingContext.getForPlayer(playerId);
+  }
   return Object.fromEntries(
     GAME_CATEGORIES.map((category) => [category, getRankingSnapshot(category, playerId, onlineUserIds)]),
   );
 }
 
-function getRankingSnapshot(category, playerId, onlineUserIds = getOnlineUserIds()) {
-  const leaderboardData = getLeaderboardData(category);
+function createRankingSnapshotContext(onlineUserIds = getOnlineUserIds()) {
+  const sharedByCategory = new Map(
+    GAME_CATEGORIES.map((category) => [category, getSharedRankingSnapshot(category, onlineUserIds)]),
+  );
+  const rankingsByPlayerId = new Map();
+  return {
+    getForPlayer(playerId) {
+      if (!rankingsByPlayerId.has(playerId)) {
+        rankingsByPlayerId.set(
+          playerId,
+          Object.fromEntries(
+            GAME_CATEGORIES.map((category) => [
+              category,
+              getRankingSnapshot(category, playerId, onlineUserIds, sharedByCategory.get(category)),
+            ]),
+          ),
+        );
+      }
+      return rankingsByPlayerId.get(playerId);
+    },
+  };
+}
+
+function getRankingSnapshot(category, playerId, onlineUserIds = getOnlineUserIds(), sharedSnapshot = null) {
+  const base = sharedSnapshot ?? getSharedRankingSnapshot(category, onlineUserIds);
   const current = getLeaderboardEntry(category, playerId, onlineUserIds);
+  return {
+    ...base,
+    current,
+  };
+}
+
+function getSharedRankingSnapshot(category, onlineUserIds = getOnlineUserIds()) {
+  const leaderboardData = getLeaderboardData(category);
   return {
     season: store.getRankSeason(),
     leaderboard: leaderboardData.top100.map((entry) => withOnlineStatus(entry, onlineUserIds)),
-    current,
     cutlines: leaderboardData.cutlines,
     distribution: leaderboardData.distribution,
     pointLabel: POINT_LABEL,
