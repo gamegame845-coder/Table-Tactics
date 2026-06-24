@@ -6532,6 +6532,37 @@ body {
     min-width: 0;
   }
 
+  .lobby-main-panel,
+  .lobby-side-panel {
+    display: contents;
+  }
+
+  .room-browser,
+  .ranked-lobby,
+  .ai-practice-panel {
+    order: 10;
+  }
+
+  .rule-panel {
+    order: 20;
+  }
+
+  .profile-panel {
+    order: 30;
+  }
+
+  .leaderboard-panel {
+    order: 40;
+  }
+
+  .profile-search-panel {
+    order: 50;
+  }
+
+  .lobby-chat-panel {
+    order: 60;
+  }
+
   .lobby-card,
   .rank-panel,
   .leaderboard-panel,
@@ -6589,13 +6620,18 @@ body {
   }
 
   .leaderboard-row {
-    grid-template-columns: 32px minmax(0, 1fr) auto;
-    gap: 7px;
-    padding: 8px;
+    grid-template-columns: 42px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 5px 8px;
+    min-height: 74px;
+    overflow: hidden;
+    padding: 10px 12px;
   }
 
   .rank-number {
+    align-self: center;
     grid-row: 1 / span 2;
+    justify-self: start;
   }
 
   .rank-user {
@@ -6604,16 +6640,27 @@ body {
   }
 
   .leaderboard-season-record {
-    grid-column: 2 / -1;
+    grid-column: 2 / 4;
     grid-row: 2;
-    justify-self: end;
+    justify-content: flex-start;
+    justify-self: stretch;
     min-width: 0;
+    overflow: hidden;
     gap: 6px;
+  }
+
+  .leaderboard-season-record span {
+    font-size: 0.68rem;
+  }
+
+  .leaderboard-season-record strong {
+    font-size: 0.78rem;
   }
 
   .leaderboard-lp {
     grid-column: 3;
     grid-row: 1;
+    justify-self: end;
     min-width: 0;
   }
 
