@@ -2320,7 +2320,7 @@ function ShopItemPreview({ item }: { item: ShopItem }) {
     return (
       <div className="shop-preview-card" data-kind="board">
         <div className={["shop-preview-board", getBoardCosmeticClass(item.id)].filter(Boolean).join(" ")}>
-          {Array.from({ length: 16 }, (_, index) => (
+          {Array.from({ length: 25 }, (_, index) => (
             <span key={index} />
           ))}
         </div>
@@ -2333,8 +2333,10 @@ function ShopItemPreview({ item }: { item: ShopItem }) {
     return (
       <div className="shop-preview-card" data-kind="stone">
         <div className={["shop-preview-stones", getStoneCosmeticClass(item.id)].filter(Boolean).join(" ")}>
-          <span className="black" />
-          <span className="white" />
+          <span className="black primary" />
+          <span className="white primary" />
+          <span className="black small" />
+          <span className="white small" />
         </div>
         <strong>{item.name}</strong>
       </div>
@@ -2357,8 +2359,18 @@ function ShopItemPreview({ item }: { item: ShopItem }) {
     return (
       <div className="shop-preview-card" data-kind="profile">
         <div className={["shop-preview-profile", getProfileFrameClass(item.id)].filter(Boolean).join(" ")}>
-          <UserRound size={20} />
-          <span />
+          <div className="shop-preview-avatar">
+            <UserRound size={24} />
+          </div>
+          <div className="shop-preview-profile-lines">
+            <strong>Player</strong>
+            <span>Platinum</span>
+          </div>
+          <div className="shop-preview-profile-strip">
+            <i />
+            <i />
+            <i />
+          </div>
         </div>
         <strong>{item.name}</strong>
       </div>
