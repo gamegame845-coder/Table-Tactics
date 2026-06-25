@@ -2518,6 +2518,7 @@ body {
 }
 
 .shop-groups {
+  position: relative;
   display: grid;
   gap: 12px;
   max-height: 560px;
@@ -2534,6 +2535,7 @@ body {
 }
 
 .shop-group {
+  position: relative;
   display: grid;
   gap: 7px;
 }
@@ -2559,6 +2561,7 @@ body {
 }
 
 .shop-items {
+  position: relative;
   display: grid;
   gap: 7px;
 }
@@ -2620,8 +2623,8 @@ body {
   position: absolute;
   top: 50%;
   right: 10px;
-  z-index: 4;
-  width: min(292px, calc(100% - 20px));
+  z-index: 40;
+  width: min(360px, 82vw);
   pointer-events: none;
   opacity: 0;
   transform: translate(8px, -50%) scale(0.96);
@@ -2633,13 +2636,24 @@ body {
 
 .shop-item:hover,
 .shop-item:focus-within {
-  z-index: 5;
+  z-index: 30;
 }
 
 .shop-item:hover .shop-preview-popover,
 .shop-item:focus-within .shop-preview-popover {
   opacity: 1;
   transform: translate(0, -50%) scale(1);
+}
+
+.shop-item:nth-child(-n + 2) .shop-preview-popover {
+  top: calc(100% + 8px);
+  transform: translate(8px, 0) scale(0.96);
+  transform-origin: right top;
+}
+
+.shop-item:nth-child(-n + 2):hover .shop-preview-popover,
+.shop-item:nth-child(-n + 2):focus-within .shop-preview-popover {
+  transform: translate(0, 0) scale(1);
 }
 
 .shop-preview-card {
@@ -2811,11 +2825,13 @@ body {
 
 .shop-preview-pieces {
   grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  padding: 8px 14px;
-  font-family: "Times New Roman", Georgia, serif;
-  font-size: clamp(6.4rem, 12vw, 8.6rem);
-  line-height: 1;
+  height: 214px;
+  gap: 10px;
+  padding: 6px 10px 8px;
+  overflow: hidden;
+  font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "Arial Unicode MS", "Times New Roman", Georgia, serif;
+  font-size: clamp(9.4rem, 18vw, 12.6rem);
+  line-height: 0.72;
 }
 
 .shop-preview-pieces span {
@@ -2830,6 +2846,8 @@ body {
     radial-gradient(circle at 50% 72%, rgba(215, 180, 106, 0.16), transparent 34%),
     rgba(255, 255, 255, 0.03);
   text-align: center;
+  transform: scale(1.14);
+  transform-origin: center;
 }
 
 .shop-preview-pieces span::after {
