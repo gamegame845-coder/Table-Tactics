@@ -45,6 +45,10 @@ import {
   X,
 } from "lucide-react";
 
+if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
+  window.history.scrollRestoration = "manual";
+}
+
 type GameCategory = "gomoku" | "chess" | "baduk";
 type MatchMode = "casual" | "ranked" | "ai";
 type ProfileRecordScope = "total" | "casual" | "ranked";
@@ -659,6 +663,10 @@ function App() {
   const [activeAiMatch, setActiveAiMatch] = useState<AiMatchConfig | null>(null);
   const online = useOnlineClient();
   useSiteAudioUnlock();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   const serverSnapshot = online.rankings?.[category] ?? null;
   const leaderboard = useMemo(

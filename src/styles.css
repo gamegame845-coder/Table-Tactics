@@ -2531,7 +2531,7 @@ body {
   align-items: start;
   gap: 14px;
   max-height: min(62vh, 620px);
-  padding: 2px 4px 2px 0;
+  padding: 2px 4px 210px 0;
 }
 
 .shop-group {
@@ -2621,15 +2621,15 @@ body {
 
 .shop-preview-popover {
   position: absolute;
-  top: 50%;
+  top: calc(100% + 8px);
   left: 10px;
   right: 10px;
   z-index: 40;
   width: auto;
   pointer-events: none;
   opacity: 0;
-  transform: translate(8px, -50%) scale(0.96);
-  transform-origin: right center;
+  transform: translateY(8px) scale(0.96);
+  transform-origin: top center;
   transition:
     opacity var(--motion-base) ease,
     transform var(--motion-base) var(--motion-ease);
@@ -2643,18 +2643,7 @@ body {
 .shop-item:hover .shop-preview-popover,
 .shop-item:focus-within .shop-preview-popover {
   opacity: 1;
-  transform: translate(0, -50%) scale(1);
-}
-
-.shop-item:nth-child(-n + 2) .shop-preview-popover {
-  top: calc(100% + 8px);
-  transform: translate(8px, 0) scale(0.96);
-  transform-origin: right top;
-}
-
-.shop-item:nth-child(-n + 2):hover .shop-preview-popover,
-.shop-item:nth-child(-n + 2):focus-within .shop-preview-popover {
-  transform: translate(0, 0) scale(1);
+  transform: translateY(0) scale(1);
 }
 
 .shop-preview-card {
@@ -2825,14 +2814,14 @@ body {
 }
 
 .shop-preview-pieces {
-  grid-template-columns: repeat(2, 1fr);
-  height: 214px;
-  gap: 10px;
-  padding: 6px 10px 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: 194px;
+  gap: 8px;
+  padding: 12px;
   overflow: hidden;
   font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "Arial Unicode MS", "Times New Roman", Georgia, serif;
-  font-size: clamp(9.4rem, 18vw, 12.6rem);
-  line-height: 0.72;
+  font-size: clamp(7.1rem, 11vw, 8.8rem);
+  line-height: 1;
 }
 
 .shop-preview-pieces span {
@@ -2842,13 +2831,15 @@ body {
   min-width: 0;
   height: 100%;
   place-items: center;
+  overflow: hidden;
+  padding-bottom: 8px;
   border-radius: 8px;
   background:
     radial-gradient(circle at 50% 72%, rgba(215, 180, 106, 0.16), transparent 34%),
     rgba(255, 255, 255, 0.03);
   text-align: center;
-  transform: scale(1.14);
-  transform-origin: center;
+  transform: none;
+  contain: paint;
 }
 
 .shop-preview-pieces span::after {
