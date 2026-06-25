@@ -2277,9 +2277,12 @@ function ShopPanel({ online }: { online: OnlineClient }) {
                   const disabled = busyItemId === item.id || equipped || (!owned && !affordable);
                   return (
                     <article className={`shop-item ${equipped ? "equipped" : ""}`} key={item.id}>
-                      <div>
+                      <div className="shop-item-copy">
                         <strong>{item.name}</strong>
                         <span>{item.description}</span>
+                      </div>
+                      <div className="shop-preview-popover" aria-hidden="true">
+                        <ShopItemPreview item={item} />
                       </div>
                       <div className="shop-item-action">
                         <em>{item.defaultOwned ? "기본" : `${item.price.coins.toLocaleString("ko-KR")} Coin`}</em>
@@ -2308,6 +2311,67 @@ function ShopPanel({ online }: { online: OnlineClient }) {
         <div className="compact-empty">상점 정보를 불러오는 중입니다.</div>
       )}
       </section>
+    </div>
+  );
+}
+
+function ShopItemPreview({ item }: { item: ShopItem }) {
+  if (item.slot === "boardSkin") {
+    return (
+      <div className="shop-preview-card" data-kind="board">
+        <div className={["shop-preview-board", getBoardCosmeticClass(item.id)].filter(Boolean).join(" ")}>
+          {Array.from({ length: 16 }, (_, index) => (
+            <span key={index} />
+          ))}
+        </div>
+        <strong>{item.name}</strong>
+      </div>
+    );
+  }
+
+  if (item.slot === "stoneSkin") {
+    return (
+      <div className="shop-preview-card" data-kind="stone">
+        <div className={["shop-preview-stones", getStoneCosmeticClass(item.id)].filter(Boolean).join(" ")}>
+          <span className="black" />
+          <span className="white" />
+        </div>
+        <strong>{item.name}</strong>
+      </div>
+    );
+  }
+
+  if (item.slot === "pieceSkin") {
+    return (
+      <div className="shop-preview-card" data-kind="piece">
+        <div className={["shop-preview-pieces", getPieceCosmeticClass(item.id)].filter(Boolean).join(" ")}>
+          <span className="white">♘</span>
+          <span className="black">♞</span>
+        </div>
+        <strong>{item.name}</strong>
+      </div>
+    );
+  }
+
+  if (item.slot === "profileFrame") {
+    return (
+      <div className="shop-preview-card" data-kind="profile">
+        <div className={["shop-preview-profile", getProfileFrameClass(item.id)].filter(Boolean).join(" ")}>
+          <UserRound size={20} />
+          <span />
+        </div>
+        <strong>{item.name}</strong>
+      </div>
+    );
+  }
+
+  return (
+    <div className="shop-preview-card" data-kind="utility">
+      <div className="shop-preview-ticket">
+        <History size={22} />
+        <span />
+      </div>
+      <strong>{item.name}</strong>
     </div>
   );
 }

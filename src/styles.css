@@ -30,6 +30,10 @@
   --button-muted:
     linear-gradient(180deg, rgba(255, 244, 216, 0.085), rgba(255, 244, 216, 0.035));
   --button-muted-border: rgba(244, 239, 228, 0.14);
+  --motion-ease: cubic-bezier(0.2, 0.78, 0.24, 1);
+  --motion-fast: 160ms;
+  --motion-base: 280ms;
+  --motion-slow: 520ms;
 }
 
 * {
@@ -170,6 +174,7 @@ body {
     inset 0 -1px 0 rgba(255, 244, 216, 0.04),
     0 18px 46px rgba(0, 0, 0, 0.36);
   backdrop-filter: blur(18px);
+  animation: navSettle var(--motion-slow) var(--motion-ease) both;
 }
 
 .top-controls,
@@ -557,6 +562,10 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.035);
+  transition:
+    border-color var(--motion-base) ease,
+    background var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .notification-main {
@@ -718,6 +727,73 @@ body {
   .console-actions button
 ) svg {
   flex: 0 0 auto;
+}
+
+:is(
+  .auth-button,
+  .lobby-action-card button,
+  .online-actions button,
+  .profile-actions button,
+  .moderation-actions button,
+  .profile-detail-actions button,
+  .match-end-actions button,
+  .segmented button,
+  .side-pick button,
+  .console-actions button,
+  .account-modal-actions button,
+  .shop-open-button,
+  .shop-item-action button,
+  .friend-list-actions button
+) {
+  position: relative;
+  overflow: hidden;
+}
+
+:is(
+  .auth-button,
+  .lobby-action-card button,
+  .online-actions button,
+  .profile-actions button,
+  .moderation-actions button,
+  .profile-detail-actions button,
+  .match-end-actions button,
+  .segmented button,
+  .side-pick button,
+  .console-actions button,
+  .account-modal-actions button,
+  .shop-open-button,
+  .shop-item-action button,
+  .friend-list-actions button
+):not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: -45% auto -45% -62%;
+  width: 42%;
+  transform: skewX(-18deg) translateX(0);
+  background: linear-gradient(90deg, transparent, rgba(255, 244, 216, 0.34), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(
+    .auth-button,
+    .lobby-action-card button,
+    .online-actions button,
+    .profile-actions button,
+    .moderation-actions button,
+    .profile-detail-actions button,
+    .match-end-actions button,
+    .segmented button,
+    .side-pick button,
+    .console-actions button,
+    .account-modal-actions button,
+    .shop-open-button,
+    .shop-item-action button,
+    .friend-list-actions button
+  ):not(:disabled):hover::after {
+    animation: buttonSheen 780ms ease both;
+  }
 }
 
 .auth-dialog-backdrop {
@@ -1745,10 +1821,42 @@ body {
   box-shadow:
     inset 0 1px 0 rgba(255, 244, 216, 0.04),
     0 18px 42px rgba(0, 0, 0, 0.24);
+  animation: surfaceReveal 420ms var(--motion-ease) both;
+  transition:
+    border-color var(--motion-base) ease,
+    box-shadow var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease),
+    background var(--motion-base) ease;
 }
 
 .lobby-card {
   padding: 16px;
+}
+
+.rule-panel {
+  animation-delay: 45ms;
+}
+
+.leaderboard-panel,
+.profile-search-panel {
+  animation-delay: 90ms;
+}
+
+.lobby-chat-panel {
+  animation-delay: 130ms;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lobby-card:hover,
+  .profile-panel:hover,
+  .leaderboard-panel:hover,
+  .profile-detail-card:hover {
+    border-color: rgba(215, 180, 106, 0.24);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 244, 216, 0.06),
+      0 22px 52px rgba(0, 0, 0, 0.3);
+    transform: translateY(-2px);
+  }
 }
 
 .panel-heading {
@@ -2456,6 +2564,7 @@ body {
 }
 
 .shop-item {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -2465,6 +2574,14 @@ body {
   border: 1px solid rgba(255, 244, 216, 0.1);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.035);
+  transition:
+    border-color var(--motion-base) ease,
+    background var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
+}
+
+.shop-item-copy {
+  min-width: 0;
 }
 
 .shop-item.equipped {
@@ -2491,10 +2608,234 @@ body {
 }
 
 .shop-item-action {
+  position: relative;
+  z-index: 2;
   display: grid;
   justify-items: end;
   gap: 6px;
   min-width: 82px;
+}
+
+.shop-preview-popover {
+  position: absolute;
+  top: 50%;
+  right: 102px;
+  z-index: 4;
+  width: 156px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(8px, -50%) scale(0.96);
+  transform-origin: right center;
+  transition:
+    opacity var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
+}
+
+.shop-item:hover,
+.shop-item:focus-within {
+  z-index: 5;
+}
+
+.shop-item:hover .shop-preview-popover,
+.shop-item:focus-within .shop-preview-popover {
+  opacity: 1;
+  transform: translate(0, -50%) scale(1);
+}
+
+.shop-preview-card {
+  display: grid;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid rgba(215, 180, 106, 0.26);
+  border-radius: 8px;
+  background:
+    linear-gradient(145deg, rgba(44, 35, 26, 0.98), rgba(16, 14, 12, 0.96)),
+    repeating-linear-gradient(96deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 10px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 216, 0.06),
+    0 18px 42px rgba(0, 0, 0, 0.46);
+}
+
+.shop-preview-card strong {
+  overflow: hidden;
+  color: rgba(255, 244, 216, 0.9);
+  font-size: 0.68rem;
+  font-weight: 950;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shop-preview-board {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 100%;
+  height: 72px;
+  overflow: hidden;
+  padding: 7px;
+  border: 1px solid rgba(255, 232, 172, 0.22);
+  border-radius: 7px;
+  background:
+    radial-gradient(circle at 20% 24%, rgba(255, 242, 197, 0.18), transparent 6rem),
+    repeating-linear-gradient(8deg, rgba(66, 37, 13, 0.22) 0 1px, transparent 1px 7px),
+    linear-gradient(135deg, #c78b4e, #a46a38 48%, #be8147);
+}
+
+.shop-preview-board span {
+  border-right: 1px solid rgba(45, 28, 15, 0.56);
+  border-bottom: 1px solid rgba(45, 28, 15, 0.56);
+}
+
+.shop-preview-board.board-skin-board-ebony {
+  background:
+    radial-gradient(circle at 20% 24%, rgba(255, 228, 169, 0.12), transparent 6rem),
+    repeating-linear-gradient(8deg, rgba(255, 235, 190, 0.08) 0 1px, transparent 1px 7px),
+    linear-gradient(135deg, #5c3b24, #3b2518 48%, #684229);
+}
+
+.shop-preview-board.board-skin-board-marble {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.22), transparent 6rem),
+    repeating-linear-gradient(8deg, rgba(64, 50, 34, 0.14) 0 1px, transparent 1px 7px),
+    linear-gradient(135deg, #ddcda8, #bba47d 52%, #eee0bc);
+}
+
+.shop-preview-board.board-skin-board-archive {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 232, 180, 0.18), transparent 6rem),
+    repeating-linear-gradient(8deg, rgba(50, 29, 12, 0.22) 0 1px, transparent 1px 7px),
+    linear-gradient(135deg, #9f693e, #7c4c2a 48%, #b27748);
+}
+
+.shop-preview-stones,
+.shop-preview-pieces,
+.shop-preview-profile,
+.shop-preview-ticket {
+  display: grid;
+  height: 72px;
+  place-items: center;
+  border: 1px solid rgba(255, 232, 172, 0.18);
+  border-radius: 7px;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 244, 216, 0.1), transparent 5rem),
+    rgba(255, 255, 255, 0.035);
+}
+
+.shop-preview-stones {
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  padding: 11px;
+}
+
+.shop-preview-stones span {
+  width: 36px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.22),
+    inset 0 -7px 11px rgba(0, 0, 0, 0.38),
+    0 9px 13px rgba(0, 0, 0, 0.28);
+}
+
+.shop-preview-stones .black {
+  background: radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.18), transparent 0.42rem), #050505;
+}
+
+.shop-preview-stones .white {
+  background:
+    radial-gradient(circle at 30% 22%, #fffef8, transparent 0.58rem),
+    radial-gradient(circle at 65% 74%, #bcae96, #fff3dc 64%, #d7c4a6);
+}
+
+.shop-preview-stones.stone-skin-stone-jade .black {
+  background:
+    radial-gradient(circle at 30% 22%, rgba(186, 255, 222, 0.18), transparent 0.42rem),
+    radial-gradient(circle at 63% 70%, #06120e, #17362b 58%, #020807);
+}
+
+.shop-preview-stones.stone-skin-stone-jade .white {
+  background:
+    radial-gradient(circle at 30% 22%, #fffef8, transparent 0.58rem),
+    radial-gradient(circle at 65% 74%, #aebfaf, #edf8df 64%, #c7d4bd);
+}
+
+.shop-preview-pieces {
+  grid-template-columns: repeat(2, 1fr);
+  padding: 6px;
+  font-family: "Times New Roman", Georgia, serif;
+  font-size: 2.4rem;
+}
+
+.shop-preview-pieces .white {
+  color: #fff1d2;
+  filter: drop-shadow(0 1px 0 rgba(88, 65, 35, 0.38));
+}
+
+.shop-preview-pieces .black {
+  color: #1b1714;
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.12));
+}
+
+.shop-preview-pieces.piece-skin-piece-marble .white {
+  color: #fff9e9;
+}
+
+.shop-preview-pieces.piece-skin-piece-marble .black {
+  color: #3a332a;
+}
+
+.shop-preview-pieces.piece-skin-piece-gilded .white {
+  color: #fff0bf;
+  filter: drop-shadow(0 0 10px rgba(215, 180, 106, 0.22));
+}
+
+.shop-preview-pieces.piece-skin-piece-gilded .black {
+  color: #17110a;
+  filter: drop-shadow(0 1px 0 rgba(255, 224, 148, 0.24));
+}
+
+.shop-preview-profile {
+  gap: 6px;
+  color: #7adec7;
+  background:
+    linear-gradient(145deg, rgba(122, 222, 199, 0.1), transparent 44%),
+    rgba(255, 255, 255, 0.035);
+}
+
+.shop-preview-profile span {
+  width: 68px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 244, 216, 0.2);
+}
+
+.shop-preview-profile.profile-frame-frame-laurel {
+  border-color: rgba(215, 180, 106, 0.42);
+}
+
+.shop-preview-profile.profile-frame-frame-midnight {
+  border-color: rgba(124, 154, 184, 0.34);
+  background:
+    linear-gradient(145deg, rgba(82, 102, 124, 0.22), transparent 44%),
+    rgba(255, 255, 255, 0.035);
+}
+
+.shop-preview-profile.profile-frame-frame-royal {
+  border-color: rgba(246, 220, 158, 0.58);
+  box-shadow: inset 0 0 0 1px rgba(246, 220, 158, 0.16);
+}
+
+.shop-preview-ticket {
+  gap: 5px;
+  color: #f4dca2;
+}
+
+.shop-preview-ticket span {
+  width: 62px;
+  height: 18px;
+  border: 1px dashed rgba(244, 220, 162, 0.52);
+  border-radius: 6px;
+  background: rgba(215, 180, 106, 0.1);
 }
 
 .shop-item-action em {
@@ -2589,6 +2930,9 @@ body {
   place-items: center;
   color: var(--tier);
   filter: drop-shadow(0 0 8px color-mix(in srgb, var(--tier) 34%, transparent));
+  transition:
+    filter var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .tier-emblem.compact {
@@ -3240,10 +3584,21 @@ body {
 }
 
 .rank-meter div {
+  position: relative;
+  overflow: hidden;
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--tier), #fff5c4);
   transition: width 460ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.rank-meter div::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.46), transparent);
+  animation: meterSheen 2.8s ease-in-out infinite;
 }
 
 .rank-stats {
@@ -3616,6 +3971,10 @@ body {
   border-radius: 8px;
   color: #fff4d8;
   background: color-mix(in srgb, var(--tier) 8%, rgba(255, 255, 255, 0.035));
+  transition:
+    border-color var(--motion-base) ease,
+    background var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .profile-result-main {
@@ -3798,6 +4157,10 @@ body {
   border: 1px solid color-mix(in srgb, var(--tier) 22%, rgba(255, 255, 255, 0.08));
   border-radius: 8px;
   background: color-mix(in srgb, var(--tier) 7%, rgba(255, 255, 255, 0.035));
+  transition:
+    border-color var(--motion-base) ease,
+    background var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .friend-list-main {
@@ -3942,6 +4305,11 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.035);
+  animation: rowIn 220ms ease both;
+  transition:
+    border-color var(--motion-base) ease,
+    background var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .chat-message div {
@@ -4386,6 +4754,11 @@ body {
     rgba(14, 12, 10, 0.5);
   box-shadow: inset 0 1px 0 rgba(255, 244, 216, 0.035);
   animation: noticePop 260ms ease both;
+  transition:
+    border-color var(--motion-base) ease,
+    background var(--motion-base) ease,
+    box-shadow var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .room-row.playing {
@@ -5011,6 +5384,11 @@ body {
     linear-gradient(135deg, rgba(215, 180, 106, 0.11), rgba(255, 255, 255, 0.035) 48%, rgba(121, 182, 129, 0.06)),
     rgba(27, 23, 18, 0.86);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+  animation: surfaceReveal 440ms var(--motion-ease) both;
+  transition:
+    border-color var(--motion-base) ease,
+    box-shadow var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .profile-detail-card.loading {
@@ -6560,6 +6938,27 @@ body {
   font-size: 0.86rem;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  :is(.room-row, .shop-item, .friend-list-row, .profile-result-row, .chat-message, .notification-row):hover {
+    border-color: rgba(215, 180, 106, 0.24);
+    background:
+      linear-gradient(135deg, rgba(215, 180, 106, 0.075), rgba(255, 255, 255, 0.026)),
+      rgba(255, 255, 255, 0.04);
+    transform: translateY(-1px);
+  }
+
+  .room-row:hover {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 244, 216, 0.055),
+      0 10px 24px rgba(0, 0, 0, 0.18);
+  }
+
+  :is(.tier-badge, .leaderboard-row, .profile-result-row, .friend-list-row, .nav-profile):hover .tier-emblem {
+    filter: drop-shadow(0 0 13px color-mix(in srgb, var(--tier) 52%, transparent));
+    transform: translateY(-1px) scale(1.04);
+  }
+}
+
 @keyframes roomGrain {
   from {
     transform: translate3d(0, 0, 0);
@@ -6773,6 +7172,65 @@ body {
   to {
     opacity: 1;
     transform: translateX(0);
+  }
+}
+
+@keyframes navSettle {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes surfaceReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes buttonSheen {
+  0% {
+    opacity: 0;
+    transform: skewX(-18deg) translateX(0);
+  }
+  18%,
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: skewX(-18deg) translateX(360%);
+  }
+}
+
+@keyframes meterSheen {
+  0%,
+  34% {
+    transform: translateX(-110%);
+  }
+  72%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 1ms !important;
   }
 }
 
