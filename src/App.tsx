@@ -186,6 +186,12 @@ type RankResultNotice = {
   placementCompleted?: boolean;
 };
 
+type MatchCoinReward = {
+  coins: number;
+  credits: number;
+  outcome: "win" | "loss" | "draw";
+};
+
 type PlacementNotice = {
   category: GameCategory;
   tier: Tier;
@@ -386,6 +392,7 @@ type OnlineRoom = {
   result?: MatchResult | null;
   promotion?: RankPromotionNotice | null;
   rankResult?: RankResultNotice | null;
+  coinReward?: MatchCoinReward | null;
 };
 
 type OnlineClient = {
@@ -4489,6 +4496,7 @@ function GomokuGame({
           playerSide={playerSide}
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
+          coinReward={isOnline ? onlineRoom?.coinReward ?? null : null}
           onReturnToLobby={isOnline ? online.leaveRoom : onReturnToLobby}
           isSpectator={isSpectator}
         />
@@ -4775,6 +4783,7 @@ function BadukGame({
           playerSide={playerSide}
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
+          coinReward={isOnline ? onlineRoom?.coinReward ?? null : null}
           onReturnToLobby={isOnline ? online.leaveRoom : onReturnToLobby}
           isSpectator={isSpectator}
         />
@@ -5176,6 +5185,7 @@ function ChessGame({
           playerSide={playerSide}
           mode={mode}
           rankResult={isOnline ? onlineRoom?.rankResult ?? null : null}
+          coinReward={isOnline ? onlineRoom?.coinReward ?? null : null}
           onReturnToLobby={isOnline ? online.leaveRoom : onReturnToLobby}
           isSpectator={isSpectator}
         />
@@ -5271,6 +5281,7 @@ function MatchEndNotice({
   playerSide,
   mode,
   rankResult,
+  coinReward,
   onReturnToLobby,
   isSpectator = false,
 }: {
@@ -5278,6 +5289,7 @@ function MatchEndNotice({
   playerSide: PlayerColor;
   mode: MatchMode;
   rankResult?: RankResultNotice | null;
+  coinReward?: MatchCoinReward | null;
   onReturnToLobby?: () => void;
   isSpectator?: boolean;
 }) {
@@ -5311,6 +5323,13 @@ function MatchEndNotice({
           <p className="match-end-detail">{result.detail}</p>
           <p>{pointText}</p>
         </div>
+        {!isSpectator && coinReward && (
+          <div className="match-coin-reward">
+            <Gem size={16} />
+            <span>Coin</span>
+            <strong>+{coinReward.coins.toLocaleString("ko-KR")}</strong>
+          </div>
+        )}
         {rankResult && (
           <em>
             {rankResult.placementCompleted ? "배치 완료 · " : ""}
@@ -5717,6 +5736,7 @@ function useOnlineClient(): OnlineClient {
           spectatorCount: normalizeRoomCount(message.room.spectatorCount, spectators.length, 0),
           promotion: normalizeRankPromotionNotice(message.room?.promotion),
           rankResult: normalizeRankResultNotice(message.room?.rankResult),
+          coinReward: normalizeMatchCoinReward(message.room?.coinReward),
         });
         setQueueStatus("idle");
         setQueueCategory(null);
@@ -6544,6 +6564,23 @@ function normalizeRankResultNotice(value: unknown): RankResultNotice | null {
     tier: notice.tier,
     placement: normalizePlacementSummary(notice.placement),
     placementCompleted: notice.placementCompleted === true,
+  };
+}
+
+function normalizeMatchCoinReward(value: unknown): MatchCoinReward | null {
+  const reward = value as Partial<MatchCoinReward> | null;
+  if (!reward || !isRankOutcome(reward.outcome)) {
+    return null;
+  }
+  const coins = Math.max(0, Math.floor(Number(reward.coins) || 0));
+  const credits = Math.max(0, Math.floor(Number(reward.credits) || 0));
+  if (coins <= 0 && credits <= 0) {
+    return null;
+  }
+  return {
+    coins,
+    credits,
+    outcome: reward.outcome,
   };
 }
 

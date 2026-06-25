@@ -2723,7 +2723,7 @@ async function finishRoom(room, result) {
   }
 
   try {
-    await awardMatchCoins(room, result);
+    room.coinRewards = await awardMatchCoins(room, result);
   } catch (error) {
     persistenceErrors.push(error);
   }
@@ -2801,6 +2801,7 @@ function serializeRoom(room, yourColor, role = "player") {
     result: room.result,
     promotion: playerClient ? room.rankPromotions?.[playerClient.id] ?? null : null,
     rankResult: playerClient ? room.rankResults?.[playerClient.id] ?? null : null,
+    coinReward: playerClient ? room.coinRewards?.[playerClient.id] ?? null : null,
   };
 }
 
@@ -3131,6 +3132,7 @@ async function recordFinishedMatch(room, result) {
 
 async function awardMatchCoins(room, result) {
   const rewardTable = MATCH_COIN_REWARDS[room.mode] ?? MATCH_COIN_REWARDS.casual;
+  const rewards = {};
   for (const color of ["black", "white"]) {
     const player = room.players[color];
     if (!player?.id) {
@@ -3144,8 +3146,10 @@ async function awardMatchCoins(room, result) {
         reason: `match_${room.mode}_${outcome}`,
       });
       await sendShopUpdate(player.id);
+      rewards[player.id] = { coins, credits: 0, outcome };
     }
   }
+  return rewards;
 }
 
 async function sendShopUpdate(userId) {
