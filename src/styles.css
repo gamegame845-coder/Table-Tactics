@@ -2621,7 +2621,7 @@ body {
   top: 50%;
   right: 10px;
   z-index: 4;
-  width: min(248px, calc(100% - 20px));
+  width: min(292px, calc(100% - 20px));
   pointer-events: none;
   opacity: 0;
   transform: translate(8px, -50%) scale(0.96);
@@ -2712,7 +2712,7 @@ body {
 .shop-preview-profile,
 .shop-preview-ticket {
   display: grid;
-  height: 132px;
+  height: 154px;
   place-items: center;
   border: 1px solid rgba(255, 232, 172, 0.18);
   border-radius: 7px;
@@ -2811,21 +2811,54 @@ body {
 
 .shop-preview-pieces {
   grid-template-columns: repeat(2, 1fr);
-  gap: 4px;
-  padding: 6px 12px;
+  gap: 8px;
+  padding: 8px 14px;
   font-family: "Times New Roman", Georgia, serif;
-  font-size: clamp(4.8rem, 8vw, 6.4rem);
+  font-size: clamp(6.4rem, 12vw, 8.6rem);
   line-height: 1;
+}
+
+.shop-preview-pieces span {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  place-items: center;
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 50% 72%, rgba(215, 180, 106, 0.16), transparent 34%),
+    rgba(255, 255, 255, 0.03);
+  text-align: center;
+}
+
+.shop-preview-pieces span::after {
+  content: "";
+  position: absolute;
+  right: 18%;
+  bottom: 12%;
+  left: 18%;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.28;
+  filter: blur(0.2px);
 }
 
 .shop-preview-pieces .white {
   color: #fff1d2;
-  filter: drop-shadow(0 1px 0 rgba(88, 65, 35, 0.38));
+  text-shadow:
+    0 2px 0 rgba(88, 65, 35, 0.34),
+    0 12px 18px rgba(0, 0, 0, 0.38);
+  filter: drop-shadow(0 0 12px rgba(255, 241, 210, 0.2));
 }
 
 .shop-preview-pieces .black {
   color: #1b1714;
-  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.12));
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.16),
+    0 12px 18px rgba(0, 0, 0, 0.42);
+  filter: drop-shadow(0 0 12px rgba(0, 0, 0, 0.3));
 }
 
 .shop-preview-pieces.piece-skin-piece-marble .white {
@@ -2838,7 +2871,7 @@ body {
 
 .shop-preview-pieces.piece-skin-piece-gilded .white {
   color: #fff0bf;
-  filter: drop-shadow(0 0 10px rgba(215, 180, 106, 0.22));
+  filter: drop-shadow(0 0 18px rgba(215, 180, 106, 0.38));
 }
 
 .shop-preview-pieces.piece-skin-piece-gilded .black {
@@ -2879,6 +2912,23 @@ body {
   background: currentColor;
   opacity: 0.48;
   box-shadow: 0 92px 0 currentColor;
+}
+
+.shop-preview-frame-ornaments {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.shop-preview-frame-ornaments i {
+  position: absolute;
+  opacity: 0;
+}
+
+.shop-preview-profile > :not(.shop-preview-frame-ornaments) {
+  position: relative;
+  z-index: 1;
 }
 
 .shop-preview-avatar {
@@ -2938,6 +2988,43 @@ body {
     inset 0 0 34px rgba(215, 180, 106, 0.08);
 }
 
+.shop-preview-profile.profile-frame-frame-laurel .shop-preview-frame-ornaments i {
+  bottom: 11px;
+  width: 46px;
+  height: 78px;
+  opacity: 0.94;
+  background:
+    radial-gradient(ellipse at 42% 84%, rgba(215, 180, 106, 0.96) 0 10%, transparent 11%),
+    radial-gradient(ellipse at 28% 70%, rgba(215, 180, 106, 0.92) 0 11%, transparent 12%),
+    radial-gradient(ellipse at 52% 56%, rgba(215, 180, 106, 0.9) 0 10%, transparent 11%),
+    radial-gradient(ellipse at 30% 42%, rgba(215, 180, 106, 0.86) 0 10%, transparent 11%),
+    radial-gradient(ellipse at 54% 28%, rgba(215, 180, 106, 0.82) 0 9%, transparent 10%);
+  filter: drop-shadow(0 0 8px rgba(215, 180, 106, 0.28));
+}
+
+.shop-preview-profile.profile-frame-frame-laurel .shop-preview-frame-ornaments i::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: 4px;
+  left: 25px;
+  width: 2px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, transparent, rgba(215, 180, 106, 0.9), transparent);
+  transform: rotate(19deg);
+  transform-origin: bottom;
+}
+
+.shop-preview-profile.profile-frame-frame-laurel .shop-preview-frame-ornaments i:first-child {
+  left: 7px;
+  transform: rotate(-18deg);
+}
+
+.shop-preview-profile.profile-frame-frame-laurel .shop-preview-frame-ornaments i:last-child {
+  right: 7px;
+  transform: scaleX(-1) rotate(-18deg);
+}
+
 .shop-preview-profile.profile-frame-frame-midnight {
   border-color: rgba(124, 154, 184, 0.34);
   color: #9db3c8;
@@ -2945,6 +3032,31 @@ body {
     radial-gradient(circle at 80% 18%, rgba(157, 179, 200, 0.2), transparent 4rem),
     linear-gradient(145deg, rgba(82, 102, 124, 0.28), transparent 44%),
     rgba(255, 255, 255, 0.035);
+}
+
+.shop-preview-profile.profile-frame-frame-midnight .shop-preview-frame-ornaments i {
+  opacity: 1;
+  border-radius: 50%;
+  background: #c7d8ec;
+  box-shadow:
+    0 0 10px rgba(157, 179, 200, 0.58),
+    24px 18px 0 -1px rgba(157, 179, 200, 0.58),
+    76px 7px 0 -2px rgba(157, 179, 200, 0.45),
+    132px 34px 0 -2px rgba(157, 179, 200, 0.4);
+}
+
+.shop-preview-profile.profile-frame-frame-midnight .shop-preview-frame-ornaments i:first-child {
+  top: 18px;
+  left: 26px;
+  width: 5px;
+  height: 5px;
+}
+
+.shop-preview-profile.profile-frame-frame-midnight .shop-preview-frame-ornaments i:last-child {
+  right: 34px;
+  bottom: 22px;
+  width: 7px;
+  height: 7px;
 }
 
 .shop-preview-profile.profile-frame-frame-royal {
@@ -2957,6 +3069,33 @@ body {
   box-shadow:
     inset 0 0 0 1px rgba(246, 220, 158, 0.18),
     inset 0 0 34px rgba(215, 180, 106, 0.1);
+}
+
+.shop-preview-profile.profile-frame-frame-royal .shop-preview-frame-ornaments i:first-child {
+  top: 10px;
+  left: 50%;
+  width: 54px;
+  height: 24px;
+  opacity: 1;
+  transform: translateX(-50%);
+  background:
+    linear-gradient(135deg, transparent 16%, #f6dc9e 17% 32%, transparent 33%),
+    linear-gradient(225deg, transparent 16%, #f6dc9e 17% 32%, transparent 33%),
+    linear-gradient(180deg, transparent 0 46%, #f6dc9e 47% 64%, transparent 65%);
+  filter: drop-shadow(0 0 10px rgba(246, 220, 158, 0.34));
+}
+
+.shop-preview-profile.profile-frame-frame-royal .shop-preview-frame-ornaments i:last-child {
+  right: 18px;
+  bottom: 16px;
+  left: 18px;
+  height: 2px;
+  opacity: 1;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(246, 220, 158, 0.86), transparent);
+  box-shadow:
+    0 -94px 0 rgba(246, 220, 158, 0.42),
+    0 0 18px rgba(246, 220, 158, 0.24);
 }
 
 .shop-preview-ticket {

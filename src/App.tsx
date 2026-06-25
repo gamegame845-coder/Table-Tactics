@@ -2347,8 +2347,8 @@ function ShopItemPreview({ item }: { item: ShopItem }) {
     return (
       <div className="shop-preview-card" data-kind="piece">
         <div className={["shop-preview-pieces", getPieceCosmeticClass(item.id)].filter(Boolean).join(" ")}>
-          <span className="white">♘</span>
-          <span className="black">♞</span>
+          <span className="white">{"\u2658"}</span>
+          <span className="black">{"\u265E"}</span>
         </div>
         <strong>{item.name}</strong>
       </div>
@@ -2359,6 +2359,10 @@ function ShopItemPreview({ item }: { item: ShopItem }) {
     return (
       <div className="shop-preview-card" data-kind="profile">
         <div className={["shop-preview-profile", getProfileFrameClass(item.id)].filter(Boolean).join(" ")}>
+          <div className="shop-preview-frame-ornaments">
+            <i />
+            <i />
+          </div>
           <div className="shop-preview-avatar">
             <UserRound size={24} />
           </div>
