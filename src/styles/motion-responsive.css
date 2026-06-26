@@ -1,0 +1,755 @@
+@media (hover: hover) and (pointer: fine) {
+  :is(.room-row, .shop-item, .friend-list-row, .profile-result-row, .chat-message, .notification-row):hover {
+    border-color: rgba(215, 180, 106, 0.24);
+    background:
+      linear-gradient(135deg, rgba(215, 180, 106, 0.075), rgba(255, 255, 255, 0.026)),
+      rgba(255, 255, 255, 0.04);
+    transform: translateY(-1px);
+  }
+
+  .room-row:hover {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 244, 216, 0.055),
+      0 10px 24px rgba(0, 0, 0, 0.18);
+  }
+
+  :is(.tier-badge, .leaderboard-row, .profile-result-row, .friend-list-row, .nav-profile):hover .tier-emblem {
+    filter: drop-shadow(0 0 13px color-mix(in srgb, var(--tier) 52%, transparent));
+    transform: translateY(-1px) scale(1.04);
+  }
+}
+
+@keyframes roomGrain {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(18px, 8px, 0);
+  }
+}
+
+@keyframes tierSweep {
+  0%,
+  52% {
+    transform: translateX(-82%);
+  }
+  100% {
+    transform: translateX(82%);
+  }
+}
+
+@keyframes boardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes stoneDrop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% - 8px)) scale(1.18);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes pieceSettle {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes legalPulse {
+  0%,
+  100% {
+    transform: scale(0.88);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes noticePop {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes notificationAttention {
+  0%,
+  100% {
+    box-shadow: 0 0 0 rgba(215, 180, 106, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(215, 180, 106, 0.1);
+  }
+}
+
+@keyframes roomProfileReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes placementMedalPulse {
+  from {
+    transform: scale(0.98);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--tier) 28%, transparent);
+  }
+  to {
+    transform: scale(1.04);
+    box-shadow: 0 0 34px color-mix(in srgb, var(--tier) 44%, transparent);
+  }
+}
+
+@keyframes reconnectPulse {
+  from {
+    transform: translateY(0);
+    box-shadow: 0 0 16px rgba(123, 205, 186, 0.24);
+  }
+  to {
+    transform: translateY(-1px);
+    box-shadow: 0 0 30px rgba(123, 205, 186, 0.42);
+  }
+}
+
+@keyframes rankedQueueSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rankedQueuePulse {
+  from {
+    transform: scale(0.97);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--tier) 28%, transparent);
+  }
+  to {
+    transform: scale(1.04);
+    box-shadow: 0 0 34px color-mix(in srgb, var(--tier) 46%, transparent);
+  }
+}
+
+@keyframes rankedQueueSweep {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  18%,
+  74% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(266%);
+    opacity: 0;
+  }
+}
+
+@keyframes noticeBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalRise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes matchEndReveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes noticeSweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes winnerGlow {
+  from {
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.2);
+  }
+  to {
+    box-shadow: 0 18px 48px rgba(215, 180, 106, 0.16);
+  }
+}
+
+@keyframes rowIn {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes navSettle {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes surfaceReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes buttonSheen {
+  0% {
+    opacity: 0;
+    transform: skewX(-18deg) translateX(0);
+  }
+  18%,
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: skewX(-18deg) translateX(360%);
+  }
+}
+
+@keyframes meterSheen {
+  0%,
+  34% {
+    transform: translateX(-110%);
+  }
+  72%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+@media (max-width: 1060px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .lobby-shell,
+  .lobby-arena,
+  .match-arena {
+    max-width: 100%;
+  }
+
+  .top-nav {
+    grid-template-columns: 1fr;
+    position: relative;
+  }
+
+  .top-controls,
+  .top-auth {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .lobby-hero,
+  .lobby-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .lobby-side-panel {
+    width: 100%;
+  }
+
+  .promotion-notice-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .reconnect-notice-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .reconnect-notice-card em {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    width: 100%;
+    height: 42px;
+  }
+
+  .promotion-notice-card button {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+
+  .control-rail {
+    min-height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .game-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .match-console {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .match-end-notice {
+    grid-column: 1 / -1;
+  }
+
+  .status-block,
+  .history-panel,
+  .captured-panel,
+  .match-chat-panel {
+    min-height: auto;
+  }
+
+  .profile-detail-hero,
+  .profile-total-summary,
+  .profile-rank-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-total-lp {
+    min-height: 68px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(244, 239, 228, 0.09);
+  }
+}
+
+@media (max-width: 700px) {
+  .top-nav {
+    gap: 12px;
+    padding: 14px 12px;
+  }
+
+  .brand-lockup {
+    justify-content: center;
+    width: 100%;
+    transform: none;
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-wordmark {
+    padding-bottom: 8px;
+    font-size: clamp(1.45rem, 8vw, 2.1rem);
+  }
+
+  .top-controls,
+  .lobby-action-row,
+  .ranked-lobby-body {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+
+  .top-auth {
+    display: grid;
+    grid-template-columns: auto auto auto minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .top-auth .nav-profile,
+  .top-auth .auth-button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .top-auth .login-entry-button {
+    justify-content: center;
+  }
+
+  .top-segmented {
+    width: 100%;
+  }
+
+  .top-game-segmented {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .top-mode-segmented {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .top-segmented button {
+    min-height: 36px;
+    font-size: 0.82rem;
+  }
+
+  .ai-practice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .nav-profile {
+    max-width: none;
+  }
+
+  .site-footer,
+  .site-footer div,
+  .site-footer-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .site-footer {
+    gap: 10px;
+    padding-bottom: 24px;
+  }
+
+  .privacy-backdrop {
+    padding: 12px;
+  }
+
+  .privacy-dialog {
+    width: 100%;
+    max-height: 86vh;
+  }
+
+  .privacy-heading {
+    padding: 22px 58px 16px 18px;
+  }
+
+  .privacy-body {
+    padding: 16px 18px 20px;
+  }
+
+  .profile-record-tabs {
+    grid-template-columns: 1fr;
+  }
+
+  .lobby-hero {
+    height: auto;
+    min-height: auto;
+    padding: 18px 14px;
+  }
+
+  .lobby-hero h1 {
+    min-height: auto;
+    font-size: clamp(1.45rem, 7vw, 2.12rem);
+  }
+
+  .lobby-hero p {
+    min-height: auto;
+    font-size: 0.86rem;
+  }
+
+  .lobby-side-panel {
+    min-width: 0;
+  }
+
+  .lobby-main-panel,
+  .lobby-side-panel {
+    display: contents;
+  }
+
+  .room-browser,
+  .ranked-lobby,
+  .ai-practice-panel {
+    order: 10;
+  }
+
+  .rule-panel {
+    order: 20;
+  }
+
+  .profile-panel {
+    order: 30;
+  }
+
+  .leaderboard-panel {
+    order: 40;
+  }
+
+  .profile-search-panel {
+    order: 50;
+  }
+
+  .lobby-chat-panel {
+    order: 60;
+  }
+
+  .lobby-card,
+  .rank-panel,
+  .leaderboard-panel,
+  .online-panel,
+  .rule-panel {
+    padding: 14px;
+  }
+
+  .room-list.expanded {
+    min-height: 180px;
+    max-height: 46vh;
+  }
+
+  .room-row {
+    grid-template-columns: 1fr;
+  }
+
+  .room-meta {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .room-profile-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .placement-lobby-stats,
+  .placement-result-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ranked-queue-modal {
+    gap: 13px;
+    padding: 22px 16px;
+  }
+
+  .ranked-queue-loader {
+    width: 92px;
+  }
+
+  .ranked-queue-core {
+    width: 50px;
+  }
+
+  .ranked-queue-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .ranked-queue-stats div {
+    min-height: 54px;
+  }
+
+  .ranked-queue-cancel {
+    width: 100%;
+  }
+
+  .leaderboard-row {
+    grid-template-columns: 42px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 5px 8px;
+    min-height: 74px;
+    overflow: hidden;
+    padding: 10px 12px;
+  }
+
+  .rank-number {
+    align-self: center;
+    grid-row: 1 / span 2;
+    justify-self: start;
+  }
+
+  .rank-user {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .leaderboard-season-record {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    justify-content: flex-start;
+    justify-self: stretch;
+    min-width: 0;
+    overflow: hidden;
+    gap: 6px;
+  }
+
+  .leaderboard-season-record span {
+    font-size: 0.68rem;
+  }
+
+  .leaderboard-season-record strong {
+    font-size: 0.78rem;
+  }
+
+  .leaderboard-lp {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    min-width: 0;
+  }
+
+  .match-kicker {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .moderation-actions.compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .control-rail {
+    padding: 20px 14px;
+  }
+
+  .arena {
+    padding: 22px 12px;
+  }
+
+  .wood-frame {
+    padding: 10px;
+  }
+
+  .match-console {
+    grid-template-columns: 1fr;
+  }
+
+  .draw-offer-response,
+  .account-modal-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .match-end-notice {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .match-end-notice em {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+
+  .match-coin-reward {
+    justify-self: stretch;
+    justify-content: center;
+  }
+
+  .promotion-popover {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .history-panel {
+    min-height: 220px;
+  }
+
+  .profile-detail-card {
+    padding: 16px;
+  }
+
+  .profile-detail-hero {
+    align-items: start;
+  }
+
+  .profile-detail-hero h1 {
+    font-size: 2.3rem;
+  }
+
+  .record-strip {
+    overflow-x: auto;
+  }
+
+  .record-strip-item {
+    min-width: 58px;
+  }
+
+  .account-modal-backdrop {
+    padding: 12px;
+  }
+
+  .account-modal {
+    width: 100%;
+    padding: 22px;
+  }
+}
+
+@media (max-width: 420px) {
+  .arena {
+    padding: 16px 10px;
+  }
+
+  .top-auth {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .top-auth .connection-dot,
+  .top-auth .notification-menu {
+    justify-self: stretch;
+  }
+
+  .notification-trigger {
+    width: 100%;
+  }
+
+  .room-empty.large span {
+    white-space: normal;
+  }
+
+  .wood-frame {
+    padding: 8px;
+  }
+
+  .chess-piece {
+    font-size: clamp(1.52rem, 10vw, 3.2rem);
+  }
+}

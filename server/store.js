@@ -2,49 +2,24 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import {
+  CATEGORIES,
+  DEFAULT_DATA,
+  DEFAULT_EQUIPPED_COSMETICS,
+  KOREA_TIME_OFFSET_MS,
+  MAX_TIMEOUT_MS,
+  NICKNAME_COOLDOWN_MS,
+  PLACEMENT_MATCHES,
+  PLACEMENT_MAX_LP,
+  PLACEMENT_OPPONENT_SCORE_CAP,
+  PLACEMENT_PREVIOUS_SEASON_FACTOR,
+  RANK_PLACEMENT_SCHEMA_KEY,
+  RANK_PLACEMENT_SCHEMA_VERSION,
+} from "./store-defaults.js";
 
-const DEFAULT_DATA = {
-  users: {},
-  identities: {},
-  sessions: {},
-  rankSeason: null,
-  rankSeasonBase: null,
-  rankSeasonArchive: {},
-  rankPlacementVersion: null,
-  players: { gomoku: {}, chess: {}, baduk: {} },
-  matches: {},
-  reports: {},
-  blocks: {},
-  friends: {},
-  wallets: {},
-  inventory: {},
-  equippedCosmetics: {},
-  economyTransactions: {},
-  recordResets: {},
-  directMessages: [],
-  lobbyChat: [],
-};
-
-const CATEGORIES = ["gomoku", "chess", "baduk"];
-const NICKNAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
-const KOREA_TIME_OFFSET_MS = 9 * 60 * 60 * 1000;
-const MAX_TIMEOUT_MS = 2_147_483_647;
-const RANK_PLACEMENT_SCHEMA_KEY = "rank_placement_schema";
-const RANK_PLACEMENT_SCHEMA_VERSION = "v2";
-const PLACEMENT_MATCHES = 6;
-const PLACEMENT_MAX_LP = 499;
-const PLACEMENT_PREVIOUS_SEASON_FACTOR = 0.55;
-const PLACEMENT_OPPONENT_SCORE_CAP = 120;
 const DIRECT_MESSAGE_CACHE_LIMIT = readPositiveIntegerEnv("DIRECT_MESSAGE_CACHE_LIMIT", 500);
 const LOBBY_CHAT_RETENTION_LIMIT = readPositiveIntegerEnv("LOBBY_CHAT_RETENTION_LIMIT", 80);
 const STARTER_COINS = readPositiveIntegerEnv("STARTER_COINS", 600);
-const DEFAULT_EQUIPPED_COSMETICS = {
-  boardSkin: "board_royal",
-  stoneSkin: "stone_classic",
-  pieceSkin: "piece_classic",
-  profileFrame: "frame_none",
-  emotePack: "emote_courtesy",
-};
 
 export async function createStore({ dataDir, rankingPath }) {
   const data = await loadJsonData(dataDir, rankingPath);
@@ -875,6 +850,31 @@ export async function createStore({ dataDir, rankingPath }) {
     return report;
   }
 
+  function getReports({ limit = 100, status = null } = {}) {
+    const safeLimit = Math.min(300, Math.max(1, Math.floor(Number(limit) || 100)));
+    const normalizedStatus = typeof status === "string" && status.trim() ? status.trim().toLowerCase() : null;
+    return Object.values(data.reports ?? {})
+      .filter((report) => !normalizedStatus || String(report.status ?? "").toLowerCase() === normalizedStatus)
+      .sort((left, right) => Date.parse(right.createdAt ?? "") - Date.parse(left.createdAt ?? ""))
+      .slice(0, safeLimit)
+      .map((report) => ({
+        ...report,
+        reporterNickname: data.users[report.reporterUserId]?.nickname ?? "Unknown",
+        reportedNickname: data.users[report.reportedUserId]?.nickname ?? "Unknown",
+        match: report.matchId ? data.matches[report.matchId] ?? null : null,
+      }));
+  }
+
+  function getReportSummary() {
+    const summary = { total: 0, byStatus: {} };
+    for (const report of Object.values(data.reports ?? {})) {
+      const status = String(report.status || "open");
+      summary.total += 1;
+      summary.byStatus[status] = (summary.byStatus[status] ?? 0) + 1;
+    }
+    return summary;
+  }
+
   async function createBlock(blockerUserId, blockedUserId) {
     if (blockerUserId === blockedUserId) {
       throw makeHttpError(400, "자기 자신은 차단할 수 없습니다.");
@@ -1205,6 +1205,8 @@ export async function createStore({ dataDir, rankingPath }) {
     rotateRankSeasonIfNeeded,
     getRankSeason,
     createReport,
+    getReports,
+    getReportSummary,
     createBlock,
     deleteBlock,
     requestFriend,

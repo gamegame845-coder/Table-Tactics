@@ -44,527 +44,149 @@ import {
   Wifi,
   X,
 } from "lucide-react";
+import {
+  CHALLENGER_LIMIT,
+  GRANDMASTER_LIMIT,
+  POINT_LABEL,
+  PRO_LIMIT,
+  TIERS,
+  UNRANKED_TIER,
+  formatPlacementRecord,
+  getDefaultCutlines,
+  getEmptyDistribution,
+  getPlacementProjectedTier,
+  getPlacementWinRate,
+  getTier,
+  getTierByName,
+  getTierOrder,
+  getTierProgress,
+} from "./rank-system";
+import type { Tier } from "./rank-system";
+import {
+  getProfileRecordSummary,
+  getPublicProfileWinRate,
+  getRecordDetailStats,
+  getRecordStats,
+  getRecordStatsFromRank,
+  getRecordTotal,
+  getRecordWinRate,
+} from "./profile-records";
+import {
+  DEFAULT_EQUIPPED_COSMETICS,
+  getBoardCosmeticClass,
+  getPieceCosmeticClass,
+  getProfileFrameClass,
+  getStoneCosmeticClass,
+} from "./cosmetics";
+import type { CosmeticSlot, EquippedCosmetics } from "./cosmetics";
+import {
+  BADUK_BOARD_SIZE,
+  BADUK_KOMI,
+  BOARD_SIZE,
+  CHESS_GLYPHS,
+  CHESS_PIECE_VALUES,
+  DIRECTIONS,
+  FILES,
+  ORTHOGONAL_DIRECTIONS,
+} from "./game-constants";
+import {
+  formatChatTime,
+  formatQueueElapsed,
+  formatRoomElapsed,
+  formatTurnSeconds,
+  formatWaitingRoomAge,
+} from "./time-format";
+import {
+  applyBadukMoveToBoard,
+  chooseBadukAiMove,
+  chooseChessAiMove,
+  chooseGomokuAiMove,
+  cloneChessGame,
+  cloneGomokuBoard,
+  createEmptyBadukBoard,
+  createEmptyGomokuBoard,
+  createLocalBadukState,
+  evaluateBadukResult,
+  evaluateChessResult,
+  evaluateGomokuResult,
+  formatBoardMovePoint,
+  formatChessTurn,
+  formatPlayer,
+  getAiDifficultyLabel,
+  getAiMoveDelay,
+  getCapturedPieces,
+  getForbiddenReason,
+  getOppositeColor,
+  isBadukStarPoint,
+  isStarPoint,
+} from "./local-game-logic";
+import type {
+  ActivityTab,
+  AiDifficultyId,
+  AiMatchConfig,
+  AuthProvider,
+  AuthProviderId,
+  AuthUser,
+  BadukRoomState,
+  BoardPoint,
+  CasualRoomParticipant,
+  CasualRoomStatus,
+  CasualRoomSummary,
+  CasualRooms,
+  ChatMessage,
+  ChessHistoryMove,
+  Cutline,
+  DirectMessage,
+  DistributionRow,
+  DrawOffer,
+  FriendshipStatus,
+  GameCategory,
+  GomokuMove,
+  GomokuThreatSummary,
+  LeaderboardEntry,
+  LeaderboardSeed,
+  MatchCoinReward,
+  MatchMode,
+  MatchRecordStats,
+  MatchResult,
+  MatchWinner,
+  ModerationNotice,
+  OnlineClient,
+  OnlineRankings,
+  OnlineRoom,
+  PendingPromotion,
+  PlacementNotice,
+  PlacementSummary,
+  PlayerColor,
+  ProfileRecordScope,
+  ProfileRecordSummary,
+  ProfileRelationship,
+  PublicProfile,
+  PublicRank,
+  RankPromotionNotice,
+  RankRecord,
+  RankResultNotice,
+  RankSeason,
+  RankedActivity,
+  RankedActivitySummary,
+  RankingSnapshot,
+  ReportReasonId,
+  ReportTarget,
+  ScoredChessMove,
+  ScoredPoint,
+  ServerLeaderboardEntry,
+  ShopItem,
+  ShopItemType,
+  ShopState,
+  SocialTarget,
+  Stone,
+} from "./app-types";
 
 if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
   window.history.scrollRestoration = "manual";
 }
 
-type GameCategory = "gomoku" | "chess" | "baduk";
-type MatchMode = "casual" | "ranked" | "ai";
-type ProfileRecordScope = "total" | "casual" | "ranked";
-type PlayerColor = "black" | "white";
-type MatchWinner = PlayerColor | "draw";
-type Stone = PlayerColor | null;
-type AiDifficultyId = "beginner" | "normal" | "hard";
-type AuthProviderId = "kakao" | "discord" | "google";
-type ActivityTab = "overview" | "messages" | "friends";
-type ShopItemType = "cosmetic" | "consumable";
-type CosmeticSlot = "boardSkin" | "stoneSkin" | "pieceSkin" | "profileFrame" | "emotePack";
-
-type AuthProvider = {
-  id: AuthProviderId;
-  label: string;
-  configured: boolean;
-};
-
-type RankRecord = {
-  rp: number;
-  wins: number;
-  losses: number;
-  draws: number;
-  winStreak?: number;
-};
-
-type Tier = {
-  name: string;
-  min: number;
-  accent: string;
-};
-
-type LeaderboardSeed = {
-  id: string;
-  name: string;
-  rp: number;
-  wins: number;
-  draws: number;
-  losses: number;
-  winStreak?: number;
-  online?: boolean;
-};
-
-type LeaderboardEntry = LeaderboardSeed & {
-  rank: number;
-  tier: Tier;
-  isCurrent?: boolean;
-  placement?: PlacementSummary;
-};
-
-type ChessHistoryMove = {
-  color: Color;
-  from: Square;
-  to: Square;
-  piece: PieceSymbol;
-  captured?: PieceSymbol;
-  promotion?: PieceSymbol;
-  san: string;
-  lan: string;
-};
-
-type ServerLeaderboardEntry = {
-  id: string;
-  name: string;
-  lp: number;
-  wins: number;
-  draws: number;
-  losses: number;
-  winStreak?: number;
-  online?: boolean;
-  rank: number;
-  tier: Tier;
-  placement?: PlacementSummary;
-};
-
-type Cutline = {
-  name: string;
-  lp: number;
-  accent: string;
-};
-
-type DistributionRow = {
-  name: string;
-  count: number;
-  accent: string;
-};
-
-type RankSeason = {
-  id: string;
-  seasonNumber?: number;
-  label: string;
-  nextResetAt: string;
-};
-
-type PlacementSummary = {
-  games: number;
-  required: number;
-  remaining: number;
-  complete: boolean;
-  wins: number;
-  draws: number;
-  losses: number;
-  moveScore: number;
-  opponentScore: number;
-  totalMoves: number;
-  baseLp: number;
-  previousLp: number;
-  maxLp: number;
-};
-
-type RankingSnapshot = {
-  season?: RankSeason;
-  leaderboard: ServerLeaderboardEntry[];
-  current: ServerLeaderboardEntry;
-  cutlines: Cutline[];
-  distribution: DistributionRow[];
-  pointLabel: string;
-};
-
-type RankPromotionNotice = {
-  category: GameCategory;
-  fromTier: Tier;
-  toTier: Tier;
-  direction: "promotion" | "demotion";
-  previousLp: number;
-  lp: number;
-  rank: number;
-};
-
-type RankResultNotice = {
-  category: GameCategory;
-  outcome: "win" | "loss" | "draw";
-  lpDelta: number;
-  previousLp: number;
-  lp: number;
-  rank: number;
-  tier: Tier;
-  placement?: PlacementSummary | null;
-  placementCompleted?: boolean;
-};
-
-type MatchCoinReward = {
-  coins: number;
-  credits: number;
-  outcome: "win" | "loss" | "draw";
-};
-
-type PlacementNotice = {
-  category: GameCategory;
-  tier: Tier;
-  lp: number;
-  rank: number;
-  placement: PlacementSummary;
-};
-
-type OnlineRankings = Record<GameCategory, RankingSnapshot>;
-
-type ChatMessage = {
-  id: string;
-  userId: string;
-  nickname: string;
-  body: string;
-  createdAt: string;
-};
-
-type DirectMessage = {
-  id: string;
-  senderUserId: string;
-  receiverUserId: string;
-  senderNickname: string;
-  receiverNickname: string;
-  body: string;
-  createdAt: string;
-};
-
-type FriendshipStatus = "self" | "none" | "sent" | "received" | "friends";
-
-type ProfileRelationship = {
-  isSelf: boolean;
-  isBlockedByViewer: boolean;
-  isBlockedByTarget: boolean;
-  friendship: FriendshipStatus;
-};
-
-type PublicRank = {
-  category: GameCategory;
-  rank: number;
-  tier: Tier;
-  lp: number;
-  wins: number;
-  draws: number;
-  losses: number;
-  winStreak: number;
-  placement?: PlacementSummary;
-};
-
-type MatchRecordStats = {
-  wins: number;
-  draws: number;
-  losses: number;
-  winStreak: number;
-};
-
-type ProfileRecordSummary = MatchRecordStats & {
-  categories: Record<GameCategory, MatchRecordStats>;
-};
-
-type PublicProfile = {
-  id: string;
-  nickname: string;
-  joinedAt: string;
-  ranks: Record<GameCategory, PublicRank>;
-  records?: Record<ProfileRecordScope, ProfileRecordSummary>;
-  totals: {
-    lp: number;
-    wins: number;
-    draws: number;
-    losses: number;
-    winStreak: number;
-  };
-  primaryTier: Tier;
-  cosmetics?: EquippedCosmetics;
-  recordResetAt?: string | null;
-  relationship?: ProfileRelationship | null;
-};
-
-type EquippedCosmetics = Record<CosmeticSlot, string> & {
-  updatedAt?: string;
-};
-
-type ShopItem = {
-  id: string;
-  type: ShopItemType;
-  slot?: CosmeticSlot;
-  category: string;
-  name: string;
-  description: string;
-  price: {
-    coins: number;
-    credits: number;
-  };
-  defaultOwned?: boolean;
-};
-
-type ShopState = {
-  items: ShopItem[];
-  wallet: {
-    coins: number;
-    credits: number;
-  };
-  inventory: Record<string, number>;
-  equipped: EquippedCosmetics;
-  recordResetAt?: string | null;
-  emotes: string[];
-};
-
-type SocialTarget = {
-  id: string;
-  nickname: string;
-};
-
-type ReportReasonId = "cheating" | "abuse" | "stalling" | "exploit" | "ranking";
-
-type ReportTarget = SocialTarget & {
-  matchId?: string;
-};
-
-type ModerationNotice = {
-  tone: "report" | "block";
-  title: string;
-  detail: string;
-};
-
-type AuthUser = {
-  id: string;
-  nickname: string;
-  status: string;
-  nicknameChangedAt: string | null;
-  nextNicknameChangeAt: string | null;
-  canChangeNickname: boolean;
-  needsNicknameSetup: boolean;
-};
-
-type CasualRoomStatus = "waiting" | "playing";
-
-type CasualRoomParticipant = {
-  id: string;
-  name: string;
-  tier: string;
-  rank: number;
-  lp: number;
-};
-
-type CasualRoomSummary = {
-  id: string;
-  category: GameCategory;
-  status: CasualRoomStatus;
-  hostId: string;
-  hostName: string;
-  ageSeconds: number;
-  snapshotAt: number;
-  playerCount: number;
-  capacity: number;
-  participants: CasualRoomParticipant[];
-  spectatorCount: number;
-  spectators: CasualRoomParticipant[];
-};
-
-type CasualRooms = Record<GameCategory, CasualRoomSummary[]>;
-
-type RankedActivitySummary = {
-  rooms: number;
-  players: number;
-  waiting: number;
-};
-
-type RankedActivity = Record<GameCategory, RankedActivitySummary>;
-
-type DrawOffer = {
-  fromColor: PlayerColor;
-  fromUserId: string;
-  fromName: string;
-  createdAt: string;
-};
-
-type OnlineRoom = {
-  id: string;
-  category: GameCategory;
-  mode: MatchMode;
-  role?: "player" | "spectator";
-  createdAt?: string;
-  yourColor: PlayerColor | null;
-  turn: PlayerColor | null;
-  turnExpiresAt?: string | null;
-  players: Record<PlayerColor, { id: string; name: string } | null>;
-  board?: Stone[][];
-  moves?: GomokuMove[];
-  baduk?: BadukRoomState;
-  fen?: string;
-  history?: ChessHistoryMove[];
-  chat?: ChatMessage[];
-  drawOffer?: DrawOffer | null;
-  spectators?: CasualRoomParticipant[];
-  spectatorCount?: number;
-  result?: MatchResult | null;
-  promotion?: RankPromotionNotice | null;
-  rankResult?: RankResultNotice | null;
-  coinReward?: MatchCoinReward | null;
-};
-
-type OnlineClient = {
-  connected: boolean;
-  authenticated: boolean;
-  authLoading: boolean;
-  authProviders: AuthProvider[];
-  user: AuthUser | null;
-  playerId: string;
-  playerName: string;
-  onlineCount: number;
-  queueStatus: "idle" | "waiting" | "room";
-  queueCategory: GameCategory | null;
-  queueMode: MatchMode | null;
-  queueStartedAt: number | null;
-  room: OnlineRoom | null;
-  reconnectDeadlineAt: string | null;
-  casualRooms: CasualRooms;
-  rankedActivity: RankedActivity;
-  rankings: OnlineRankings | null;
-  shop: ShopState | null;
-  lobbyChat: ChatMessage[];
-  directMessages: DirectMessage[];
-  friendRequests: PublicProfile[];
-  promotionNotice: RankPromotionNotice | null;
-  placementNotice: PlacementNotice | null;
-  error: string | null;
-  login: (provider: AuthProviderId) => void;
-  logout: () => void;
-  setPlayerName: (name: string) => void;
-  saveNickname: () => Promise<void>;
-  deleteAccount: () => Promise<void>;
-  findMatch: (category: GameCategory, mode: MatchMode) => void;
-  createCasualRoom: (category: GameCategory) => void;
-  joinCasualRoom: (roomId: string) => void;
-  spectateCasualRoom: (roomId: string) => void;
-  reportUser: (reportedUserId: string, matchId?: string, reasons?: ReportReasonId[], detail?: string) => Promise<void>;
-  blockUser: (blockedUserId: string) => Promise<void>;
-  unblockUser: (blockedUserId: string) => Promise<void>;
-  sendFriendRequest: (friendUserId: string) => Promise<ProfileRelationship>;
-  removeFriend: (friendUserId: string) => Promise<ProfileRelationship>;
-  sendDirectMessage: (receiverUserId: string, body: string) => Promise<void>;
-  purchaseShopItem: (itemId: string) => Promise<void>;
-  equipShopItem: (itemId: string) => Promise<void>;
-  useShopItem: (itemId: string) => Promise<void>;
-  searchProfiles: (query: string) => Promise<PublicProfile[]>;
-  loadProfile: (profileId: string) => Promise<PublicProfile>;
-  sendLobbyChat: (body: string) => boolean;
-  sendRoomChat: (body: string) => boolean;
-  cancelQueue: () => void;
-  leaveRoom: () => void;
-  dismissPromotionNotice: () => void;
-  dismissPlacementNotice: () => void;
-  sendGomokuMove: (row: number, col: number) => void;
-  sendBadukMove: (row: number, col: number) => void;
-  passBadukTurn: () => void;
-  sendChessMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
-  offerDraw: () => void;
-  respondDrawOffer: (accept: boolean) => void;
-  cancelDrawOffer: () => void;
-  resign: () => void;
-};
-
-type MatchResult = {
-  winner: MatchWinner;
-  title: string;
-  detail: string;
-};
-
-type GomokuMove = {
-  row?: number;
-  col?: number;
-  color: PlayerColor;
-  number: number;
-  pass?: boolean;
-  captures?: number;
-};
-
-type BadukRoomState = {
-  captures: Record<PlayerColor, number>;
-  komi: number;
-  passCount: number;
-  previousBoardKey?: string | null;
-};
-
-type AiMatchConfig = {
-  id: string;
-  category: GameCategory;
-  difficulty: AiDifficultyId;
-  playerSide: PlayerColor;
-  startedAt: number;
-};
-
-type PendingPromotion = {
-  from: Square;
-  to: Square;
-  color: Color;
-};
-
-type BoardPoint = {
-  row: number;
-  col: number;
-};
-
-type ScoredPoint = BoardPoint & {
-  score: number;
-};
-
-type ScoredChessMove = {
-  from: Square;
-  to: Square;
-  promotion?: PieceSymbol;
-  score: number;
-};
-
-type GomokuThreatSummary = {
-  maxLength: number;
-  openFour: number;
-  four: number;
-  openThree: number;
-  three: number;
-};
-
 const GAME_CATEGORIES: GameCategory[] = ["gomoku", "chess", "baduk"];
-const BOARD_SIZE = 15;
-const BADUK_BOARD_SIZE = 9;
-const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
-const BADUK_KOMI = 5.5;
-const DIRECTIONS = [
-  [1, 0],
-  [0, 1],
-  [1, 1],
-  [1, -1],
-] as const;
-const ORTHOGONAL_DIRECTIONS = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-] as const;
-
-const TIERS: Tier[] = [
-  { name: "Bronze", min: 0, accent: "#b87443" },
-  { name: "Silver", min: 100, accent: "#b8c1c8" },
-  { name: "Gold", min: 200, accent: "#e2b85d" },
-  { name: "Platinum", min: 300, accent: "#78d5c3" },
-  { name: "Emerald", min: 400, accent: "#2fc77a" },
-  { name: "Diamond", min: 500, accent: "#67b7ff" },
-  { name: "Master", min: 600, accent: "#c77dff" },
-  { name: "Grandmaster", min: 700, accent: "#ff6b6b" },
-  { name: "Challenger", min: 800, accent: "#f8f1b8" },
-  { name: "Pro", min: 900, accent: "#9fdcff" },
-];
-
-const UNRANKED_TIER: Tier = { name: "Unranked", min: 0, accent: "#9b9286" };
-const RANK_SYSTEM_TIERS: Tier[] = [UNRANKED_TIER, ...TIERS];
-
-const GRANDMASTER_LIMIT = 8;
-const CHALLENGER_LIMIT = 3;
-const PRO_LIMIT = 1;
-const POINT_LABEL = "LP";
-const DEFAULT_EQUIPPED_COSMETICS: EquippedCosmetics = {
-  boardSkin: "board_royal",
-  stoneSkin: "stone_classic",
-  pieceSkin: "piece_classic",
-  profileFrame: "frame_none",
-  emotePack: "emote_courtesy",
-};
 const EMPTY_SHOP_STATE: ShopState = {
   items: [],
   wallet: { coins: 0, credits: 0 },
@@ -611,25 +233,6 @@ const REPORT_REASON_OPTIONS: Array<{ id: ReportReasonId; label: string; detail: 
   { id: "ranking", label: "랭킹 조작", detail: "어뷰징, 승부 조작, 부계정 의심" },
 ];
 
-const CHESS_GLYPHS: Record<Color, Record<PieceSymbol, string>> = {
-  w: {
-    p: "♙",
-    n: "♘",
-    b: "♗",
-    r: "♖",
-    q: "♕",
-    k: "♔",
-  },
-  b: {
-    p: "♟",
-    n: "♞",
-    b: "♝",
-    r: "♜",
-    q: "♛",
-    k: "♚",
-  },
-};
-
 const PIECE_NAMES: Record<PieceSymbol, string> = {
   p: "폰",
   n: "나이트",
@@ -637,15 +240,6 @@ const PIECE_NAMES: Record<PieceSymbol, string> = {
   r: "룩",
   q: "퀸",
   k: "킹",
-};
-
-const CHESS_PIECE_VALUES: Record<PieceSymbol, number> = {
-  p: 100,
-  n: 320,
-  b: 330,
-  r: 500,
-  q: 900,
-  k: 0,
 };
 
 function App() {
@@ -1282,13 +876,6 @@ function isMatchMode(value: unknown): value is MatchMode {
   return value === "casual" || value === "ranked" || value === "ai";
 }
 
-function formatQueueElapsed(seconds: number) {
-  const safeSeconds = Math.max(0, Math.floor(seconds));
-  const minutes = Math.floor(safeSeconds / 60);
-  const remainingSeconds = safeSeconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
-}
-
 function getCategoryRankLabel(category: GameCategory) {
   if (category === "gomoku") {
     return "오목";
@@ -1708,20 +1295,6 @@ function PlacementNoticeModal({
 
 function getLiveRoomAgeSeconds(room: CasualRoomSummary, now: number) {
   return Math.max(0, Math.floor(room.ageSeconds + (now - room.snapshotAt) / 1000));
-}
-
-function formatRoomElapsed(seconds: number) {
-  const safeSeconds = Math.max(0, Math.floor(seconds));
-  const minutes = Math.floor(safeSeconds / 60);
-  const remainingSeconds = safeSeconds % 60;
-  return `${minutes}분 ${remainingSeconds}초`;
-}
-
-function formatWaitingRoomAge(seconds: number) {
-  if (seconds < 60) {
-    return "방금 생성";
-  }
-  return `${Math.floor(seconds / 60)}분 대기`;
 }
 
 function CasualRoomBrowser({
@@ -2556,94 +2129,6 @@ function RecordStrip({
       ))}
     </div>
   );
-}
-
-function getProfileRecordSummary(profile: PublicProfile, scope: ProfileRecordScope) {
-  return profile.records?.[scope] ?? getFallbackProfileRecords(profile)[scope];
-}
-
-function getFallbackProfileRecords(profile: PublicProfile): Record<ProfileRecordScope, ProfileRecordSummary> {
-  const rankedCategories = Object.fromEntries(
-    GAME_CATEGORIES.map((category) => [category, getRecordStatsFromRank(profile.ranks[category])]),
-  ) as Record<GameCategory, MatchRecordStats>;
-  const casualCategories = Object.fromEntries(
-    GAME_CATEGORIES.map((category) => [category, createEmptyRecordStats()]),
-  ) as Record<GameCategory, MatchRecordStats>;
-  const totalCategories = { ...rankedCategories };
-  return {
-    total: createRecordSummary(totalCategories),
-    casual: createRecordSummary(casualCategories),
-    ranked: createRecordSummary(rankedCategories),
-  };
-}
-
-function createRecordSummary(categories: Record<GameCategory, MatchRecordStats>): ProfileRecordSummary {
-  const summary = mergeRecordStats(...Object.values(categories));
-  return {
-    ...summary,
-    categories,
-  };
-}
-
-function mergeRecordStats(...records: MatchRecordStats[]): MatchRecordStats {
-  return records.reduce(
-    (sum, record) => ({
-      wins: sum.wins + record.wins,
-      draws: sum.draws + record.draws,
-      losses: sum.losses + record.losses,
-      winStreak: Math.max(sum.winStreak, record.winStreak ?? 0),
-    }),
-    createEmptyRecordStats(),
-  );
-}
-
-function getRecordStatsFromRank(rank: PublicRank): MatchRecordStats {
-  return {
-    wins: rank.wins,
-    draws: rank.draws,
-    losses: rank.losses,
-    winStreak: rank.winStreak,
-  };
-}
-
-function createEmptyRecordStats(): MatchRecordStats {
-  return { wins: 0, draws: 0, losses: 0, winStreak: 0 };
-}
-
-function getRecordTotal(record: MatchRecordStats) {
-  return record.wins + record.draws + record.losses;
-}
-
-function getRecordWinRate(record: MatchRecordStats) {
-  const total = getRecordTotal(record);
-  if (total === 0) {
-    return "-";
-  }
-  return `${Math.round((record.wins / total) * 100)}%`;
-}
-
-function getPublicProfileWinRate(profile: PublicProfile) {
-  const record = profile.records?.total ?? profile.totals;
-  return getRecordWinRate(record);
-}
-
-function getRecordStats(record: MatchRecordStats) {
-  return [
-    { label: "전", value: getRecordTotal(record) },
-    { label: "승", value: record.wins },
-    { label: "무", value: record.draws },
-    { label: "패", value: record.losses },
-    { label: "연승", value: record.winStreak },
-  ];
-}
-
-function getRecordDetailStats(record: MatchRecordStats) {
-  return [
-    { label: "승", value: record.wins },
-    { label: "무", value: record.draws },
-    { label: "패", value: record.losses },
-    { label: "연승", value: record.winStreak },
-  ];
 }
 
 function ProfileSearchPanel({
@@ -4077,29 +3562,6 @@ function TierEmblem({ name, compact = false }: { name: string; compact?: boolean
 
 function getTierEmblemClass(name: string) {
   return `tier-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-}
-
-function getBoardCosmeticClass(itemId?: string | null) {
-  return getCosmeticClass("board-skin", itemId);
-}
-
-function getStoneCosmeticClass(itemId?: string | null) {
-  return getCosmeticClass("stone-skin", itemId);
-}
-
-function getPieceCosmeticClass(itemId?: string | null) {
-  return getCosmeticClass("piece-skin", itemId);
-}
-
-function getProfileFrameClass(itemId?: string | null) {
-  return getCosmeticClass("profile-frame", itemId);
-}
-
-function getCosmeticClass(prefix: string, itemId?: string | null) {
-  if (!itemId) {
-    return "";
-  }
-  return `${prefix}-${itemId.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
 }
 
 function getRankTierLabel(entry: LeaderboardEntry | PublicRank) {
@@ -6179,7 +5641,7 @@ function useOnlineClient(): OnlineClient {
       }
       const profile = normalizePublicProfile(payload.profile);
       if (!profile) {
-        throw new Error("?꾨줈?꾩쓣 遺덈윭?ㅼ? 紐삵뻽?듬땲??");
+        throw new Error("프로필을 불러오지 못했습니다.");
       }
       return profile;
     },
@@ -6644,10 +6106,6 @@ function isCategory(value: unknown): value is GameCategory {
   return value === "gomoku" || value === "chess" || value === "baduk";
 }
 
-function getTierOrder(name: string) {
-  return Math.max(0, RANK_SYSTEM_TIERS.findIndex((tier) => tier.name === name));
-}
-
 let siteAudioContext: AudioContext | null = null;
 let pendingSiteAudioPlays: Array<(context: AudioContext) => void> = [];
 let siteAudioResumePromise: Promise<void> | null = null;
@@ -6839,12 +6297,6 @@ function getRemainingSeconds(expiresAt?: string | null) {
     return null;
   }
   return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-}
-
-function formatTurnSeconds(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return `${minutes}:${String(rest).padStart(2, "0")}`;
 }
 
 function playTableMoveSound() {
@@ -7132,49 +6584,6 @@ function makeGuestEntry(name: string): LeaderboardEntry {
   };
 }
 
-function getDefaultCutlines(): Cutline[] {
-  return TIERS.map((tier) => ({
-    name: tier.name,
-    lp: tier.min,
-    accent: tier.accent,
-  }));
-}
-
-function getEmptyDistribution(): DistributionRow[] {
-  return RANK_SYSTEM_TIERS.map((tier) => ({
-    name: tier.name,
-    count: 0,
-    accent: tier.accent,
-  }));
-}
-
-function getTier(rp: number, rank = Number.POSITIVE_INFINITY) {
-  if (rp >= 900 && rank <= PRO_LIMIT) {
-    return getTierByName("Pro");
-  }
-
-  if (rp >= 800 && rank <= CHALLENGER_LIMIT) {
-    return getTierByName("Challenger");
-  }
-
-  if (rp >= 700 && rank <= GRANDMASTER_LIMIT) {
-    return getTierByName("Grandmaster");
-  }
-
-  if (rp >= 600) {
-    return getTierByName("Master");
-  }
-
-  return TIERS.filter((tier) => tier.min < 600).reduce(
-    (current, tier) => (rp >= tier.min ? tier : current),
-    TIERS[0],
-  );
-}
-
-function getTierByName(name: string) {
-  return RANK_SYSTEM_TIERS.find((tier) => tier.name === name) ?? TIERS[0];
-}
-
 function getRankTarget(entry: LeaderboardEntry) {
   if (entry.placement && !entry.placement.complete) {
     return `배치 ${entry.placement.games}/${entry.placement.required}`;
@@ -7208,1149 +6617,13 @@ function getRankTarget(entry: LeaderboardEntry) {
   }
 
   if (entry.rp < 800) {
-    return `Challenger까지 ${800 - entry.rp} ${POINT_LABEL} + Top ${CHALLENGER_LIMIT}`;
+    return `Challenger?? ${800 - entry.rp} ${POINT_LABEL} + Top ${CHALLENGER_LIMIT}`;
   }
 
   if (entry.rank > CHALLENGER_LIMIT) {
-    return `Challenger까지 ${entry.rank - CHALLENGER_LIMIT}위 상승 필요`;
+    return `Challenger?? ${entry.rank - CHALLENGER_LIMIT}? ?? ??`;
   }
 
-  return "최상위권 유지 중";
+  return "???? ?? ?";
 }
-
-function formatPlacementRecord(placement: PlacementSummary) {
-  return `${placement.wins}승 ${placement.draws}무 ${placement.losses}패`;
-}
-
-function getPlacementWinRate(placement: PlacementSummary) {
-  const played = placement.wins + placement.draws + placement.losses;
-  if (!played) {
-    return 0;
-  }
-  return Math.round((placement.wins / played) * 100);
-}
-
-function getPlacementProjectedTier(placement: PlacementSummary) {
-  return getTier(getPlacementProjectedLp(placement));
-}
-
-function getPlacementProjectedLp(placement: PlacementSummary) {
-  const played = Math.max(1, placement.wins + placement.draws + placement.losses);
-  const winRate = placement.wins / played;
-  const outcomeScore = placement.wins * 55 + placement.draws * 22 - placement.losses * 18;
-  const rawLp =
-    placement.baseLp +
-    outcomeScore +
-    placement.moveScore +
-    placement.opponentScore +
-    getPlacementWinRateBonus(winRate);
-  return Math.min(placement.maxLp, Math.max(0, Math.round(rawLp)));
-}
-
-function getPlacementWinRateBonus(winRate: number) {
-  if (winRate >= 1) {
-    return 65;
-  }
-  if (winRate >= 5 / 6) {
-    return 60;
-  }
-  if (winRate >= 4 / 6) {
-    return 30;
-  }
-  if (winRate >= 0.5) {
-    return 10;
-  }
-  return 0;
-}
-
-function formatChatTime(value: string, options: { includeDate?: boolean } = {}) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  const time = date.toLocaleTimeString("ko-KR", {
-    timeZone: "Asia/Seoul",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-  if (!options.includeDate) {
-    return time;
-  }
-  const day = date.toLocaleDateString("ko-KR", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  return `${day} ${time}`;
-}
-
-function getTierProgress(entry: LeaderboardEntry) {
-  if (entry.placement && !entry.placement.complete) {
-    return Math.round((entry.placement.games / entry.placement.required) * 100);
-  }
-
-  if (entry.tier.name === "Pro") {
-    return 100;
-  }
-
-  if (entry.tier.name === "Challenger") {
-    if (entry.rp < 900) {
-      return Math.round(((entry.rp - 800) / 100) * 100);
-    }
-    return Math.max(20, Math.round((PRO_LIMIT / entry.rank) * 100));
-  }
-
-  if (entry.rp < 600) {
-    const tier = getTier(entry.rp);
-    const next = TIERS.find((candidate) => candidate.min > entry.rp);
-    if (!next) {
-      return 100;
-    }
-    return Math.round(((entry.rp - tier.min) / (next.min - tier.min)) * 100);
-  }
-
-  if (entry.rp < 700) {
-    return Math.round(((entry.rp - 600) / 100) * 100);
-  }
-
-  if (entry.rank > GRANDMASTER_LIMIT) {
-    return Math.max(8, Math.round((GRANDMASTER_LIMIT / entry.rank) * 100));
-  }
-
-  if (entry.rp < 800) {
-    return Math.round(((entry.rp - 700) / 100) * 100);
-  }
-
-  return Math.max(20, Math.round((CHALLENGER_LIMIT / entry.rank) * 100));
-}
-
-function createEmptyGomokuBoard(): Stone[][] {
-  return Array.from({ length: BOARD_SIZE }, () => Array<Stone>(BOARD_SIZE).fill(null));
-}
-
-function createEmptyBadukBoard(): Stone[][] {
-  return Array.from({ length: BADUK_BOARD_SIZE }, () => Array<Stone>(BADUK_BOARD_SIZE).fill(null));
-}
-
-function cloneGomokuBoard(board: Stone[][]): Stone[][] {
-  return board.map((row) => [...row]);
-}
-
-function isInside(row: number, col: number) {
-  return row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE;
-}
-
-function isStarPoint(row: number, col: number) {
-  const points = [3, 7, 11];
-  return points.includes(row) && points.includes(col);
-}
-
-function isBadukStarPoint(row: number, col: number) {
-  const points = [2, 4, 6];
-  return points.includes(row) && points.includes(col);
-}
-
-function formatBoardMovePoint(move: GomokuMove) {
-  if (move.pass || move.row == null || move.col == null) {
-    return "패스";
-  }
-  return `${String.fromCharCode(65 + move.col)}${move.row + 1}`;
-}
-
-function countDirection(
-  board: Stone[][],
-  row: number,
-  col: number,
-  dr: number,
-  dc: number,
-  color: PlayerColor,
-) {
-  let count = 0;
-  let nextRow = row + dr;
-  let nextCol = col + dc;
-  while (isInside(nextRow, nextCol) && board[nextRow][nextCol] === color) {
-    count += 1;
-    nextRow += dr;
-    nextCol += dc;
-  }
-  return count;
-}
-
-function lineLength(
-  board: Stone[][],
-  row: number,
-  col: number,
-  dr: number,
-  dc: number,
-  color: PlayerColor,
-) {
-  return (
-    1 +
-    countDirection(board, row, col, dr, dc, color) +
-    countDirection(board, row, col, -dr, -dc, color)
-  );
-}
-
-function hasExactFive(board: Stone[][], row: number, col: number, color: PlayerColor) {
-  return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) === 5);
-}
-
-function hasOverline(board: Stone[][], row: number, col: number, color: PlayerColor) {
-  return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) > 5);
-}
-
-function evaluateGomokuResult(
-  board: Stone[][],
-  row: number,
-  col: number,
-  color: PlayerColor,
-): MatchResult | null {
-  const won = color === "black" ? hasExactFive(board, row, col, color) : hasFiveOrMore(board, row, col, color);
-
-  if (won) {
-    return {
-      winner: color,
-      title: `${formatPlayer(color)} 승리`,
-      detail: color === "black" ? "정확한 5목을 완성했습니다." : "5목 이상을 완성했습니다.",
-    };
-  }
-
-  if (board.every((boardRow) => boardRow.every(Boolean))) {
-    return {
-      winner: "draw",
-      title: "무승부",
-      detail: "보드가 모두 채워졌습니다.",
-    };
-  }
-
-  return null;
-}
-
-function hasFiveOrMore(board: Stone[][], row: number, col: number, color: PlayerColor) {
-  return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) >= 5);
-}
-
-function getForbiddenReason(board: Stone[][], row: number, col: number) {
-  if (board[row][col]) {
-    return null;
-  }
-
-  const nextBoard = cloneGomokuBoard(board);
-  nextBoard[row][col] = "black";
-
-  if (hasExactFive(nextBoard, row, col, "black")) {
-    return null;
-  }
-
-  if (hasOverline(nextBoard, row, col, "black")) {
-    return "흑 장목 금수: 6목 이상은 둘 수 없습니다.";
-  }
-
-  if (countFourThreats(nextBoard, row, col) >= 2) {
-    return "흑 4-4 금수: 두 개 이상의 4를 동시에 만들 수 없습니다.";
-  }
-
-  if (countOpenThrees(nextBoard, row, col) >= 2) {
-    return "흑 3-3 금수: 두 개 이상의 열린 3을 동시에 만들 수 없습니다.";
-  }
-
-  return null;
-}
-
-function countFourThreats(board: Stone[][], row: number, col: number) {
-  return DIRECTIONS.filter(([dr, dc]) => hasFourThreatInDirection(board, row, col, dr, dc)).length;
-}
-
-function hasFourThreatInDirection(
-  board: Stone[][],
-  row: number,
-  col: number,
-  dr: number,
-  dc: number,
-) {
-  for (let offset = -4; offset <= 4; offset += 1) {
-    const testRow = row + dr * offset;
-    const testCol = col + dc * offset;
-    if (!isInside(testRow, testCol) || board[testRow][testCol]) {
-      continue;
-    }
-
-    const testBoard = cloneGomokuBoard(board);
-    testBoard[testRow][testCol] = "black";
-    if (
-      lineLength(testBoard, testRow, testCol, dr, dc, "black") === 5 &&
-      isInSameRun(testBoard, row, col, testRow, testCol, dr, dc)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function countOpenThrees(board: Stone[][], row: number, col: number) {
-  return DIRECTIONS.filter(([dr, dc]) => hasOpenThreeInDirection(board, row, col, dr, dc)).length;
-}
-
-function hasOpenThreeInDirection(
-  board: Stone[][],
-  row: number,
-  col: number,
-  dr: number,
-  dc: number,
-) {
-  for (let offset = -4; offset <= 4; offset += 1) {
-    const testRow = row + dr * offset;
-    const testCol = col + dc * offset;
-    if (!isInside(testRow, testCol) || board[testRow][testCol]) {
-      continue;
-    }
-
-    const testBoard = cloneGomokuBoard(board);
-    testBoard[testRow][testCol] = "black";
-    if (createsStraightOpenFour(testBoard, row, col, testRow, testCol, dr, dc)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function createsStraightOpenFour(
-  board: Stone[][],
-  originRow: number,
-  originCol: number,
-  testRow: number,
-  testCol: number,
-  dr: number,
-  dc: number,
-) {
-  const startBack = countDirection(board, testRow, testCol, -dr, -dc, "black");
-  const runStartRow = testRow - dr * startBack;
-  const runStartCol = testCol - dc * startBack;
-  const runLength = lineLength(board, testRow, testCol, dr, dc, "black");
-
-  if (runLength !== 4) {
-    return false;
-  }
-
-  const runEndRow = runStartRow + dr * (runLength - 1);
-  const runEndCol = runStartCol + dc * (runLength - 1);
-  const beforeRow = runStartRow - dr;
-  const beforeCol = runStartCol - dc;
-  const afterRow = runEndRow + dr;
-  const afterCol = runEndCol + dc;
-
-  const beforeOpen = isInside(beforeRow, beforeCol) && board[beforeRow][beforeCol] === null;
-  const afterOpen = isInside(afterRow, afterCol) && board[afterRow][afterCol] === null;
-
-  return (
-    beforeOpen &&
-    afterOpen &&
-    isPointOnSegment(originRow, originCol, runStartRow, runStartCol, runEndRow, runEndCol, dr, dc)
-  );
-}
-
-function isInSameRun(
-  board: Stone[][],
-  originRow: number,
-  originCol: number,
-  testRow: number,
-  testCol: number,
-  dr: number,
-  dc: number,
-) {
-  const back = countDirection(board, testRow, testCol, -dr, -dc, "black");
-  const startRow = testRow - dr * back;
-  const startCol = testCol - dc * back;
-  const length = lineLength(board, testRow, testCol, dr, dc, "black");
-  const endRow = startRow + dr * (length - 1);
-  const endCol = startCol + dc * (length - 1);
-  return isPointOnSegment(originRow, originCol, startRow, startCol, endRow, endCol, dr, dc);
-}
-
-function isPointOnSegment(
-  row: number,
-  col: number,
-  startRow: number,
-  startCol: number,
-  endRow: number,
-  endCol: number,
-  dr: number,
-  dc: number,
-) {
-  for (let cursorRow = startRow, cursorCol = startCol; ; cursorRow += dr, cursorCol += dc) {
-    if (cursorRow === row && cursorCol === col) {
-      return true;
-    }
-    if (cursorRow === endRow && cursorCol === endCol) {
-      return false;
-    }
-  }
-}
-
-function getAiDifficultyLabel(difficulty: AiDifficultyId) {
-  if (difficulty === "beginner") {
-    return "입문 난이도";
-  }
-  if (difficulty === "hard") {
-    return "어려움 난이도";
-  }
-  return "보통 난이도";
-}
-
-function getAiMoveDelay(difficulty: AiDifficultyId) {
-  if (difficulty === "beginner") {
-    return 420;
-  }
-  if (difficulty === "hard") {
-    return 820;
-  }
-  return 620;
-}
-
-function getOppositeColor(color: PlayerColor): PlayerColor {
-  return color === "black" ? "white" : "black";
-}
-
-function chooseGomokuAiMove(board: Stone[][], color: PlayerColor, difficulty: AiDifficultyId): BoardPoint | null {
-  const candidates = getGomokuCandidateMoves(board, color, difficulty);
-  if (!candidates.length) {
-    return null;
-  }
-  const opponent = getOppositeColor(color);
-  const forcedMove = chooseGomokuForcedMove(board, candidates, color, opponent, difficulty);
-  if (forcedMove) {
-    return forcedMove;
-  }
-  const scored = candidates.map((point) => ({
-    ...point,
-    score: scoreGomokuMove(board, point.row, point.col, color, opponent, difficulty) + Math.random() * 0.25,
-  }));
-  return pickScoredPoint(scored, difficulty);
-}
-
-function getGomokuCandidateMoves(board: Stone[][], color: PlayerColor, difficulty: AiDifficultyId) {
-  const occupied: BoardPoint[] = [];
-  for (let row = 0; row < BOARD_SIZE; row += 1) {
-    for (let col = 0; col < BOARD_SIZE; col += 1) {
-      if (board[row][col]) {
-        occupied.push({ row, col });
-      }
-    }
-  }
-
-  if (!occupied.length) {
-    return [{ row: Math.floor(BOARD_SIZE / 2), col: Math.floor(BOARD_SIZE / 2) }];
-  }
-
-  const radius = difficulty === "hard" ? 3 : 2;
-  const seen = new Set<string>();
-  const candidates: BoardPoint[] = [];
-  for (const stone of occupied) {
-    for (let row = stone.row - radius; row <= stone.row + radius; row += 1) {
-      for (let col = stone.col - radius; col <= stone.col + radius; col += 1) {
-        const key = `${row}:${col}`;
-        if (seen.has(key) || !isInside(row, col) || !isLegalGomokuMove(board, row, col, color)) {
-          continue;
-        }
-        seen.add(key);
-        candidates.push({ row, col });
-      }
-    }
-  }
-  return candidates;
-}
-
-function isLegalGomokuMove(board: Stone[][], row: number, col: number, color: PlayerColor) {
-  if (!isInside(row, col) || board[row][col]) {
-    return false;
-  }
-  return color !== "black" || !getForbiddenReason(board, row, col);
-}
-
-function scoreGomokuMove(
-  board: Stone[][],
-  row: number,
-  col: number,
-  color: PlayerColor,
-  opponent: PlayerColor,
-  difficulty: AiDifficultyId = "normal",
-) {
-  const ownBoard = cloneGomokuBoard(board);
-  ownBoard[row][col] = color;
-  const ownResult = evaluateGomokuResult(ownBoard, row, col, color);
-  if (ownResult?.winner === color) {
-    return 1_000_000;
-  }
-
-  const ownThreat = getGomokuThreatSummary(ownBoard, row, col, color);
-  let score =
-    getGomokuPotentialScore(ownBoard, row, col, color) * 1.2 +
-    scoreGomokuThreatSummary(ownThreat, "attack", difficulty);
-  if (isLegalGomokuMove(board, row, col, opponent)) {
-    const opponentBoard = cloneGomokuBoard(board);
-    opponentBoard[row][col] = opponent;
-    const opponentResult = evaluateGomokuResult(opponentBoard, row, col, opponent);
-    if (opponentResult?.winner === opponent) {
-      score += 920_000;
-    }
-    const opponentThreat = getGomokuThreatSummary(opponentBoard, row, col, opponent);
-    score +=
-      getGomokuPotentialScore(opponentBoard, row, col, opponent) * 1.05 +
-      scoreGomokuThreatSummary(opponentThreat, "defense", difficulty);
-  }
-
-  const center = (BOARD_SIZE - 1) / 2;
-  const distanceFromCenter = Math.abs(row - center) + Math.abs(col - center);
-  score += Math.max(0, 30 - distanceFromCenter * 2);
-  return score;
-}
-
-function chooseGomokuForcedMove(
-  board: Stone[][],
-  candidates: BoardPoint[],
-  color: PlayerColor,
-  opponent: PlayerColor,
-  difficulty: AiDifficultyId,
-) {
-  const tactical = candidates
-    .map((point) => ({
-      ...point,
-      attack: evaluateGomokuTacticalMove(board, point.row, point.col, color),
-      defense: isLegalGomokuMove(board, point.row, point.col, opponent)
-        ? evaluateGomokuTacticalMove(board, point.row, point.col, opponent)
-        : 0,
-    }))
-    .sort((a, b) => Math.max(b.attack, b.defense) - Math.max(a.attack, a.defense));
-
-  const winningMove = tactical.find((point) => point.attack >= 1_000_000);
-  if (winningMove) {
-    return winningMove;
-  }
-
-  const blockLoss = tactical.find((point) => point.defense >= 1_000_000);
-  if (blockLoss) {
-    return blockLoss;
-  }
-
-  const ownOpenFour = tactical.find((point) => point.attack >= 620_000);
-  if (ownOpenFour) {
-    return ownOpenFour;
-  }
-
-  const blockOpenFour = tactical.find((point) => point.defense >= 600_000);
-  if (blockOpenFour) {
-    return blockOpenFour;
-  }
-
-  if (difficulty !== "beginner") {
-    const strongAttack = tactical.find((point) => point.attack >= 145_000);
-    const strongDefense = tactical.find((point) => point.defense >= 135_000);
-    return strongAttack ?? strongDefense ?? null;
-  }
-
-  return null;
-}
-
-function evaluateGomokuTacticalMove(board: Stone[][], row: number, col: number, color: PlayerColor) {
-  if (!isLegalGomokuMove(board, row, col, color)) {
-    return Number.NEGATIVE_INFINITY;
-  }
-  const nextBoard = cloneGomokuBoard(board);
-  nextBoard[row][col] = color;
-  const result = evaluateGomokuResult(nextBoard, row, col, color);
-  if (result?.winner === color) {
-    return 1_000_000;
-  }
-  const threat = getGomokuThreatSummary(nextBoard, row, col, color);
-  if (threat.openFour > 0) {
-    return 640_000;
-  }
-  if (threat.four > 0) {
-    return 320_000;
-  }
-  if (threat.openThree >= 2) {
-    return 180_000;
-  }
-  if (threat.openThree > 0) {
-    return 120_000;
-  }
-  if (threat.three >= 2) {
-    return 70_000;
-  }
-  return 0;
-}
-
-function getGomokuThreatSummary(board: Stone[][], row: number, col: number, color: PlayerColor): GomokuThreatSummary {
-  return DIRECTIONS.reduce<GomokuThreatSummary>(
-    (summary, [dr, dc]) => {
-      const forward = countDirection(board, row, col, dr, dc, color);
-      const backward = countDirection(board, row, col, -dr, -dc, color);
-      const length = 1 + forward + backward;
-      const forwardRow = row + dr * forward + dr;
-      const forwardCol = col + dc * forward + dc;
-      const backwardRow = row - dr * backward - dr;
-      const backwardCol = col - dc * backward - dc;
-      const openEnds =
-        Number(isInside(forwardRow, forwardCol) && board[forwardRow][forwardCol] === null) +
-        Number(isInside(backwardRow, backwardCol) && board[backwardRow][backwardCol] === null);
-
-      summary.maxLength = Math.max(summary.maxLength, length);
-      if (length >= 4 && openEnds === 2) {
-        summary.openFour += 1;
-      }
-      if (length >= 4 && openEnds >= 1) {
-        summary.four += 1;
-      }
-      if (length === 3 && openEnds === 2) {
-        summary.openThree += 1;
-      }
-      if (length === 3 && openEnds >= 1) {
-        summary.three += 1;
-      }
-      return summary;
-    },
-    { maxLength: 0, openFour: 0, four: 0, openThree: 0, three: 0 },
-  );
-}
-
-function scoreGomokuThreatSummary(
-  threat: GomokuThreatSummary,
-  intent: "attack" | "defense",
-  difficulty: AiDifficultyId,
-) {
-  const defenseMultiplier = intent === "defense" ? 1.08 : 1;
-  const difficultyMultiplier = difficulty === "hard" ? 1.22 : difficulty === "normal" ? 1.12 : 0.96;
-  return (
-    threat.openFour * 610_000 +
-    threat.four * 255_000 +
-    threat.openThree * 88_000 +
-    threat.three * 24_000 +
-    threat.maxLength ** 3 * 18
-  ) * defenseMultiplier * difficultyMultiplier;
-}
-
-function getGomokuPotentialScore(board: Stone[][], row: number, col: number, color: PlayerColor) {
-  return DIRECTIONS.reduce((score, [dr, dc]) => {
-    const length = lineLength(board, row, col, dr, dc, color);
-    const forwardRow = row + dr * countDirection(board, row, col, dr, dc, color) + dr;
-    const forwardCol = col + dc * countDirection(board, row, col, dr, dc, color) + dc;
-    const backwardRow = row - dr * countDirection(board, row, col, -dr, -dc, color) - dr;
-    const backwardCol = col - dc * countDirection(board, row, col, -dr, -dc, color) - dc;
-    const openEnds =
-      Number(isInside(forwardRow, forwardCol) && board[forwardRow][forwardCol] === null) +
-      Number(isInside(backwardRow, backwardCol) && board[backwardRow][backwardCol] === null);
-    return score + length ** 4 * (openEnds + 1) * 7;
-  }, 0);
-}
-
-function pickScoredPoint(points: ScoredPoint[], difficulty: AiDifficultyId): BoardPoint {
-  const sorted = [...points].sort((a, b) => b.score - a.score);
-  const windowSize =
-    difficulty === "hard"
-      ? Math.min(2, sorted.length)
-      : difficulty === "normal"
-        ? Math.min(3, sorted.length)
-        : Math.min(Math.max(4, Math.ceil(sorted.length * 0.18)), sorted.length);
-  const pool = sorted.slice(0, Math.max(1, windowSize));
-  return pool[Math.floor(Math.random() * pool.length)];
-}
-
-function chooseChessAiMove(game: Chess, aiColor: Color, difficulty: AiDifficultyId): ScoredChessMove | null {
-  const legalMoves = game.moves({ verbose: true }) as Move[];
-  if (!legalMoves.length) {
-    return null;
-  }
-
-  const scored = legalMoves.flatMap((move) => {
-    const nextGame = cloneChessGame(game);
-    const promotion = move.isPromotion() ? "q" : move.promotion;
-    try {
-      const appliedMove = nextGame.move({ from: move.from, to: move.to, promotion });
-      if (!appliedMove) {
-        return [];
-      }
-      return [
-        {
-          from: move.from,
-          to: move.to,
-          promotion,
-          score: scoreChessMove(nextGame, appliedMove, aiColor) + Math.random() * 0.5,
-        },
-      ];
-    } catch {
-      return [];
-    }
-  });
-
-  if (!scored.length) {
-    return null;
-  }
-
-  const sorted = scored.sort((a, b) => b.score - a.score);
-  const windowSize =
-    difficulty === "hard"
-      ? Math.min(2, sorted.length)
-      : difficulty === "normal"
-        ? Math.min(4, sorted.length)
-        : Math.min(Math.max(6, Math.ceil(sorted.length * 0.25)), sorted.length);
-  return sorted[Math.floor(Math.random() * Math.max(1, windowSize))];
-}
-
-function scoreChessMove(gameAfterMove: Chess, move: Move, aiColor: Color) {
-  if (gameAfterMove.isCheckmate()) {
-    return 1_000_000;
-  }
-
-  let score = evaluateChessMaterial(gameAfterMove, aiColor);
-  if (move.captured) {
-    score += CHESS_PIECE_VALUES[move.captured] * 1.8;
-  }
-  if (move.promotion) {
-    score += CHESS_PIECE_VALUES[move.promotion] * 0.8;
-  }
-  if (gameAfterMove.isCheck()) {
-    score += 75;
-  }
-  score += getChessCenterBonus(move.to);
-  score -= getChessOpponentReplyRisk(gameAfterMove, aiColor);
-  return score;
-}
-
-function getChessOpponentReplyRisk(gameAfterMove: Chess, aiColor: Color) {
-  if (gameAfterMove.isGameOver()) {
-    return 0;
-  }
-
-  const replies = gameAfterMove.moves({ verbose: true }) as Move[];
-  return replies.reduce((risk, reply) => {
-    const nextGame = cloneChessGame(gameAfterMove);
-    try {
-      const promotion = reply.isPromotion() ? "q" : reply.promotion;
-      const applied = nextGame.move({ from: reply.from, to: reply.to, promotion });
-      if (!applied) {
-        return risk;
-      }
-      if (nextGame.isCheckmate()) {
-        return Math.max(risk, 900_000);
-      }
-      let replyRisk = 0;
-      if (applied.captured) {
-        replyRisk += CHESS_PIECE_VALUES[applied.captured] * 1.55;
-      }
-      if (nextGame.isCheck()) {
-        replyRisk += 65;
-      }
-      const materialSwing = evaluateChessMaterial(nextGame, aiColor) - evaluateChessMaterial(gameAfterMove, aiColor);
-      if (materialSwing < 0) {
-        replyRisk += Math.abs(materialSwing) * 0.9;
-      }
-      return Math.max(risk, replyRisk);
-    } catch {
-      return risk;
-    }
-  }, 0);
-}
-
-function evaluateChessMaterial(game: Chess, aiColor: Color) {
-  return game.board().reduce((score, row) => {
-    return row.reduce((sum, piece) => {
-      if (!piece) {
-        return sum;
-      }
-      const value = CHESS_PIECE_VALUES[piece.type];
-      return sum + (piece.color === aiColor ? value : -value);
-    }, score);
-  }, 0);
-}
-
-function getChessCenterBonus(square: Square) {
-  const file = FILES.indexOf(square[0] as (typeof FILES)[number]);
-  const rank = Number(square[1]) - 1;
-  const fileDistance = Math.abs(file - 3.5);
-  const rankDistance = Math.abs(rank - 3.5);
-  return Math.max(0, 28 - (fileDistance + rankDistance) * 8);
-}
-
-function createLocalBadukState(): BadukRoomState {
-  return {
-    captures: { black: 0, white: 0 },
-    komi: BADUK_KOMI,
-    passCount: 0,
-    previousBoardKey: null,
-  };
-}
-
-function chooseBadukAiMove(
-  board: Stone[][],
-  state: BadukRoomState,
-  color: PlayerColor,
-  difficulty: AiDifficultyId,
-  moveCount: number,
-): BoardPoint | { pass: true } | null {
-  const legalMoves = getLegalBadukMoves(board, state, color);
-  if (!legalMoves.length) {
-    return { pass: true };
-  }
-
-  const currentScore = calculateBadukScore(board);
-  const colorScore = currentScore[color];
-  const opponentScore = currentScore[getOppositeColor(color)];
-  const passThreshold = difficulty === "hard" ? 42 : difficulty === "normal" ? 52 : 62;
-  if (state.passCount > 0 && moveCount >= passThreshold && colorScore >= opponentScore - 1) {
-    return { pass: true };
-  }
-
-  const scored = legalMoves.map((point) => ({
-    ...point,
-    score: scoreBadukMove(board, state, point.row, point.col, color) + Math.random() * 0.5,
-  }));
-  const picked = pickScoredPoint(scored, difficulty);
-  const bestScore = [...scored].sort((a, b) => b.score - a.score)[0]?.score ?? 0;
-  if (state.passCount > 0 && moveCount > 32 && bestScore < 18) {
-    return { pass: true };
-  }
-  return picked;
-}
-
-function getLegalBadukMoves(board: Stone[][], state: BadukRoomState, color: PlayerColor) {
-  const moves: BoardPoint[] = [];
-  for (let row = 0; row < board.length; row += 1) {
-    for (let col = 0; col < board[row].length; col += 1) {
-      if (applyBadukMoveToBoard(board, state, color, row, col).ok) {
-        moves.push({ row, col });
-      }
-    }
-  }
-  return moves;
-}
-
-function scoreBadukMove(board: Stone[][], state: BadukRoomState, row: number, col: number, color: PlayerColor) {
-  const before = calculateBadukScore(board);
-  const applied = applyBadukMoveToBoard(board, state, color, row, col);
-  if (!applied.ok) {
-    return Number.NEGATIVE_INFINITY;
-  }
-  const after = calculateBadukScore(applied.board);
-  const ownDelta = after[color] - before[color];
-  const opponent = getOppositeColor(color);
-  const opponentDelta = after[opponent] - before[opponent];
-  const group = getBadukGroup(applied.board, row, col);
-  const center = (BADUK_BOARD_SIZE - 1) / 2;
-  const centerBonus = Math.max(0, 12 - (Math.abs(row - center) + Math.abs(col - center)) * 2);
-  const adjacentBonus = countAdjacentStones(board, row, col, color) * 8;
-  const cutBonus = countAdjacentStones(board, row, col, opponent) * 4;
-  const selfAtariPenalty =
-    group.liberties.size <= 1 && applied.captures === 0 ? 240 : group.liberties.size === 2 ? 34 : 0;
-  const pressureBonus = getBadukPressureBonus(applied.board, row, col, opponent);
-  return (
-    ownDelta * 24 -
-    opponentDelta * 20 +
-    applied.captures * 220 +
-    group.liberties.size * 10 +
-    pressureBonus +
-    centerBonus +
-    adjacentBonus +
-    cutBonus -
-    selfAtariPenalty
-  );
-}
-
-function countAdjacentStones(board: Stone[][], row: number, col: number, color: PlayerColor) {
-  return ORTHOGONAL_DIRECTIONS.reduce((count, [dr, dc]) => {
-    const nextRow = row + dr;
-    const nextCol = col + dc;
-    return count + Number(isInsideBoard(board, nextRow, nextCol) && board[nextRow][nextCol] === color);
-  }, 0);
-}
-
-function getBadukPressureBonus(board: Stone[][], row: number, col: number, opponent: PlayerColor) {
-  const checked = new Set<string>();
-  return ORTHOGONAL_DIRECTIONS.reduce((bonus, [dr, dc]) => {
-    const nextRow = row + dr;
-    const nextCol = col + dc;
-    if (!isInsideBoard(board, nextRow, nextCol) || board[nextRow][nextCol] !== opponent) {
-      return bonus;
-    }
-    const group = getBadukGroup(board, nextRow, nextCol);
-    const key = group.stones.map((stone) => `${stone.row}:${stone.col}`).sort().join("|");
-    if (checked.has(key)) {
-      return bonus;
-    }
-    checked.add(key);
-    if (group.liberties.size <= 1) {
-      return bonus + 160;
-    }
-    if (group.liberties.size === 2) {
-      return bonus + 48;
-    }
-    return bonus;
-  }, 0);
-}
-
-function applyBadukMoveToBoard(
-  board: Stone[][],
-  state: BadukRoomState,
-  color: PlayerColor,
-  row: number,
-  col: number,
-):
-  | { ok: true; board: Stone[][]; captures: number; previousBoardKey: string }
-  | { ok: false; message: string } {
-  if (!isInsideBoard(board, row, col)) {
-    return { ok: false, message: "둘 수 없는 자리입니다." };
-  }
-  if (board[row][col]) {
-    return { ok: false, message: "이미 돌이 놓인 자리입니다." };
-  }
-
-  const opponent = getOppositeColor(color);
-  const beforeKey = getBoardKey(board);
-  const nextBoard = cloneGomokuBoard(board);
-  nextBoard[row][col] = color;
-  let captures = 0;
-  const checkedOpponentGroups = new Set<string>();
-
-  for (const [dr, dc] of ORTHOGONAL_DIRECTIONS) {
-    const nextRow = row + dr;
-    const nextCol = col + dc;
-    if (!isInsideBoard(nextBoard, nextRow, nextCol) || nextBoard[nextRow][nextCol] !== opponent) {
-      continue;
-    }
-    const group = getBadukGroup(nextBoard, nextRow, nextCol);
-    const groupKey = group.stones.map((stone) => `${stone.row}:${stone.col}`).sort().join("|");
-    if (checkedOpponentGroups.has(groupKey)) {
-      continue;
-    }
-    checkedOpponentGroups.add(groupKey);
-    if (group.liberties.size === 0) {
-      captures += group.stones.length;
-      for (const stone of group.stones) {
-        nextBoard[stone.row][stone.col] = null;
-      }
-    }
-  }
-
-  const ownGroup = getBadukGroup(nextBoard, row, col);
-  if (ownGroup.liberties.size === 0) {
-    return { ok: false, message: "자살수는 둘 수 없습니다." };
-  }
-
-  if (state.previousBoardKey && getBoardKey(nextBoard) === state.previousBoardKey) {
-    return { ok: false, message: "패 규칙상 바로 되돌릴 수 없습니다." };
-  }
-
-  return { ok: true, board: nextBoard, captures, previousBoardKey: beforeKey };
-}
-
-function isInsideBoard(board: Stone[][], row: number, col: number) {
-  return row >= 0 && row < board.length && col >= 0 && col < (board[row]?.length ?? 0);
-}
-
-function getBadukGroup(board: Stone[][], startRow: number, startCol: number) {
-  const color = board[startRow]?.[startCol] ?? null;
-  const stones: BoardPoint[] = [];
-  const liberties = new Set<string>();
-  const visited = new Set<string>();
-  const stack: BoardPoint[] = [{ row: startRow, col: startCol }];
-
-  while (stack.length) {
-    const point = stack.pop();
-    if (!point) {
-      continue;
-    }
-    const key = `${point.row}:${point.col}`;
-    if (visited.has(key)) {
-      continue;
-    }
-    visited.add(key);
-    stones.push(point);
-
-    for (const [dr, dc] of ORTHOGONAL_DIRECTIONS) {
-      const row = point.row + dr;
-      const col = point.col + dc;
-      if (!isInsideBoard(board, row, col)) {
-        continue;
-      }
-      if (board[row][col] === null) {
-        liberties.add(`${row}:${col}`);
-      } else if (board[row][col] === color) {
-        stack.push({ row, col });
-      }
-    }
-  }
-
-  return { stones, liberties };
-}
-
-function calculateBadukScore(board: Stone[][]) {
-  let black = 0;
-  let white = BADUK_KOMI;
-  const visited = new Set<string>();
-
-  for (let row = 0; row < board.length; row += 1) {
-    for (let col = 0; col < board[row].length; col += 1) {
-      const stone = board[row][col];
-      if (stone === "black") {
-        black += 1;
-        continue;
-      }
-      if (stone === "white") {
-        white += 1;
-        continue;
-      }
-
-      const key = `${row}:${col}`;
-      if (visited.has(key)) {
-        continue;
-      }
-      const territory = collectBadukTerritory(board, row, col, visited);
-      if (territory.borderColors.size === 1) {
-        const owner = [...territory.borderColors][0];
-        if (owner === "black") {
-          black += territory.points;
-        } else if (owner === "white") {
-          white += territory.points;
-        }
-      }
-    }
-  }
-
-  return { black, white, komi: BADUK_KOMI };
-}
-
-function collectBadukTerritory(board: Stone[][], startRow: number, startCol: number, visited: Set<string>) {
-  const stack: BoardPoint[] = [{ row: startRow, col: startCol }];
-  const borderColors = new Set<PlayerColor>();
-  let points = 0;
-
-  while (stack.length) {
-    const point = stack.pop();
-    if (!point) {
-      continue;
-    }
-    const key = `${point.row}:${point.col}`;
-    if (visited.has(key)) {
-      continue;
-    }
-    visited.add(key);
-    points += 1;
-
-    for (const [dr, dc] of ORTHOGONAL_DIRECTIONS) {
-      const row = point.row + dr;
-      const col = point.col + dc;
-      if (!isInsideBoard(board, row, col)) {
-        continue;
-      }
-      const value = board[row][col];
-      if (value === null) {
-        stack.push({ row, col });
-      } else {
-        borderColors.add(value);
-      }
-    }
-  }
-
-  return { points, borderColors };
-}
-
-function evaluateBadukResult(board: Stone[][]): MatchResult {
-  const score = calculateBadukScore(board);
-  const winner: PlayerColor = score.black > score.white ? "black" : "white";
-  return {
-    winner,
-    title: `${formatPlayer(winner)} 승`,
-    detail: `영역 집계 결과 흑 ${score.black.toFixed(1)}집, 백 ${score.white.toFixed(1)}집입니다.`,
-  };
-}
-
-function getBoardKey(board: Stone[][]) {
-  return board.map((row) => row.map((cell) => (cell ? cell[0] : ".")).join("")).join("/");
-}
-
-function cloneChessGame(game: Chess) {
-  const next = new Chess();
-  const pgn = game.pgn();
-  if (pgn) {
-    next.loadPgn(pgn);
-  }
-  return next;
-}
-
-function evaluateChessResult(game: Chess): MatchResult | null {
-  if (game.isCheckmate()) {
-    const winner = game.turn() === "w" ? "black" : "white";
-    return {
-      winner,
-      title: `${formatPlayer(winner)} 체크메이트`,
-      detail: "킹이 합법적으로 벗어날 수 없습니다.",
-    };
-  }
-
-  if (game.isStalemate()) {
-    return {
-      winner: "draw",
-      title: "스테일메이트",
-      detail: "체크는 아니지만 둘 수 있는 합법수가 없습니다.",
-    };
-  }
-
-  if (game.isThreefoldRepetition()) {
-    return {
-      winner: "draw",
-      title: "3회 반복 무승부",
-      detail: "동일 포지션이 세 번 반복되었습니다.",
-    };
-  }
-
-  if (game.isInsufficientMaterial()) {
-    return {
-      winner: "draw",
-      title: "기물 부족 무승부",
-      detail: "체크메이트를 만들 수 있는 충분한 기물이 없습니다.",
-    };
-  }
-
-  if (game.isDrawByFiftyMoves()) {
-    return {
-      winner: "draw",
-      title: "50수 규칙 무승부",
-      detail: "폰 이동이나 기물 포획 없이 50수가 진행되었습니다.",
-    };
-  }
-
-  if (game.isDraw()) {
-    return {
-      winner: "draw",
-      title: "무승부",
-      detail: "체스 규정상 무승부 포지션입니다.",
-    };
-  }
-
-  return null;
-}
-
-function getCapturedPieces(moves: Array<Move | ChessHistoryMove>) {
-  return moves.reduce<Record<Color, string[]>>(
-    (captured, move) => {
-      if (!move.captured) {
-        return captured;
-      }
-      const capturedColor = move.color === "w" ? "b" : "w";
-      captured[move.color].push(CHESS_GLYPHS[capturedColor][move.captured]);
-      return captured;
-    },
-    { w: [], b: [] },
-  );
-}
-
-function formatPlayer(color: PlayerColor) {
-  return color === "black" ? "흑" : "백";
-}
-
-function formatChessTurn(color: Color) {
-  return color === "w" ? "화이트" : "블랙";
-}
-
 export default App;
