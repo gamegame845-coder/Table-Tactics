@@ -451,6 +451,13 @@
   filter: blur(0.2px);
 }
 
+.shop-preview-pieces i {
+  display: block;
+  font-style: normal;
+  line-height: 1;
+  transform: translateX(-0.07em);
+}
+
 .shop-preview-pieces .white {
   color: #fff1d2;
   text-shadow:

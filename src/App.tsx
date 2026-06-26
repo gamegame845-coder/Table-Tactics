@@ -1935,8 +1935,12 @@ function ShopItemPreview({ item }: { item: ShopItem }) {
     return (
       <div className="shop-preview-card" data-kind="piece">
         <div className={["shop-preview-pieces", getPieceCosmeticClass(item.id)].filter(Boolean).join(" ")}>
-          <span className="white">{"\u2658"}</span>
-          <span className="black">{"\u265E"}</span>
+          <span className="white">
+            <i aria-hidden="true">{"\u2658"}</i>
+          </span>
+          <span className="black">
+            <i aria-hidden="true">{"\u265E"}</i>
+          </span>
         </div>
         <strong>{item.name}</strong>
       </div>
