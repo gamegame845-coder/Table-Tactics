@@ -413,7 +413,7 @@
   align-content: start;
   gap: 12px;
   box-sizing: border-box;
-  min-height: var(--lobby-primary-card-height, 386px);
+  min-height: 318px;
   width: 100%;
 }
 

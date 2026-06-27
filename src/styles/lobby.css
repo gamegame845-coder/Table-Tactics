@@ -96,7 +96,6 @@
 }
 
 .lobby-grid {
-  --lobby-primary-card-height: clamp(386px, 34vh, 430px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 448px);
   align-items: start;
