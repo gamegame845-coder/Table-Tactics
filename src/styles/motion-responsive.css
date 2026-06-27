@@ -316,6 +316,10 @@
     flex-wrap: wrap;
   }
 
+  .top-select {
+    width: min(236px, 100%);
+  }
+
   .lobby-hero,
   .lobby-grid {
     grid-template-columns: 1fr;
@@ -427,6 +431,10 @@
 
   .top-auth .login-entry-button {
     justify-content: center;
+  }
+
+  .top-select {
+    width: 100%;
   }
 
   .top-segmented {

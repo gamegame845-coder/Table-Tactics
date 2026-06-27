@@ -191,6 +191,174 @@ body {
   justify-content: flex-end;
 }
 
+.top-select {
+  position: relative;
+  width: min(214px, 100%);
+}
+
+.top-select-trigger {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 10px;
+  overflow: hidden;
+  border: 1px solid rgba(215, 180, 106, 0.24);
+  border-radius: 8px;
+  color: #fff4d8;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 216, 0.07), rgba(0, 0, 0, 0.12)),
+    rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 216, 0.06);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    transform 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.top-select-trigger:hover,
+.top-select.open .top-select-trigger {
+  border-color: rgba(215, 180, 106, 0.48);
+  background:
+    linear-gradient(180deg, rgba(215, 180, 106, 0.14), rgba(0, 0, 0, 0.12)),
+    rgba(255, 255, 255, 0.04);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 216, 0.1),
+    0 12px 26px rgba(0, 0, 0, 0.22);
+  transform: translateY(-1px);
+}
+
+.top-select-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+  transform: none;
+}
+
+.top-select-icon,
+.top-select-option-icon {
+  display: grid;
+  width: 31px;
+  height: 31px;
+  place-items: center;
+  border: 1px solid rgba(215, 180, 106, 0.22);
+  border-radius: 8px;
+  color: var(--gold);
+  background: rgba(215, 180, 106, 0.09);
+}
+
+.top-select-copy,
+.top-select-option-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.top-select-copy span {
+  overflow: hidden;
+  color: rgba(244, 239, 228, 0.52);
+  font-family: var(--notice-copy-font);
+  font-size: 0.62rem;
+  font-weight: 850;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-select-copy strong {
+  overflow: hidden;
+  color: #fff4d8;
+  font-size: 0.9rem;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-select-chevron {
+  color: rgba(244, 239, 228, 0.62);
+  transition: transform 180ms ease;
+}
+
+.top-select.open .top-select-chevron {
+  transform: rotate(180deg);
+}
+
+.top-select-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: 0;
+  z-index: 55;
+  display: grid;
+  gap: 6px;
+  padding: 7px;
+  border: 1px solid rgba(215, 180, 106, 0.28);
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(40, 31, 23, 0.99), rgba(17, 14, 12, 0.99)),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 16px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 216, 0.06),
+    0 22px 58px rgba(0, 0, 0, 0.46);
+  animation: noticePop 170ms ease both;
+}
+
+.top-select-menu button {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 54px;
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #fff4d8;
+  background: rgba(255, 255, 255, 0.025);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    transform 180ms ease;
+}
+
+.top-select-menu button:hover,
+.top-select-menu button.active {
+  border-color: rgba(215, 180, 106, 0.34);
+  background: rgba(215, 180, 106, 0.1);
+  transform: translateY(-1px);
+}
+
+.top-select-option-copy strong {
+  overflow: hidden;
+  font-size: 0.82rem;
+  font-weight: 950;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-select-option-copy small {
+  overflow: hidden;
+  color: rgba(244, 239, 228, 0.5);
+  font-family: var(--notice-copy-font);
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-select-menu button > svg {
+  color: var(--gold);
+}
+
 .top-segmented {
   padding: 3px;
   border: 1px solid rgba(244, 239, 228, 0.09);

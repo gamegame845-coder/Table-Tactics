@@ -11,6 +11,7 @@ import {
   Bell,
   Bot,
   Check,
+  ChevronDown,
   ChevronRight,
   Circle,
   Clock,
@@ -44,6 +45,7 @@ import {
   Wifi,
   X,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import {
   CHALLENGER_LIMIT,
   GRANDMASTER_LIMIT,
@@ -424,59 +426,28 @@ function App() {
         </button>
 
         <div className="top-controls">
-          <div className="segmented top-segmented top-game-segmented" aria-label="게임 선택">
-            <button
-              className={category === "gomoku" ? "active" : ""}
-              onClick={() => setCategory("gomoku")}
-              disabled={selectionLocked}
-            >
-              <Swords size={18} />
-              오목
-            </button>
-            <button
-              className={category === "chess" ? "active" : ""}
-              onClick={() => setCategory("chess")}
-              disabled={selectionLocked}
-            >
-              <Crown size={18} />
-              체스
-            </button>
-            <button
-              className={category === "baduk" ? "active" : ""}
-              onClick={() => setCategory("baduk")}
-              disabled={selectionLocked}
-            >
-              <Circle size={18} />
-              미니 바둑
-            </button>
-          </div>
-
-          <div className="segmented top-segmented top-mode-segmented" aria-label="모드 선택">
-            <button
-              className={mode === "casual" ? "active" : ""}
-              onClick={() => setMode("casual")}
-              disabled={selectionLocked}
-            >
-              <Shield size={18} />
-              일반
-            </button>
-            <button
-              className={mode === "ranked" ? "active" : ""}
-              onClick={() => setMode("ranked")}
-              disabled={selectionLocked}
-            >
-              <Trophy size={18} />
-              랭크
-            </button>
-            <button
-              className={mode === "ai" ? "active" : ""}
-              onClick={() => setMode("ai")}
-              disabled={selectionLocked}
-            >
-              <Bot size={18} />
-              AI
-            </button>
-          </div>
+          <TopNavSelect
+            label="게임 종목"
+            value={category}
+            disabled={selectionLocked}
+            options={[
+              { value: "gomoku", label: "오목", description: "15x15 렌주", icon: <Swords size={18} /> },
+              { value: "chess", label: "체스", description: "FIDE 규정", icon: <Crown size={18} /> },
+              { value: "baduk", label: "미니 바둑", description: "9x9 빠른 승부", icon: <Circle size={18} /> },
+            ]}
+            onChange={(nextValue) => setCategory(nextValue as GameCategory)}
+          />
+          <TopNavSelect
+            label="게임 모드"
+            value={mode}
+            disabled={selectionLocked}
+            options={[
+              { value: "casual", label: "일반", description: "방 선택 입장", icon: <Shield size={18} /> },
+              { value: "ranked", label: "랭크", description: "실시간 매칭", icon: <Trophy size={18} /> },
+              { value: "ai", label: "AI", description: "난이도 선택", icon: <Bot size={18} /> },
+            ]}
+            onChange={(nextValue) => setMode(nextValue as MatchMode)}
+          />
         </div>
 
         <div className="top-auth">
@@ -830,6 +801,112 @@ function App() {
     </div>
   );
 
+}
+
+type TopNavOption = {
+  value: string;
+  label: string;
+  description: string;
+  icon: ReactNode;
+};
+
+function TopNavSelect({
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: TopNavOption[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const selected = options.find((option) => option.value === value) ?? options[0];
+
+  useEffect(() => {
+    if (disabled) {
+      setOpen(false);
+    }
+  }, [disabled]);
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  function chooseOption(option: TopNavOption) {
+    if (disabled) {
+      return;
+    }
+    onChange(option.value);
+    setOpen(false);
+  }
+
+  return (
+    <div className={`top-select ${open ? "open" : ""} ${disabled ? "disabled" : ""}`} ref={rootRef}>
+      <button
+        type="button"
+        className="top-select-trigger"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span className="top-select-icon">{selected.icon}</span>
+        <span className="top-select-copy">
+          <span>{label}</span>
+          <strong>{selected.label}</strong>
+        </span>
+        <ChevronDown className="top-select-chevron" size={17} />
+      </button>
+
+      {open && (
+        <div className="top-select-menu" role="menu" aria-label={label}>
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={option.value === value ? "active" : ""}
+              role="menuitemradio"
+              aria-checked={option.value === value}
+              onClick={() => chooseOption(option)}
+            >
+              <span className="top-select-option-icon">{option.icon}</span>
+              <span className="top-select-option-copy">
+                <strong>{option.label}</strong>
+                <small>{option.description}</small>
+              </span>
+              {option.value === value && <Check size={16} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function isPrivacyPolicyPath() {
