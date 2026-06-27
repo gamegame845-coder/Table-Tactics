@@ -410,7 +410,11 @@
 
 .profile-panel {
   display: grid;
+  align-content: start;
   gap: 12px;
+  box-sizing: border-box;
+  min-height: 318px;
+  width: 100%;
 }
 
 .profile-frame-frame-laurel,

@@ -534,6 +534,7 @@
 
   .profile-panel {
     order: 30;
+    min-height: 0;
   }
 
   .leaderboard-panel {

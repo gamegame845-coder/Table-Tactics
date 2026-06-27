@@ -97,7 +97,7 @@
 
 .lobby-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(340px, 0.75fr);
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 448px);
   align-items: start;
   gap: 18px;
 }
