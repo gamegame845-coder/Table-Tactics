@@ -317,8 +317,8 @@
   }
 
   .top-select {
-    flex-basis: min(236px, 100%);
-    width: min(236px, 100%);
+    flex-basis: min(252px, 100%);
+    width: min(252px, 100%);
   }
 
   .lobby-hero,
@@ -401,8 +401,8 @@
   }
 
   .brand-mark {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
   }
 
   .brand-wordmark {

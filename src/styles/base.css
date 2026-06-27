@@ -159,10 +159,10 @@ body {
   top: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(180px, 260px) minmax(440px, 1fr) minmax(320px, 420px);
+  grid-template-columns: minmax(200px, 288px) minmax(484px, 1fr) minmax(320px, 420px);
   align-items: center;
   gap: 18px;
-  min-height: 78px;
+  min-height: 82px;
   padding: 14px clamp(16px, 3vw, 34px);
   border-bottom: 1px solid var(--line);
   background:
@@ -179,7 +179,7 @@ body {
 .top-auth {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -193,8 +193,8 @@ body {
 
 .top-select {
   position: relative;
-  flex: 0 0 214px;
-  width: 214px;
+  flex: 0 0 232px;
+  width: 232px;
   min-width: 0;
 }
 
@@ -203,10 +203,10 @@ body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
-  min-height: 46px;
-  padding: 6px 10px;
+  min-height: 50px;
+  padding: 7px 11px;
   overflow: hidden;
   border: 1px solid rgba(215, 180, 106, 0.24);
   border-radius: 8px;
@@ -245,8 +245,8 @@ body {
 .top-select-icon,
 .top-select-option-icon {
   display: grid;
-  width: 31px;
-  height: 31px;
+  width: 34px;
+  height: 34px;
   place-items: center;
   border: 1px solid rgba(215, 180, 106, 0.22);
   border-radius: 8px;
@@ -265,7 +265,7 @@ body {
   overflow: hidden;
   color: rgba(244, 239, 228, 0.52);
   font-family: var(--notice-copy-font);
-  font-size: 0.62rem;
+  font-size: 0.65rem;
   font-weight: 850;
   letter-spacing: 0;
   text-overflow: ellipsis;
@@ -275,7 +275,7 @@ body {
 .top-select-copy strong {
   overflow: hidden;
   color: #fff4d8;
-  font-size: 0.9rem;
+  font-size: 0.96rem;
   font-weight: 950;
   text-overflow: ellipsis;
   white-space: nowrap;
