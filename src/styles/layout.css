@@ -19,18 +19,15 @@
   .lobby-main-panel > :is(.room-browser, .ranked-lobby, .ai-practice-panel) {
     grid-column: 1;
     grid-row: 1;
-    align-self: start;
+    align-self: stretch;
+    min-height: var(--lobby-primary-card-height);
   }
 
   .lobby-side-panel > .profile-panel {
     grid-column: 2;
     grid-row: 1;
-    align-self: start;
-  }
-
-  .lobby-grid:has(.room-browser) > .lobby-main-panel > .room-browser,
-  .lobby-grid:has(.room-browser) > .lobby-side-panel > .profile-panel {
     align-self: stretch;
+    min-height: var(--lobby-primary-card-height);
   }
 
   .lobby-main-panel > .rule-panel {
