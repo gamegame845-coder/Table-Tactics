@@ -317,6 +317,7 @@
   }
 
   .top-select {
+    flex-basis: min(236px, 100%);
     width: min(236px, 100%);
   }
 
@@ -434,6 +435,7 @@
   }
 
   .top-select {
+    flex-basis: 100%;
     width: 100%;
   }
 

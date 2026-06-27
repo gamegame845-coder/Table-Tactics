@@ -159,7 +159,7 @@ body {
   top: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(180px, auto) minmax(360px, 1fr) auto;
+  grid-template-columns: minmax(180px, 260px) minmax(440px, 1fr) minmax(320px, 420px);
   align-items: center;
   gap: 18px;
   min-height: 78px;
@@ -193,7 +193,9 @@ body {
 
 .top-select {
   position: relative;
-  width: min(214px, 100%);
+  flex: 0 0 214px;
+  width: 214px;
+  min-width: 0;
 }
 
 .top-select-trigger {
