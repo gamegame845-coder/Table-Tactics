@@ -28,6 +28,19 @@
     align-self: start;
   }
 
+  .lobby-grid:has(.room-browser) > .lobby-main-panel > .room-browser {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: var(--lobby-profile-card-height);
+    min-height: var(--lobby-profile-card-height);
+  }
+
+  .lobby-grid:has(.room-browser) > .lobby-main-panel > .room-browser .room-list.expanded {
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+  }
+
   .lobby-main-panel > .rule-panel {
     grid-column: 1;
     grid-row: 2;
