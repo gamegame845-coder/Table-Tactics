@@ -666,6 +666,13 @@ function resolveStaticPath(url) {
     return path.join(distDir, "index.html");
   }
 
+  if (!path.extname(candidate)) {
+    const directoryIndex = path.join(candidate, "index.html");
+    if (existsSync(directoryIndex)) {
+      return directoryIndex;
+    }
+  }
+
   if (existsSync(candidate)) {
     return candidate;
   }

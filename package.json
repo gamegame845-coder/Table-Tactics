@@ -10,7 +10,7 @@
     "online": "npm run build && node server/index.js",
     "load:test": "node scripts/load-test.mjs",
     "test": "node --test tests/*.test.mjs",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/build-seo-pages.mjs",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
