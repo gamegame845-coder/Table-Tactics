@@ -223,7 +223,8 @@ const UI_TEXT = {
       gameMode: "게임 모드",
       login: "로그인",
       logout: "로그아웃",
-      languageToggle: "영어 버전으로 전환",
+      language: "언어",
+      languageMenu: "언어 선택",
     },
     categories: {
       gomoku: "오목",
@@ -407,7 +408,8 @@ const UI_TEXT = {
       gameMode: "Mode",
       login: "Log in",
       logout: "Log out",
-      languageToggle: "Switch to Korean",
+      language: "Language",
+      languageMenu: "Choose language",
     },
     categories: {
       gomoku: "Gomoku",
@@ -585,6 +587,195 @@ const UI_TEXT = {
   },
 } as const;
 type RecordText = Record<keyof typeof UI_TEXT.ko.records, string>;
+const KO_TEXT: Record<string, string> = {
+  "개인정보처리방침": "Privacy Policy",
+  "개인정보처리방침 닫기": "Close privacy policy",
+  "닫기": "Close",
+  "확인": "Confirm",
+  "취소": "Cancel",
+  "저장": "Save",
+  "삭제": "Delete",
+  "상점": "Shop",
+  "상점 열기": "Open Shop",
+  "상점 닫기": "Close shop",
+  "기본": "Default",
+  "처리 중": "Processing",
+  "장착됨": "Equipped",
+  "사용": "Use",
+  "장착": "Equip",
+  "구매": "Buy",
+  "부족": "Not enough",
+  "로그인 후 상점과 인벤토리를 이용할 수 있습니다.": "Log in to use the shop and inventory.",
+  "상점 정보를 불러오는 중입니다.": "Loading shop information.",
+  "닉네임": "Nickname",
+  "보드, 돌, 체스 말, 프로필 장식과 기능 아이템을 확인합니다.": "Browse board, stone, chess piece, profile frame, and utility items.",
+  "대국 보상으로 모아 꾸미기 아이템을 구매합니다.": "Use match rewards to purchase collection items.",
+  "닉네임 설정이 필요합니다": "Nickname setup required",
+  "로그인 제공자에서 가져온 닉네임이 이미 사용 중이거나 비어 있습니다. 대국 전에 사용할 고유 닉네임을 정해주세요.": "The nickname from your login provider is already taken or empty. Choose a unique nickname before playing.",
+  "계정을 탈퇴하시겠습니까?": "Delete your account?",
+  "로그인 연결, 랭크 정보, 친구, 쪽지, 채팅 기록이 삭제됩니다. 완료된 대국 기록은 운영 기록 보존을 위해 익명 처리될 수 있습니다.": "Login links, rank data, friends, messages, and chat records will be deleted. Completed match records may be anonymized for operational records.",
+  "확인을 위해 현재 닉네임을 입력하세요": "Enter your current nickname to confirm",
+  "대국 중에는 탈퇴할 수 없습니다. 대국 종료 후 다시 시도하세요.": "You cannot delete your account during a match. Try again after the match ends.",
+  "탈퇴": "Delete account",
+  "전적": "Record",
+  "전적 요약": "Record summary",
+  "티어 진행도": "Tier progress",
+  "프로필 검색": "Profile Search",
+  "플레이어 찾기": "Find Player",
+  "닉네임 2글자 이상": "At least 2 nickname characters",
+  "로그인 후 프로필을 검색할 수 있습니다.": "Log in to search profiles.",
+  "검색 중입니다.": "Searching.",
+  "검색 결과가 없습니다.": "No results found.",
+  "닉네임을 입력하세요.": "Enter a nickname.",
+  "프로필": "Profile",
+  "승률": "Win rate",
+  "친구 목록": "Friends",
+  "친구 목록 닫기": "Close friends",
+  "친구 목록을 불러오는 중입니다.": "Loading friends.",
+  "친구 목록을 불러오지 못했습니다.": "Could not load friends.",
+  "친구를 삭제하지 못했습니다.": "Could not remove friend.",
+  "아직 친구가 없습니다.": "No friends yet.",
+  "친구 삭제": "Remove Friend",
+  "쪽지": "Message",
+  "쪽지를 보냈습니다.": "Message sent.",
+  "쪽지를 보내지 못했습니다.": "Could not send message.",
+  "쪽지 내용을 입력하세요.": "Write a message.",
+  "보내기": "Send",
+  "신고 분야를 하나 이상 선택해주세요.": "Select at least one report reason.",
+  "신고를 접수하지 못했습니다.": "Could not submit the report.",
+  "신고 창 닫기": "Close report dialog",
+  "신고 분야 선택": "Select report reasons",
+  "신고 완료": "Submit Report",
+  "활동 확인": "Open activity",
+  "활동": "Activity",
+  "활동 종류": "Activity type",
+  "전체": "All",
+  "친구 요청": "Friend Requests",
+  "읽지 않은 쪽지": "Unread Messages",
+  "새 활동이 없습니다.": "No new activity.",
+  "아직 주고받은 쪽지가 없습니다.": "No messages yet.",
+  "쪽지함 열기": "Open Mailbox",
+  "새 친구 요청이 없습니다.": "No new friend requests.",
+  "수락": "Accept",
+  "친구": "Friends",
+  "요청 보냄": "Requested",
+  "요청 수락": "Accept",
+  "친구 추가": "Add Friend",
+  "친구가 되었습니다.": "You are now friends.",
+  "친구 요청을 보냈습니다.": "Friend request sent.",
+  "친구 요청을 확인했습니다.": "Friend request accepted.",
+  "친구 상태가 업데이트되었습니다.": "Friend status updated.",
+  "기타": "Other",
+  "쪽지함": "Mailbox",
+  "쪽지함 닫기": "Close mailbox",
+  "로그인 후 쪽지를 사용할 수 있습니다.": "Log in to use messages.",
+  "쪽지 답장": "Reply to message",
+  "답장": "Reply",
+  "보냄": "Sent",
+  "받음": "Received",
+  "공용 채팅": "Lobby Chat",
+  "아직 로비 메시지가 없습니다.": "No lobby messages yet.",
+  "로비에 메시지 보내기": "Send a lobby message",
+  "로그인이 필요합니다": "Login required",
+  "로비 채팅 보내기": "Send lobby chat",
+  "1대1 채팅": "1:1 Chat",
+  "상대와 첫 메시지를 나눠보세요.": "Send the first message to your opponent.",
+  "관전 중에는 1대1 채팅 제한": "1:1 chat is limited while spectating",
+  "대국 중에만 채팅 가능": "Chat is available only during a match",
+  "상대에게 메시지 보내기": "Message your opponent",
+  "대국 채팅 보내기": "Send match chat",
+  "관전 중인 유저 없음": "No spectators",
+  "일반전만 관전 인원이 표시됩니다.": "Spectators are shown only for casual games.",
+  "색상별 플레이어 정보": "Players by side",
+  "대기 중": "Waiting",
+  "블랙": "Black",
+  "화이트": "White",
+  "흑": "Black",
+  "백": "White",
+  "내 차례": "My turn",
+  "상대 차례": "Opponent turn",
+  "AI가 수를 고르는 중": "AI is choosing a move",
+  "관전 중 · 착수와 1대1 채팅은 제한됩니다.": "Spectating · moves and 1:1 chat are limited.",
+  "체크 상태입니다.": "Check.",
+  "일반 대국은 랭크 변동 없이 진행됩니다.": "Casual matches do not affect rank.",
+  "일반 대국은 랭크 변화 없이 진행됩니다.": "Casual matches do not affect rank.",
+  "로비로 돌아가기": "Return to Lobby",
+  "관전 나가기": "Leave Spectating",
+  "기권": "Resign",
+  "패스": "Pass",
+  "수순": "Move List",
+  "기보": "Notation",
+  "첫 수를 기다리는 중": "Waiting for the first move",
+  "포획": "Captures",
+  "덤": "Komi",
+  "없음": "None",
+  "대국 종료": "Match Ended",
+  "승리": "Victory",
+  "패배": "Defeat",
+  "무승부": "Draw",
+  "랭크 대국 결과": "Ranked Match Result",
+  "AI 대국 결과": "AI Match Result",
+  "일반 대국 결과": "Casual Match Result",
+  "계속 보기": "Keep Watching",
+  "재접속 중": "Reconnecting",
+  "대국을 복구하고 있습니다": "Restoring match",
+  "일시적으로 연결이 끊겼습니다. 대국 화면을 유지한 채 서버와 다시 연결을 시도합니다.": "Connection was interrupted. Keep this screen open while the server reconnects.",
+  "일반전은 LP 변동이 없습니다.": "Casual matches do not change LP.",
+  "LP 정산 정보를 확인 중입니다.": "Checking LP settlement.",
+  "획득": "gained",
+  "감소": "lost",
+  "변동 없음": "unchanged",
+  "내 제한 시간": "My turn timer",
+  "상대 제한 시간": "Opponent timer",
+  "대국 진행 시간": "Match duration",
+  "무승부 제의": "Offer Draw",
+  "제의 취소": "Cancel Offer",
+  "무승부 제의 응답": "Draw offer response",
+  "거절": "Decline",
+  "프로모션 선택": "Choose promotion",
+  "화이트가 잡은 기물": "Captured by White",
+  "블랙이 잡은 기물": "Captured by Black",
+  "부정행위": "Cheating",
+  "엔진, 외부 프로그램, 대리 플레이 의심": "Engine, external program, or account sharing suspicion",
+  "욕설 및 비매너": "Abuse or Unsportsmanlike Conduct",
+  "채팅, 쪽지, 프로필을 통한 모욕 행위": "Insults through chat, messages, or profiles",
+  "고의 지연": "Intentional Stalling",
+  "시간 끌기, 비정상 종료 반복, 대국 방해": "Time wasting, repeated disconnects, or match disruption",
+  "버그 악용": "Exploit Abuse",
+  "규칙, 매칭, 점수 구조의 취약점 악용": "Abusing rule, matchmaking, or scoring flaws",
+  "랭킹 조작": "Rank Manipulation",
+  "어뷰징, 승부 조작, 부계정 의심": "Boosting, match fixing, or suspicious alternate accounts",
+  "온라인 서버에 연결되어 있지 않습니다.": "Not connected to the online server.",
+  "서버 메시지를 읽지 못했습니다.": "Could not read the server message.",
+  "온라인 요청을 처리하지 못했습니다.": "Could not process the online request.",
+  "대국 서버 연결이 끊겨 재접속 중입니다. 잠시만 기다려주세요.": "Match server disconnected. Reconnecting now.",
+  "재접속 유예 시간이 지나 로비로 돌아왔습니다.": "Reconnect grace period ended. Returned to the lobby.",
+  "온라인 서버 연결을 확인하세요.": "Check the online server connection.",
+  "요청을 처리하지 못했습니다.": "Could not process the request.",
+  "닉네임을 저장하지 못했습니다.": "Could not save nickname.",
+  "탈퇴를 처리하지 못했습니다.": "Could not delete account.",
+  "로그인 후 이용할 수 있습니다.": "Log in to continue.",
+  "일반전은 방 목록에서 열린 방을 선택하거나 방을 만들어 진행하세요.": "For casual matches, choose an open room or create one.",
+  "AI 연습은 일반/랭크 매칭과 분리된 별도 모드입니다.": "AI practice is separate from casual and ranked matchmaking.",
+  "신고가 접수되었습니다.": "Report submitted.",
+  "신고 분야": "Report reasons",
+  "차단되었습니다. 이후 해당 유저와 매칭되지 않습니다.": "Blocked. You will no longer be matched with this user.",
+  "차단하지 못했습니다.": "Could not block user.",
+  "차단을 해제하지 못했습니다.": "Could not unblock user.",
+  "차단을 해제했습니다.": "User unblocked.",
+  "친구 요청을 보내지 못했습니다.": "Could not send friend request.",
+  "친구 목록에서 삭제했습니다.": "Removed from friends.",
+  "아이템을 구매했습니다.": "Item purchased.",
+  "아이템을 구매하지 못했습니다.": "Could not purchase item.",
+  "아이템을 장착했습니다.": "Item equipped.",
+  "아이템을 장착하지 못했습니다.": "Could not equip item.",
+  "아이템을 사용했습니다.": "Item used.",
+  "아이템을 사용하지 못했습니다.": "Could not use item.",
+  "프로필을 검색하지 못했습니다.": "Could not search profiles.",
+  "프로필을 불러오지 못했습니다.": "Could not load profile.",
+  "진행 중인 대국에서만 채팅할 수 있습니다.": "Chat is available only during an active match.",
+  "관전 중에는 1대1 채팅을 사용할 수 없습니다.": "1:1 chat is not available while spectating.",
+};
 
 const EMPTY_CASUAL_ROOMS: CasualRooms = {
   gomoku: [],
@@ -640,6 +831,147 @@ function useUiText() {
   return UI_TEXT[useLocale()];
 }
 
+function translateKo(locale: Locale, text: string) {
+  return locale === "en" ? KO_TEXT[text] ?? text : text;
+}
+
+function useKoText() {
+  const locale = useLocale();
+  return useCallback((text: string) => translateKo(locale, text), [locale]);
+}
+
+function formatPlayerLabel(color: PlayerColor, locale: Locale) {
+  return locale === "en" ? (color === "black" ? "Black" : "White") : formatPlayer(color);
+}
+
+function formatChessTurnLabel(color: Color, locale: Locale) {
+  return locale === "en" ? (color === "w" ? "White" : "Black") : formatChessTurn(color);
+}
+
+function getAiDifficultyDisplay(difficulty: AiDifficultyId, locale: Locale) {
+  if (locale === "en") {
+    if (difficulty === "beginner") {
+      return "Beginner";
+    }
+    if (difficulty === "hard") {
+      return "Hard";
+    }
+    return "Normal";
+  }
+  return getAiDifficultyLabel(difficulty);
+}
+
+function formatPlayerTurnTitle(color: PlayerColor, locale: Locale) {
+  return locale === "en" ? `${formatPlayerLabel(color, locale)} to move` : `${formatPlayer(color)} 차례`;
+}
+
+function formatChessTurnTitle(color: Color, locale: Locale) {
+  return locale === "en" ? `${formatChessTurnLabel(color, locale)} to move` : `${formatChessTurn(color)} 차례`;
+}
+
+function formatSideStatus(side: PlayerColor, status: string, locale: Locale) {
+  if (locale === "en") {
+    return `${formatPlayerLabel(side, locale)} side · ${status}`;
+  }
+  return `${formatPlayer(side)} 진영 · ${status}`;
+}
+
+function formatRankedSideStatus(side: PlayerColor, locale: Locale) {
+  return locale === "en"
+    ? `${formatPlayerLabel(side, locale)} side is used for ranked results.`
+    : `${formatPlayer(side)} 기준으로 랭크가 반영됩니다.`;
+}
+
+function createResignationResult(winner: PlayerColor, resigning: PlayerColor, locale: Locale): MatchResult {
+  return {
+    winner,
+    title:
+      locale === "en"
+        ? `${formatPlayerLabel(winner, locale)} wins by resignation`
+        : `${formatPlayer(winner)} 기권승`,
+    detail:
+      locale === "en"
+        ? `${formatPlayerLabel(resigning, locale)} resigned.`
+        : `${formatPlayer(resigning)}이 기권했습니다.`,
+  };
+}
+
+function translateMatchResultText(locale: Locale, text: string) {
+  if (locale !== "en") {
+    return text;
+  }
+
+  const exact: Record<string, string> = {
+    "흑 승리": "Black wins",
+    "백 승리": "White wins",
+    "흑 승": "Black wins",
+    "백 승": "White wins",
+    "무승부": "Draw",
+    "합의 무승부": "Agreed draw",
+    "스테일메이트": "Stalemate",
+    "3회 반복 무승부": "Threefold repetition draw",
+    "기물 부족 무승부": "Insufficient material draw",
+    "50수 규칙 무승부": "Fifty-move rule draw",
+    "정확한 5목을 완성했습니다.": "An exact five-in-a-row was completed.",
+    "5목 이상을 완성했습니다.": "Five or more stones in a row were completed.",
+    "보드가 모두 채워졌습니다.": "The board is full.",
+    "킹이 합법적으로 벗어날 수 없습니다.": "The king has no legal escape.",
+    "둘 수 있는 합법수가 없습니다.": "There are no legal moves.",
+    "동일 포지션이 세 번 반복되었습니다.": "The same position occurred three times.",
+    "체크메이트를 만들 수 없습니다.": "Checkmate is no longer possible.",
+    "폰 이동이나 포획 없이 50수가 진행되었습니다.": "Fifty moves passed without a pawn move or capture.",
+    "체스 규정상 무승부 포지션입니다.": "This is a drawn position under chess rules.",
+    "양측이 무승부에 합의했습니다.": "Both players agreed to a draw.",
+  };
+
+  if (exact[text]) {
+    return exact[text];
+  }
+
+  const sidePattern = "(흑|백)";
+  const sideName = (side: string) => (side === "흑" ? "Black" : "White");
+  const resignationTitle = text.match(new RegExp(`^${sidePattern} 기권승$`));
+  if (resignationTitle) {
+    return `${sideName(resignationTitle[1])} wins by resignation`;
+  }
+  const timeTitle = text.match(new RegExp(`^${sidePattern} 시간승$`));
+  if (timeTitle) {
+    return `${sideName(timeTitle[1])} wins on time`;
+  }
+  const disconnectTitle = text.match(new RegExp(`^${sidePattern} 연결승$`));
+  if (disconnectTitle) {
+    return `${sideName(disconnectTitle[1])} wins by disconnection`;
+  }
+  const resigned = text.match(new RegExp(`^${sidePattern}이 기권했습니다\\.$`));
+  if (resigned) {
+    return `${sideName(resigned[1])} resigned.`;
+  }
+  const timedOut = text.match(new RegExp(`^${sidePattern}의 제한 시간이 초과되었습니다\\.$`));
+  if (timedOut) {
+    return `${sideName(timedOut[1])}'s timer expired.`;
+  }
+  const disconnected = text.match(new RegExp(`^${sidePattern}의 연결이 끊어졌습니다\\.$`));
+  if (disconnected) {
+    return `${sideName(disconnected[1])} disconnected.`;
+  }
+  const badukScore = text.match(/^영역 집계 결과 흑 ([0-9.]+)집, 백 ([0-9.]+)집입니다\.$/);
+  if (badukScore) {
+    return `Territory scoring: Black ${badukScore[1]} points, White ${badukScore[2]} points.`;
+  }
+  return text;
+}
+
+function localizeMatchResult(result: MatchResult, locale: Locale): MatchResult {
+  if (locale === "ko") {
+    return result;
+  }
+  return {
+    ...result,
+    title: translateMatchResultText(locale, result.title),
+    detail: translateMatchResultText(locale, result.detail),
+  };
+}
+
 function App() {
   const [locale, setLocale] = useState<Locale>(readInitialLocale);
   const [category, setCategory] = useState<GameCategory>("gomoku");
@@ -654,7 +986,7 @@ function App() {
   const [accountDeleteOpen, setAccountDeleteOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(() => isPrivacyPolicyPath());
   const [activeAiMatch, setActiveAiMatch] = useState<AiMatchConfig | null>(null);
-  const online = useOnlineClient();
+  const online = useOnlineClient(locale);
   useSiteAudioUnlock();
 
   useEffect(() => {
@@ -684,7 +1016,7 @@ function App() {
   const cutlines = serverSnapshot?.cutlines ?? getDefaultCutlines();
   const distribution = serverSnapshot?.distribution ?? getEmptyDistribution();
   const currentTier = currentEntry.tier;
-  const rankTarget = getRankTarget(currentEntry);
+  const rankTarget = getRankTarget(currentEntry, locale);
   const progress = getTierProgress(currentEntry);
   const totalMatches = currentRecord.wins + currentRecord.draws + currentRecord.losses;
   const activeOnlineRoom = online.room;
@@ -738,18 +1070,21 @@ function App() {
   }
 
   async function submitReport(target: ReportTarget, reasons: ReportReasonId[]) {
-    const reasonLabels = reasons.map(getReportReasonLabel).join(", ");
+    const reasonLabels = reasons.map((reason) => getReportReasonLabel(reason, locale)).join(", ");
     await online.reportUser(
       target.id,
       target.matchId,
       reasons,
-      `${target.nickname} 신고 분야: ${reasonLabels}`,
+      locale === "en" ? `${target.nickname} report reasons: ${reasonLabels}` : `${target.nickname} 신고 분야: ${reasonLabels}`,
     );
     setReportTarget(null);
     setModerationNotice({
       tone: "report",
-      title: "신고 완료",
-      detail: `${target.nickname}님의 신고가 접수되었습니다. 운영 기준에 따라 검토됩니다.`,
+      title: locale === "en" ? "Report Submitted" : "신고 완료",
+      detail:
+        locale === "en"
+          ? `The report for ${target.nickname} has been submitted and will be reviewed.`
+          : `${target.nickname}님의 신고가 접수되었습니다. 운영 기준에 따라 검토됩니다.`,
     });
   }
 
@@ -757,8 +1092,11 @@ function App() {
     await online.blockUser(target.id);
     setModerationNotice({
       tone: "block",
-      title: "차단되었습니다",
-      detail: `${target.nickname}님과의 매칭 및 상호작용이 제한됩니다.`,
+      title: locale === "en" ? "Blocked" : "차단되었습니다",
+      detail:
+        locale === "en"
+          ? `Matchmaking and interactions with ${target.nickname} are now limited.`
+          : `${target.nickname}님과의 매칭 및 상호작용이 제한됩니다.`,
     });
   }
 
@@ -855,7 +1193,7 @@ function App() {
         </div>
 
         <div className="top-auth">
-          <LanguageToggle locale={locale} onChange={setLocale} />
+          <LanguageSelector locale={locale} onChange={setLocale} />
           <span className={`connection-dot ${online.connected ? "on" : ""}`}>
             <Wifi size={15} />
             {online.onlineCount}
@@ -912,7 +1250,7 @@ function App() {
                 <div className="moderation-actions compact">
                   <button className="social-action" onClick={() => openProfile(activeOpponent.id)}>
                     <UserRound size={15} />
-                    프로필
+                    {text.profile.section}
                   </button>
                   <FriendActionButton
                     online={online}
@@ -936,7 +1274,7 @@ function App() {
                     }
                   >
                     <ShieldAlert size={15} />
-                    신고
+                    {text.profile.report}
                   </button>
                   <button
                     onClick={() =>
@@ -944,7 +1282,7 @@ function App() {
                     }
                   >
                     <Shield size={15} />
-                    차단
+                    {text.profile.block}
                   </button>
                 </div>
               )}
@@ -1315,26 +1653,80 @@ function TopNavSelect({
   );
 }
 
-function LanguageToggle({
+function LanguageSelector({
   locale,
   onChange,
 }: {
   locale: Locale;
   onChange: (locale: Locale) => void;
 }) {
-  const nextLocale: Locale = locale === "ko" ? "en" : "ko";
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const text = UI_TEXT[locale];
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  function chooseLocale(nextLocale: Locale) {
+    onChange(nextLocale);
+    setOpen(false);
+  }
+
   return (
-    <button
-      type="button"
-      className="language-toggle"
-      onClick={() => onChange(nextLocale)}
-      aria-label={text.nav.languageToggle}
-      title={text.nav.languageToggle}
-    >
-      <Languages size={15} />
-      <span>{nextLocale.toUpperCase()}</span>
-    </button>
+    <div className={`language-menu ${open ? "open" : ""}`} ref={rootRef}>
+      <button
+        type="button"
+        className="language-trigger"
+        onClick={() => setOpen((current) => !current)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={text.nav.languageMenu}
+        title={text.nav.languageMenu}
+      >
+        <Languages size={15} />
+        <span>{locale.toUpperCase()}</span>
+        <ChevronDown size={13} />
+      </button>
+      {open && (
+        <div className="language-popover" role="menu" aria-label={text.nav.languageMenu}>
+          {LOCALES.map((option) => (
+            <button
+              key={option}
+              type="button"
+              className={option === locale ? "active" : ""}
+              role="menuitemradio"
+              aria-checked={option === locale}
+              onClick={() => chooseLocale(option)}
+            >
+              <span>{option === "ko" ? (locale === "en" ? "Korean" : "한국어") : "English"}</span>
+              {option === locale && <Check size={14} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1402,6 +1794,7 @@ function localeCountLabel(count: number, label: string) {
 }
 
 function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
+  const t = useKoText();
   return (
     <footer className="site-footer">
       <div>
@@ -1417,7 +1810,7 @@ function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
             onOpenPrivacy();
           }}
         >
-          개인정보처리방침
+          {t("개인정보처리방침")}
         </a>
       </div>
     </footer>
@@ -1425,6 +1818,8 @@ function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
 }
 
 function PrivacyPolicyDialog({ onClose }: { onClose: () => void }) {
+  const locale = useLocale();
+  const t = useKoText();
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -1444,80 +1839,140 @@ function PrivacyPolicyDialog({ onClose }: { onClose: () => void }) {
         aria-labelledby="privacy-title"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <button type="button" className="privacy-close" onClick={onClose} aria-label="개인정보처리방침 닫기">
+        <button type="button" className="privacy-close" onClick={onClose} aria-label={t("개인정보처리방침 닫기")}>
           <X size={18} />
         </button>
         <div className="privacy-heading">
           <span>Table Tactics</span>
-          <h2 id="privacy-title">개인정보처리방침</h2>
-          <p>시행일: 2026년 6월 21일</p>
+          <h2 id="privacy-title">{t("개인정보처리방침")}</h2>
+          <p>{locale === "en" ? "Effective date: June 21, 2026" : "시행일: 2026년 6월 21일"}</p>
         </div>
 
         <div className="privacy-body">
-          <section>
-            <h3>1. 처리하는 개인정보 항목</h3>
-            <p>
-              Table Tactics는 로그인과 온라인 대국 제공을 위해 OAuth 제공자 식별자, 닉네임,
-              서비스 내부 회원 ID, 세션 쿠키, 랭크/LP/승무패/연승 기록, 대국 기록, 신고/차단/친구요청,
-              로비 채팅, 대국 채팅, 쪽지 내용을 처리합니다.
-            </p>
-            <p>
-              서비스 보안과 오남용 방지를 위해 접속 IP, 접속 시각, 브라우저 정보, 요청 기록이 일시적으로
-              처리될 수 있습니다.
-            </p>
-          </section>
-
-          <section>
-            <h3>2. 개인정보 처리 목적</h3>
-            <p>
-              회원 식별, 로그인 유지, 온라인 대국 매칭, 랭킹 산정, 프로필 표시, 채팅/쪽지/친구 기능 제공,
-              부정행위 신고 및 차단 정책 운영, 비정상 접속과 서비스 남용 방지를 위해 개인정보를 처리합니다.
-            </p>
-          </section>
-
-          <section>
-            <h3>3. 보유 및 이용 기간</h3>
-            <p>
-              회원 정보와 랭크 기록은 서비스 이용 기간 동안 보관합니다. 로비 채팅은 최근 80건, 쪽지는 최근
-              500건 범위로 보관되며, 신고/차단/대국 기록은 분쟁 대응과 서비스 안정성 유지를 위해 필요한
-              기간 동안 보관할 수 있습니다.
-            </p>
-          </section>
-
-          <section>
-            <h3>4. 외부 서비스 및 제3자 제공</h3>
-            <p>
-              Table Tactics는 로그인 처리를 위해 카카오, Discord, Google OAuth를 사용할 수 있습니다.
-              각 제공자는 로그인 인증 과정에서 자체 정책에 따라 정보를 처리합니다. 법령상 요구가 있거나
-              이용자의 동의가 있는 경우를 제외하고 개인정보를 임의로 제3자에게 판매하거나 제공하지 않습니다.
-            </p>
-          </section>
-
-          <section>
-            <h3>5. 개인정보의 안전성 확보 조치</h3>
-            <p>
-              세션 쿠키는 HttpOnly와 SameSite 속성을 사용하며, 운영 환경에서는 HTTPS와 Secure 쿠키를
-              사용합니다. 서버는 Origin 검증, 요청 빈도 제한, WebSocket 연결 제한, 차단 관계 반영,
-              데이터베이스 접근 제한을 통해 개인정보와 대국 환경을 보호합니다.
-            </p>
-          </section>
-
-          <section>
-            <h3>6. 이용자의 권리</h3>
-            <p>
-              이용자는 본인 프로필 확인, 닉네임 변경, 차단 해제, 쪽지 및 친구 요청 관리, 개인정보 처리 관련
-              문의를 할 수 있습니다. 개인정보 열람, 정정, 삭제 또는 처리 정지 요청은 아래 문의 창구로
-              요청할 수 있습니다.
-            </p>
-          </section>
-
-          <section>
-            <h3>7. 문의 및 개인정보 보호 담당</h3>
-            <p>
-              개인정보 처리 관련 문의, 신고, 삭제 요청은 Discord <strong>@thilde_7</strong>로 연락해 주세요.
-              요청 내용 확인을 위해 본인 계정 식별이 필요한 경우 추가 정보를 요청할 수 있습니다.
-            </p>
-          </section>
+          {locale === "en" ? (
+            <>
+              <section>
+                <h3>1. Personal Information We Process</h3>
+                <p>
+                  Table Tactics processes OAuth provider identifiers, nicknames, internal member IDs,
+                  session cookies, rank/LP/win-draw-loss/streak records, match records, reports, blocks,
+                  friend requests, lobby chat, match chat, and direct messages to provide login and online play.
+                </p>
+                <p>
+                  For service security and abuse prevention, IP address, access time, browser information,
+                  and request logs may be processed temporarily.
+                </p>
+              </section>
+              <section>
+                <h3>2. Purpose of Processing</h3>
+                <p>
+                  Data is processed for member identification, session maintenance, matchmaking, rankings,
+                  profile display, chat, messages, friends, reports, block policy enforcement, abnormal access
+                  prevention, and service abuse prevention.
+                </p>
+              </section>
+              <section>
+                <h3>3. Retention Period</h3>
+                <p>
+                  Member and rank records are retained while the service is used. Lobby chat keeps recent
+                  messages, direct messages are retained within operational limits, and reports, blocks, and
+                  match records may be kept as needed for dispute response and service stability.
+                </p>
+              </section>
+              <section>
+                <h3>4. External Services and Third Parties</h3>
+                <p>
+                  Table Tactics may use Kakao, Discord, and Google OAuth for login. Each provider handles
+                  authentication data under its own policy. Personal information is not sold or provided to
+                  third parties unless required by law or with user consent.
+                </p>
+              </section>
+              <section>
+                <h3>5. Security Measures</h3>
+                <p>
+                  Session cookies use HttpOnly and SameSite attributes, with HTTPS and Secure cookies in
+                  production. The server protects personal data and matches through Origin validation, rate
+                  limiting, WebSocket limits, block relationship enforcement, and database access controls.
+                </p>
+              </section>
+              <section>
+                <h3>6. User Rights</h3>
+                <p>
+                  Users may view profiles, change nicknames, unblock users, manage messages and friend
+                  requests, and ask privacy-related questions. Requests for access, correction, deletion, or
+                  suspension of processing can be made through the contact below.
+                </p>
+              </section>
+              <section>
+                <h3>7. Contact</h3>
+                <p>
+                  For privacy questions, reports, or deletion requests, contact Discord <strong>@thilde_7</strong>.
+                  Additional account verification may be requested to confirm the request.
+                </p>
+              </section>
+            </>
+          ) : (
+            <>
+              <section>
+                <h3>1. 처리하는 개인정보 항목</h3>
+                <p>
+                  Table Tactics는 로그인과 온라인 대국 제공을 위해 OAuth 제공자 식별자, 닉네임,
+                  서비스 내부 회원 ID, 세션 쿠키, 랭크/LP/승무패/연승 기록, 대국 기록, 신고/차단/친구요청,
+                  로비 채팅, 대국 채팅, 쪽지 내용을 처리합니다.
+                </p>
+                <p>
+                  서비스 보안과 오남용 방지를 위해 접속 IP, 접속 시각, 브라우저 정보, 요청 기록이 일시적으로
+                  처리될 수 있습니다.
+                </p>
+              </section>
+              <section>
+                <h3>2. 개인정보 처리 목적</h3>
+                <p>
+                  회원 식별, 로그인 유지, 온라인 대국 매칭, 랭킹 산정, 프로필 표시, 채팅/쪽지/친구 기능 제공,
+                  부정행위 신고 및 차단 정책 운영, 비정상 접속과 서비스 남용 방지를 위해 개인정보를 처리합니다.
+                </p>
+              </section>
+              <section>
+                <h3>3. 보유 및 이용 기간</h3>
+                <p>
+                  회원 정보와 랭크 기록은 서비스 이용 기간 동안 보관합니다. 로비 채팅은 최근 80건, 쪽지는 최근
+                  500건 범위로 보관되며, 신고/차단/대국 기록은 분쟁 대응과 서비스 안정성 유지를 위해 필요한
+                  기간 동안 보관할 수 있습니다.
+                </p>
+              </section>
+              <section>
+                <h3>4. 외부 서비스 및 제3자 제공</h3>
+                <p>
+                  Table Tactics는 로그인 처리를 위해 카카오, Discord, Google OAuth를 사용할 수 있습니다.
+                  각 제공자는 로그인 인증 과정에서 자체 정책에 따라 정보를 처리합니다. 법령상 요구가 있거나
+                  이용자의 동의가 있는 경우를 제외하고 개인정보를 임의로 제3자에게 판매하거나 제공하지 않습니다.
+                </p>
+              </section>
+              <section>
+                <h3>5. 개인정보의 안전성 확보 조치</h3>
+                <p>
+                  세션 쿠키는 HttpOnly와 SameSite 속성을 사용하며, 운영 환경에서는 HTTPS와 Secure 쿠키를
+                  사용합니다. 서버는 Origin 검증, 요청 빈도 제한, WebSocket 연결 제한, 차단 관계 반영,
+                  데이터베이스 접근 제한을 통해 개인정보와 대국 환경을 보호합니다.
+                </p>
+              </section>
+              <section>
+                <h3>6. 이용자의 권리</h3>
+                <p>
+                  이용자는 본인 프로필 확인, 닉네임 변경, 차단 해제, 쪽지 및 친구 요청 관리, 개인정보 처리 관련
+                  문의를 할 수 있습니다. 개인정보 열람, 정정, 삭제 또는 처리 정지 요청은 아래 문의 창구로
+                  요청할 수 있습니다.
+                </p>
+              </section>
+              <section>
+                <h3>7. 문의 및 개인정보 보호 담당</h3>
+                <p>
+                  개인정보 처리 관련 문의, 신고, 삭제 요청은 Discord <strong>@thilde_7</strong>로 연락해 주세요.
+                  요청 내용 확인을 위해 본인 계정 식별이 필요한 경우 추가 정보를 요청할 수 있습니다.
+                </p>
+              </section>
+            </>
+          )}
         </div>
       </section>
     </div>
@@ -1734,12 +2189,15 @@ function PromotionNotice({
   onDismiss: () => void;
 }) {
   const locale = useLocale();
+  const t = useKoText();
   const isDemotion = notice.direction === "demotion";
   const Icon = isDemotion ? ShieldAlert : Trophy;
-  const title = isDemotion ? `${notice.toTier.name} 강등` : `${notice.toTier.name} 승급`;
+  const title = isDemotion
+    ? locale === "en" ? `Demoted to ${notice.toTier.name}` : `${notice.toTier.name} 강등`
+    : locale === "en" ? `Promoted to ${notice.toTier.name}` : `${notice.toTier.name} 승급`;
   const detail = isDemotion
-    ? `${notice.fromTier.name}에서 ${notice.toTier.name}로 내려갔습니다.`
-    : `${notice.fromTier.name}에서 ${notice.toTier.name}로 올라갔습니다.`;
+    ? locale === "en" ? `Moved down from ${notice.fromTier.name} to ${notice.toTier.name}.` : `${notice.fromTier.name}에서 ${notice.toTier.name}로 내려갔습니다.`
+    : locale === "en" ? `Moved up from ${notice.fromTier.name} to ${notice.toTier.name}.` : `${notice.fromTier.name}에서 ${notice.toTier.name}로 올라갔습니다.`;
 
   return (
     <div className="notice-modal-backdrop rank-change-backdrop" role="dialog" aria-modal="true">
@@ -1755,7 +2213,7 @@ function PromotionNotice({
           <strong>{title}</strong>
           <p>
             {detail} {notice.previousLp} → {notice.lp} {POINT_LABEL}
-            {notice.rank ? ` · 현재 #${notice.rank}` : ""}
+            {notice.rank ? (locale === "en" ? ` · Current #${notice.rank}` : ` · 현재 #${notice.rank}`) : ""}
           </p>
         </div>
         <button className="rank-change-confirm" onClick={onDismiss}>
@@ -1775,6 +2233,7 @@ function PlacementNoticeModal({
   onDismiss: () => void;
 }) {
   const locale = useLocale();
+  const t = useKoText();
   const soundPlayedRef = useRef(false);
 
   useEffect(() => {
@@ -1797,33 +2256,35 @@ function PlacementNoticeModal({
         </div>
         <div>
           <span>{getCategoryRankLabel(notice.category, locale)} {locale === "en" ? "Placement" : "배치"}</span>
-          <strong>{notice.tier.name} 배치 완료</strong>
+          <strong>{locale === "en" ? `${notice.tier.name} Placement Complete` : `${notice.tier.name} 배치 완료`}</strong>
           <p>
-            6게임 배치 평가 결과 {notice.lp} {POINT_LABEL}로 {notice.tier.name} 티어에 배치되었습니다.
-            {notice.rank ? ` 현재 #${notice.rank}` : ""}
+            {locale === "en"
+              ? `After 6 placement matches, you placed into ${notice.tier.name} at ${notice.lp} ${POINT_LABEL}.`
+              : `6게임 배치 평가 결과 ${notice.lp} ${POINT_LABEL}로 ${notice.tier.name} 티어에 배치되었습니다.`}
+            {notice.rank ? (locale === "en" ? ` Current #${notice.rank}` : ` 현재 #${notice.rank}`) : ""}
           </p>
         </div>
         <div className="placement-result-grid">
           <div>
-            <span>전적</span>
+            <span>{t("전적")}</span>
             <strong>{formatPlacementRecord(notice.placement)}</strong>
           </div>
           <div>
-            <span>승률</span>
+            <span>{t("승률")}</span>
             <strong>{winRate}%</strong>
           </div>
           <div>
-            <span>빠른 승리 보정</span>
+            <span>{locale === "en" ? "Fast win bonus" : "빠른 승리 보정"}</span>
             <strong>{notice.placement.moveScore >= 0 ? "+" : ""}{notice.placement.moveScore}</strong>
           </div>
           <div>
-            <span>상대 티어 보너스</span>
+            <span>{locale === "en" ? "Opponent tier bonus" : "상대 티어 보너스"}</span>
             <strong>+{notice.placement.opponentScore}</strong>
           </div>
         </div>
         <button className="rank-change-confirm" onClick={onDismiss}>
           <Check size={16} />
-          확인
+          {t("확인")}
         </button>
       </section>
     </div>
@@ -1997,6 +2458,7 @@ function RankedMatchPanel({
 }) {
   const locale = useLocale();
   const text = useUiText();
+  const t = useKoText();
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
   const projectedTier = placement ? getPlacementProjectedTier(placement) : null;
@@ -2175,6 +2637,7 @@ function ProfilePanel({
 }) {
   const locale = useLocale();
   const text = useUiText();
+  const t = useKoText();
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -2286,13 +2749,17 @@ function ProfilePanel({
         <span>{isPlacement ? `Placement ${placement?.games ?? 0}/${placement?.required ?? 6}` : `${currentEntry.rp} ${POINT_LABEL}`}</span>
         <span>{rankTarget}</span>
       </div>
-      <div className="rank-meter" aria-label="티어 진행도">
+      <div className="rank-meter" aria-label={t("티어 진행도")}>
         <div style={{ width: `${progress}%` }} />
       </div>
       {placement && !placement.complete && (
         <div className="placement-note">
           <Trophy size={15} />
-          <span>배치 완료까지 {placement.remaining}게임 · 최대 Emerald 배치</span>
+          <span>
+            {locale === "en"
+              ? `${placement.remaining} games until placement · Up to Emerald`
+              : `배치 완료까지 ${placement.remaining}게임 · 최대 Emerald 배치`}
+          </span>
         </div>
       )}
       <RecordStrip
@@ -2311,6 +2778,7 @@ function ProfilePanel({
 
 function ShopPanel({ online }: { online: OnlineClient }) {
   const locale = useLocale();
+  const t = useKoText();
   const shop = online.shop ?? EMPTY_SHOP_STATE;
   const [open, setOpen] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
@@ -2346,7 +2814,7 @@ function ShopPanel({ online }: { online: OnlineClient }) {
       <section className="shop-panel shop-launch-card lobby-card">
         <div className="panel-heading">
           <div>
-            <span className="section-label">상점</span>
+            <span className="section-label">{t("상점")}</span>
             <strong>Collection Shop</strong>
           </div>
           <ShoppingBag size={18} />
@@ -2358,13 +2826,13 @@ function ShopPanel({ online }: { online: OnlineClient }) {
             <span>{shop.wallet.coins.toLocaleString("ko-KR")}</span>
             <em>Coin</em>
           </div>
-          <p>보드, 돌, 체스 말, 프로필 장식과 기능 아이템을 확인합니다.</p>
+          <p>{t("보드, 돌, 체스 말, 프로필 장식과 기능 아이템을 확인합니다.")}</p>
         </div>
 
         <button className="shop-open-button" type="button" onClick={() => setOpen(true)}>
           <ShoppingBag size={16} />
-          상점 열기
-          <span>{visibleItemCount}개</span>
+          {t("상점 열기")}
+          <span>{locale === "en" ? visibleItemCount : `${visibleItemCount}개`}</span>
         </button>
       </section>
     );
@@ -2375,10 +2843,10 @@ function ShopPanel({ online }: { online: OnlineClient }) {
       <section className="shop-panel shop-dialog" role="dialog" aria-modal="true" aria-label="Collection Shop" onMouseDown={(event) => event.stopPropagation()}>
       <div className="panel-heading">
         <div>
-          <span className="section-label">상점</span>
+          <span className="section-label">{t("상점")}</span>
           <strong>Collection Shop</strong>
         </div>
-        <button className="shop-dialog-close" type="button" onClick={() => setOpen(false)} aria-label="상점 닫기">
+        <button className="shop-dialog-close" type="button" onClick={() => setOpen(false)} aria-label={t("상점 닫기")}>
           <X size={18} />
         </button>
       </div>
@@ -2389,11 +2857,11 @@ function ShopPanel({ online }: { online: OnlineClient }) {
           <span>{shop.wallet.coins.toLocaleString("ko-KR")}</span>
           <em>Coin</em>
         </div>
-        <p>대국 보상으로 모아 꾸미기 아이템을 구매합니다.</p>
+        <p>{t("대국 보상으로 모아 꾸미기 아이템을 구매합니다.")}</p>
       </div>
 
       {!online.authenticated ? (
-        <div className="compact-empty">로그인 후 상점과 인벤토리를 이용할 수 있습니다.</div>
+        <div className="compact-empty">{t("로그인 후 상점과 인벤토리를 이용할 수 있습니다.")}</div>
       ) : groupedItems.length ? (
         <div className="shop-groups">
           {groupedItems.map(([category, items]) => (
@@ -2420,19 +2888,19 @@ function ShopPanel({ online }: { online: OnlineClient }) {
                         <ShopItemPreview item={item} />
                       </div>
                       <div className="shop-item-action">
-                        <em>{item.defaultOwned ? "기본" : `${item.price.coins.toLocaleString("ko-KR")} Coin`}</em>
+                        <em>{item.defaultOwned ? t("기본") : `${item.price.coins.toLocaleString(getDateLocale(locale))} Coin`}</em>
                         <button type="button" disabled={disabled} onClick={() => void runShopAction(item)}>
                           {busyItemId === item.id
-                            ? "처리 중"
+                            ? t("처리 중")
                             : equipped
-                              ? "장착됨"
+                              ? t("장착됨")
                               : usable
-                                ? "사용"
+                                ? t("사용")
                                 : owned
-                                  ? "장착"
+                                  ? t("장착")
                                   : affordable
-                                    ? "구매"
-                                    : "부족"}
+                                    ? t("구매")
+                                    : t("부족")}
                         </button>
                       </div>
                     </article>
@@ -2443,7 +2911,7 @@ function ShopPanel({ online }: { online: OnlineClient }) {
           ))}
         </div>
       ) : (
-        <div className="compact-empty">상점 정보를 불러오는 중입니다.</div>
+        <div className="compact-empty">{t("상점 정보를 불러오는 중입니다.")}</div>
       )}
       </section>
     </div>
@@ -2532,6 +3000,7 @@ function ShopItemPreview({ item }: { item: ShopItem }) {
 }
 
 function NicknameSetupDialog({ online }: { online: OnlineClient }) {
+  const t = useKoText();
   const [saving, setSaving] = useState(false);
   const currentNickname = online.user?.nickname ?? "";
   const nextNickname = online.playerName.trim();
@@ -2562,14 +3031,11 @@ function NicknameSetupDialog({ online }: { online: OnlineClient }) {
         </div>
         <div className="account-modal-heading">
           <span>Nickname Setup</span>
-          <strong>닉네임 설정이 필요합니다</strong>
-          <p>
-            로그인 제공자에서 가져온 닉네임이 이미 사용 중이거나 비어 있습니다.
-            대국 전에 사용할 고유 닉네임을 정해주세요.
-          </p>
+          <strong>{t("닉네임 설정이 필요합니다")}</strong>
+          <p>{t("로그인 제공자에서 가져온 닉네임이 이미 사용 중이거나 비어 있습니다. 대국 전에 사용할 고유 닉네임을 정해주세요.")}</p>
         </div>
         <label className="name-field account-name-field">
-          <span>닉네임</span>
+          <span>{t("닉네임")}</span>
           <input
             value={online.playerName}
             maxLength={20}
@@ -2581,7 +3047,7 @@ function NicknameSetupDialog({ online }: { online: OnlineClient }) {
         <div className="account-modal-actions">
           <button type="submit" disabled={!canSubmit}>
             <Check size={15} />
-            저장
+            {t("저장")}
           </button>
         </div>
       </form>
@@ -2596,6 +3062,8 @@ function AccountDeleteDialog({
   online: OnlineClient;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+  const t = useKoText();
   const [confirmText, setConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
   const nickname = online.user?.nickname ?? "";
@@ -2618,7 +3086,7 @@ function AccountDeleteDialog({
   return (
     <div className="notice-modal-backdrop account-modal-backdrop" role="dialog" aria-modal="true">
       <form className="account-modal account-delete-dialog" onSubmit={handleSubmit}>
-        <button className="auth-dialog-close" type="button" onClick={onClose} aria-label="닫기">
+        <button className="auth-dialog-close" type="button" onClick={onClose} aria-label={t("닫기")}>
           <X size={18} />
         </button>
         <div className="account-modal-icon danger">
@@ -2626,14 +3094,11 @@ function AccountDeleteDialog({
         </div>
         <div className="account-modal-heading">
           <span>Account Deletion</span>
-          <strong>계정을 탈퇴하시겠습니까?</strong>
-          <p>
-            로그인 연결, 랭크 정보, 친구, 쪽지, 채팅 기록이 삭제됩니다.
-            완료된 대국 기록은 운영 기록 보존을 위해 익명 처리될 수 있습니다.
-          </p>
+          <strong>{t("계정을 탈퇴하시겠습니까?")}</strong>
+          <p>{t("로그인 연결, 랭크 정보, 친구, 쪽지, 채팅 기록이 삭제됩니다. 완료된 대국 기록은 운영 기록 보존을 위해 익명 처리될 수 있습니다.")}</p>
         </div>
         <label className="name-field account-name-field">
-          <span>확인을 위해 현재 닉네임을 입력하세요</span>
+          <span>{t("확인을 위해 현재 닉네임을 입력하세요")}</span>
           <input
             value={confirmText}
             placeholder={nickname}
@@ -2643,17 +3108,17 @@ function AccountDeleteDialog({
         </label>
         {isInMatch && (
           <div className="profile-note error">
-            대국 중에는 탈퇴할 수 없습니다. 대국 종료 후 다시 시도하세요.
+            {t("대국 중에는 탈퇴할 수 없습니다. 대국 종료 후 다시 시도하세요.")}
           </div>
         )}
         {online.error && <div className="profile-note error">{online.error}</div>}
         <div className="account-modal-actions">
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {t("취소")}
           </button>
           <button type="submit" className="danger" disabled={!canDelete}>
             <Trash2 size={15} />
-            탈퇴
+            {t("탈퇴")}
           </button>
         </div>
       </form>
@@ -2668,8 +3133,9 @@ function RecordStrip({
   stats: Array<{ label: string; value: number }>;
   className?: string;
 }) {
+  const t = useKoText();
   return (
-    <div className={`record-strip ${className}`} aria-label="전적 요약">
+    <div className={`record-strip ${className}`} aria-label={t("전적 요약")}>
       {stats.map((stat) => (
         <div className="record-strip-item" key={stat.label}>
           <strong>
@@ -2691,6 +3157,7 @@ function ProfileSearchPanel({
   onOpenProfile: (profileId: string) => void;
   onMessageProfile: (target: SocialTarget) => void;
 }) {
+  const t = useKoText();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PublicProfile[]>([]);
   const [loading, setLoading] = useState(false);
@@ -2753,8 +3220,8 @@ function ProfileSearchPanel({
     <section className="profile-search-panel lobby-card">
       <div className="panel-heading">
         <div>
-          <span className="section-label">프로필 검색</span>
-          <strong>플레이어 찾기</strong>
+          <span className="section-label">{t("프로필 검색")}</span>
+          <strong>{t("플레이어 찾기")}</strong>
         </div>
         <Search size={18} />
       </div>
@@ -2763,14 +3230,14 @@ function ProfileSearchPanel({
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="닉네임 2글자 이상"
+          placeholder={t("닉네임 2글자 이상")}
           disabled={!online.authenticated}
         />
       </label>
       {!online.authenticated ? (
-        <div className="compact-empty">로그인 후 프로필을 검색할 수 있습니다.</div>
+        <div className="compact-empty">{t("로그인 후 프로필을 검색할 수 있습니다.")}</div>
       ) : loading ? (
-        <div className="compact-empty">검색 중입니다.</div>
+        <div className="compact-empty">{t("검색 중입니다.")}</div>
       ) : results.length > 0 ? (
         <div className="profile-results">
           {results.map((profile) => (
@@ -2803,7 +3270,7 @@ function ProfileSearchPanel({
                     type="button"
                     onClick={() => onMessageProfile({ id: profile.id, nickname: profile.nickname })}
                     aria-label="Send direct message"
-                    title="쪽지"
+                    title={t("쪽지")}
                   >
                     <Mail size={15} />
                   </button>
@@ -2813,7 +3280,7 @@ function ProfileSearchPanel({
           ))}
         </div>
       ) : (
-        <div className="compact-empty">{query.trim().length >= 2 ? "검색 결과가 없습니다." : "닉네임을 입력하세요."}</div>
+        <div className="compact-empty">{query.trim().length >= 2 ? t("검색 결과가 없습니다.") : t("닉네임을 입력하세요.")}</div>
       )}
     </section>
   );
@@ -2928,7 +3395,7 @@ function ProfileDetailPage({
                             }
                           : current,
                       );
-                      setActionMessage(getFriendshipActionMessage(friendship));
+                      setActionMessage(getFriendshipActionMessage(friendship, locale));
                     }}
                   />
                   <button
@@ -2936,7 +3403,7 @@ function ProfileDetailPage({
                     onClick={() => onMessageProfile({ id: profile.id, nickname: profile.nickname })}
                   >
                     <Mail size={15} />
-                    쪽지
+                    {text.profile.message}
                   </button>
                 </>
               )}
@@ -3081,6 +3548,8 @@ function FriendListDialog({
   onOpenProfile: (profileId: string) => void;
   onMessageProfile: (target: SocialTarget) => void;
 }) {
+  const locale = useLocale();
+  const t = useKoText();
   const [friends, setFriends] = useState<PublicProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<string | null>(null);
@@ -3095,7 +3564,7 @@ function FriendListDialog({
       .then(async (response) => {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(payload.message ?? "친구 목록을 불러오지 못했습니다.");
+          throw new Error(payload.message ?? t("친구 목록을 불러오지 못했습니다."));
         }
         if (!cancelled) {
           setFriends(normalizePublicProfiles(payload.friends));
@@ -3103,7 +3572,7 @@ function FriendListDialog({
       })
       .catch((err) => {
         if (!cancelled) {
-          setStatus(err instanceof Error ? err.message : "친구 목록을 불러오지 못했습니다.");
+          setStatus(err instanceof Error ? err.message : t("친구 목록을 불러오지 못했습니다."));
           setFriends([]);
         }
       })
@@ -3115,7 +3584,7 @@ function FriendListDialog({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [t]);
 
   async function removeFriend(profile: PublicProfile) {
     setRemovingId(profile.id);
@@ -3123,10 +3592,10 @@ function FriendListDialog({
     try {
       await online.removeFriend(profile.id);
       setFriends((current) => current.filter((friend) => friend.id !== profile.id));
-      setStatus(`${profile.nickname}님을 친구 목록에서 삭제했습니다.`);
+      setStatus(locale === "en" ? `${profile.nickname} removed from friends.` : `${profile.nickname}님을 친구 목록에서 삭제했습니다.`);
       setRemoveTarget(null);
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : "친구를 삭제하지 못했습니다.");
+      setStatus(err instanceof Error ? err.message : t("친구를 삭제하지 못했습니다."));
     } finally {
       setRemovingId(null);
     }
@@ -3138,22 +3607,22 @@ function FriendListDialog({
         className="quick-message-dialog friend-list-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="친구 목록"
+        aria-label={t("친구 목록")}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="quick-message-heading">
           <div>
             <span>Friends</span>
-            <strong>친구 목록</strong>
+            <strong>{t("친구 목록")}</strong>
           </div>
-          <button type="button" onClick={onClose} aria-label="친구 목록 닫기">
+          <button type="button" onClick={onClose} aria-label={t("친구 목록 닫기")}>
             <X size={16} />
           </button>
         </div>
 
         <div className="friend-list-content">
           {loading ? (
-            <div className="notification-empty">친구 목록을 불러오는 중입니다.</div>
+            <div className="notification-empty">{t("친구 목록을 불러오는 중입니다.")}</div>
           ) : (
             <>
               {status && <div className="friend-list-status">{status}</div>}
@@ -3174,18 +3643,18 @@ function FriendListDialog({
                         <strong>{profile.nickname}</strong>
                         <em>
                           <InlineTierName name={profile.primaryTier?.name ?? "Unranked"} />
-                          {` · ${getPublicProfileWinRate(profile)} 승률`}
+                          {` · ${getPublicProfileWinRate(profile)} ${t("승률")}`}
                         </em>
                       </span>
                     </button>
                     <div className="friend-list-actions">
-                      <button type="button" onClick={() => onOpenProfile(profile.id)} aria-label={`${profile.nickname} 프로필`}>
+                      <button type="button" onClick={() => onOpenProfile(profile.id)} aria-label={`${profile.nickname} ${t("프로필")}`}>
                         <UserRound size={15} />
                       </button>
                       <button
                         type="button"
                         onClick={() => onMessageProfile({ id: profile.id, nickname: profile.nickname })}
-                        aria-label={`${profile.nickname} 쪽지`}
+                        aria-label={`${profile.nickname} ${t("쪽지")}`}
                       >
                         <Mail size={15} />
                       </button>
@@ -3194,7 +3663,7 @@ function FriendListDialog({
                         className="danger"
                         disabled={removingId === profile.id}
                         onClick={() => setRemoveTarget(profile)}
-                        aria-label={`${profile.nickname} 친구 삭제`}
+                        aria-label={`${profile.nickname} ${t("친구 삭제")}`}
                       >
                         <Trash2 size={15} />
                       </button>
@@ -3202,7 +3671,7 @@ function FriendListDialog({
                   </div>
                 ))
               ) : (
-                <div className="notification-empty">아직 친구가 없습니다.</div>
+                <div className="notification-empty">{t("아직 친구가 없습니다.")}</div>
               )}
             </>
           )}
@@ -3211,12 +3680,12 @@ function FriendListDialog({
         {removeTarget && (
           <div className="friend-remove-confirm" role="alertdialog" aria-modal="false">
             <div>
-              <span>친구 삭제</span>
-              <strong>{removeTarget.nickname}님을 친구 목록에서 삭제할까요?</strong>
+              <span>{t("친구 삭제")}</span>
+              <strong>{locale === "en" ? `Remove ${removeTarget.nickname} from friends?` : `${removeTarget.nickname}님을 친구 목록에서 삭제할까요?`}</strong>
             </div>
             <div>
               <button type="button" className="secondary" onClick={() => setRemoveTarget(null)}>
-                취소
+                {t("취소")}
               </button>
               <button
                 type="button"
@@ -3224,7 +3693,7 @@ function FriendListDialog({
                 disabled={removingId === removeTarget.id}
                 onClick={() => void removeFriend(removeTarget)}
               >
-                삭제
+                {t("삭제")}
               </button>
             </div>
           </div>
@@ -3247,6 +3716,7 @@ function FriendActionButton({
   onFriendshipChange?: (friendship: FriendshipStatus) => void;
   compact?: boolean;
 }) {
+  const locale = useLocale();
   const [status, setStatus] = useState<FriendshipStatus>(friendship);
   const [pending, setPending] = useState(false);
 
@@ -3259,7 +3729,7 @@ function FriendActionButton({
   }
 
   const disabled = pending || status === "sent" || status === "friends";
-  const label = getFriendshipButtonLabel(status, pending);
+  const label = getFriendshipButtonLabel(status, pending, locale);
   const Icon = status === "friends" || status === "received" ? Check : UserPlus;
 
   return (
@@ -3299,6 +3769,7 @@ function QuickMessageDialog({
   target: SocialTarget;
   onClose: () => void;
 }) {
+  const t = useKoText();
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -3321,10 +3792,10 @@ function QuickMessageDialog({
       .sendDirectMessage(target.id, clean)
       .then(() => {
         setBody("");
-        setStatus("쪽지를 보냈습니다.");
+        setStatus(t("쪽지를 보냈습니다."));
       })
       .catch((err) => {
-        setStatus(err instanceof Error ? err.message : "쪽지를 보내지 못했습니다.");
+        setStatus(err instanceof Error ? err.message : t("쪽지를 보내지 못했습니다."));
       })
       .finally(() => setSending(false));
   }
@@ -3349,17 +3820,17 @@ function QuickMessageDialog({
           value={body}
           onChange={(event) => setBody(event.target.value)}
           maxLength={1000}
-          placeholder="쪽지 내용을 입력하세요."
+          placeholder={t("쪽지 내용을 입력하세요.")}
           autoFocus
         />
         <div className="quick-message-footer">
           {status && <span>{status}</span>}
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {t("취소")}
           </button>
           <button type="submit" disabled={!body.trim() || sending}>
             <Send size={15} />
-            보내기
+            {t("보내기")}
           </button>
         </div>
       </form>
@@ -3376,6 +3847,7 @@ function ReportDialog({
   onClose: () => void;
   onSubmit: (target: ReportTarget, reasons: ReportReasonId[]) => Promise<void>;
 }) {
+  const t = useKoText();
   const [selectedReasons, setSelectedReasons] = useState<ReportReasonId[]>([]);
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -3396,14 +3868,14 @@ function ReportDialog({
   function submit(event: React.FormEvent) {
     event.preventDefault();
     if (selectedReasons.length === 0 || sending) {
-      setStatus("신고 분야를 하나 이상 선택해주세요.");
+      setStatus(t("신고 분야를 하나 이상 선택해주세요."));
       return;
     }
     setSending(true);
     setStatus(null);
     void onSubmit(target, selectedReasons)
       .catch((err) => {
-        setStatus(err instanceof Error ? err.message : "신고를 접수하지 못했습니다.");
+        setStatus(err instanceof Error ? err.message : t("신고를 접수하지 못했습니다."));
       })
       .finally(() => setSending(false));
   }
@@ -3420,11 +3892,11 @@ function ReportDialog({
             <span>Report Player</span>
             <strong>{target.nickname}</strong>
           </div>
-          <button type="button" onClick={onClose} aria-label="신고 창 닫기">
+          <button type="button" onClick={onClose} aria-label={t("신고 창 닫기")}>
             <X size={17} />
           </button>
         </div>
-        <div className="report-reason-list" aria-label="신고 분야 선택">
+        <div className="report-reason-list" aria-label={t("신고 분야 선택")}>
           {REPORT_REASON_OPTIONS.map((option) => (
             <label className="report-reason-option" key={option.id}>
               <input
@@ -3433,8 +3905,8 @@ function ReportDialog({
                 onChange={() => toggleReason(option.id)}
               />
               <span>
-                <strong>{option.label}</strong>
-                <em>{option.detail}</em>
+                <strong>{t(option.label)}</strong>
+                <em>{t(option.detail)}</em>
               </span>
             </label>
           ))}
@@ -3442,11 +3914,11 @@ function ReportDialog({
         <div className="quick-message-footer">
           {status && <span>{status}</span>}
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {t("취소")}
           </button>
           <button type="submit" disabled={selectedReasons.length === 0 || sending}>
             <ShieldAlert size={15} />
-            신고 완료
+            {t("신고 완료")}
           </button>
         </div>
       </form>
@@ -3461,6 +3933,8 @@ function ModerationNoticeDialog({
   notice: ModerationNotice;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+  const t = useKoText();
   const Icon = notice.tone === "report" ? ShieldAlert : Shield;
 
   return (
@@ -3470,13 +3944,13 @@ function ModerationNoticeDialog({
           <Icon size={21} />
         </div>
         <div>
-          <span>{notice.tone === "report" ? "Report Submitted" : "Player Blocked"}</span>
+          <span>{notice.tone === "report" ? (locale === "en" ? "Report Submitted" : "신고 완료") : (locale === "en" ? "Player Blocked" : "차단 완료")}</span>
           <strong>{notice.title}</strong>
           <p>{notice.detail}</p>
         </div>
         <button type="button" onClick={onClose}>
           <Check size={16} />
-          확인
+          {t("확인")}
         </button>
       </section>
     </div>
@@ -3594,11 +4068,23 @@ function AuthProviderLogo({ providerId }: { providerId: AuthProviderId }) {
 
   return (
     <span className="auth-provider-logo auth-provider-logo-kakao" aria-hidden="true">
-      <svg viewBox="0 0 24 24" focusable="false">
+      <svg viewBox="0 0 32 32" focusable="false">
         <path
-          fill="currentColor"
-          d="M12 4C6.48 4 2 7.58 2 11.99c0 2.83 1.85 5.31 4.64 6.73l-.67 2.48c-.09.34.29.61.58.41l3.05-2.03c.77.14 1.57.21 2.4.21 5.52 0 10-3.58 10-7.8C22 7.58 17.52 4 12 4Z"
+          fill="#191600"
+          d="M16 5.2C9.37 5.2 4 9.47 4 14.74c0 3.39 2.22 6.34 5.58 8.03l-.8 2.95c-.12.44.37.79.74.54l3.66-2.43c.91.17 1.86.26 2.82.26 6.63 0 12-4.16 12-9.35C28 9.47 22.63 5.2 16 5.2Z"
         />
+        <text
+          x="16"
+          y="17.6"
+          fill="#fee500"
+          fontFamily="Arial, Helvetica, sans-serif"
+          fontSize="6"
+          fontWeight="900"
+          letterSpacing="0"
+          textAnchor="middle"
+        >
+          TALK
+        </text>
       </svg>
     </span>
   );
@@ -3681,6 +4167,7 @@ function ActivityCenterButton({
   onOpenProfile: (profileId: string) => void;
   onOpenMailbox: () => void;
 }) {
+  const t = useKoText();
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<ActivityTab>("overview");
   const { markSeen, unreadCount } = useDirectMessageUnreadState(online);
@@ -3712,38 +4199,38 @@ function ActivityCenterButton({
         className={`notification-trigger activity-trigger ${activityCount > 0 ? "has-items" : ""}`}
         onClick={toggleOpen}
         aria-expanded={open}
-        aria-label="활동 확인"
-        title="활동"
+        aria-label={t("활동 확인")}
+        title={t("활동")}
       >
         <Bell size={17} />
         {activityCount > 0 && <span>{activityCount > 99 ? "99+" : activityCount}</span>}
       </button>
       {open && (
-        <div className="notification-popover activity-popover" role="dialog" aria-label="활동">
+        <div className="notification-popover activity-popover" role="dialog" aria-label={t("활동")}>
           <div className="notification-heading">
             <div>
               <span>Activity</span>
-              <strong>활동</strong>
+              <strong>{t("활동")}</strong>
             </div>
             <button type="button" onClick={() => setOpen(false)}>
-              닫기
+              {t("닫기")}
             </button>
           </div>
 
-          <div className="activity-tabs" role="tablist" aria-label="활동 종류">
+          <div className="activity-tabs" role="tablist" aria-label={t("활동 종류")}>
             <button
               type="button"
               className={activeTab === "overview" ? "active" : ""}
               onClick={() => selectTab("overview")}
             >
-              전체
+              {t("전체")}
             </button>
             <button
               type="button"
               className={activeTab === "messages" ? "active" : ""}
               onClick={() => selectTab("messages")}
             >
-              쪽지
+              {t("쪽지")}
               {unreadCount > 0 && <span>{unreadCount > 9 ? "9+" : unreadCount}</span>}
             </button>
             <button
@@ -3751,7 +4238,7 @@ function ActivityCenterButton({
               className={activeTab === "friends" ? "active" : ""}
               onClick={() => selectTab("friends")}
             >
-              친구 요청
+              {t("친구 요청")}
               {friendRequestCount > 0 && <span>{friendRequestCount > 9 ? "9+" : friendRequestCount}</span>}
             </button>
           </div>
@@ -3762,15 +4249,15 @@ function ActivityCenterButton({
                 <button type="button" onClick={() => selectTab("messages")}>
                   <Mail size={16} />
                   <strong>{unreadCount}</strong>
-                  <span>읽지 않은 쪽지</span>
+                  <span>{t("읽지 않은 쪽지")}</span>
                 </button>
                 <button type="button" onClick={() => selectTab("friends")}>
                   <UserPlus size={16} />
                   <strong>{friendRequestCount}</strong>
-                  <span>친구 요청</span>
+                  <span>{t("친구 요청")}</span>
                 </button>
               </div>
-              {activityCount === 0 && <div className="notification-empty">새 활동이 없습니다.</div>}
+              {activityCount === 0 && <div className="notification-empty">{t("새 활동이 없습니다.")}</div>}
             </div>
           )}
 
@@ -3778,7 +4265,7 @@ function ActivityCenterButton({
             <div className="notification-section">
               <div className="notification-section-title">
                 <Mail size={15} />
-                쪽지
+                {t("쪽지")}
               </div>
               {recentMessages.length > 0 ? (
                 recentMessages.map((message) => {
@@ -3786,18 +4273,18 @@ function ActivityCenterButton({
                   const otherNickname = sent ? message.receiverNickname : message.senderNickname;
                   return (
                     <button className="activity-message-row" type="button" key={message.id} onClick={openMailbox}>
-                      <span>{sent ? "보냄" : "받음"} · {formatChatTime(message.createdAt)}</span>
+                      <span>{sent ? t("보냄") : t("받음")} · {formatChatTime(message.createdAt)}</span>
                       <strong>{otherNickname}</strong>
                       <p>{message.body}</p>
                     </button>
                   );
                 })
               ) : (
-                <div className="notification-empty">아직 주고받은 쪽지가 없습니다.</div>
+                <div className="notification-empty">{t("아직 주고받은 쪽지가 없습니다.")}</div>
               )}
               <button className="activity-panel-action" type="button" onClick={openMailbox}>
                 <Mail size={15} />
-                쪽지함 열기
+                {t("쪽지함 열기")}
               </button>
             </div>
           )}
@@ -3806,7 +4293,7 @@ function ActivityCenterButton({
             <div className="notification-section">
               <div className="notification-section-title">
                 <UserPlus size={15} />
-                친구 요청
+                {t("친구 요청")}
               </div>
               {online.friendRequests.length > 0 ? (
                 online.friendRequests.slice(0, 5).map((profile) => (
@@ -3825,7 +4312,7 @@ function ActivityCenterButton({
                     >
                       <strong>{profile.nickname}</strong>
                       <span>
-                        <InlineTierName name={profile.primaryTier?.name ?? "Unranked"} /> · 친구 요청
+                        <InlineTierName name={profile.primaryTier?.name ?? "Unranked"} /> · {t("친구 요청")}
                       </span>
                     </button>
                     <button
@@ -3833,12 +4320,12 @@ function ActivityCenterButton({
                       className="notification-action"
                       onClick={() => void online.sendFriendRequest(profile.id).catch(() => {})}
                     >
-                      수락
+                      {t("수락")}
                     </button>
                   </div>
                 ))
               ) : (
-                <div className="notification-empty">새 친구 요청이 없습니다.</div>
+                <div className="notification-empty">{t("새 친구 요청이 없습니다.")}</div>
               )}
             </div>
           )}
@@ -3848,37 +4335,37 @@ function ActivityCenterButton({
   );
 }
 
-function getFriendshipButtonLabel(status: FriendshipStatus, pending: boolean) {
+function getFriendshipButtonLabel(status: FriendshipStatus, pending: boolean, locale: Locale = DEFAULT_LOCALE) {
   if (pending) {
-    return "처리 중";
+    return translateKo(locale, "처리 중");
   }
   if (status === "friends") {
-    return "친구";
+    return translateKo(locale, "친구");
   }
   if (status === "sent") {
-    return "요청 보냄";
+    return translateKo(locale, "요청 보냄");
   }
   if (status === "received") {
-    return "요청 수락";
+    return translateKo(locale, "요청 수락");
   }
-  return "친구 추가";
+  return translateKo(locale, "친구 추가");
 }
 
-function getFriendshipActionMessage(status: FriendshipStatus) {
+function getFriendshipActionMessage(status: FriendshipStatus, locale: Locale = DEFAULT_LOCALE) {
   if (status === "friends") {
-    return "친구가 되었습니다.";
+    return translateKo(locale, "친구가 되었습니다.");
   }
   if (status === "sent") {
-    return "친구 요청을 보냈습니다.";
+    return translateKo(locale, "친구 요청을 보냈습니다.");
   }
   if (status === "received") {
-    return "친구 요청을 확인했습니다.";
+    return translateKo(locale, "친구 요청을 확인했습니다.");
   }
-  return "친구 상태가 업데이트되었습니다.";
+  return translateKo(locale, "친구 상태가 업데이트되었습니다.");
 }
 
-function getReportReasonLabel(reason: ReportReasonId) {
-  return REPORT_REASON_OPTIONS.find((option) => option.id === reason)?.label ?? "기타";
+function getReportReasonLabel(reason: ReportReasonId, locale: Locale = DEFAULT_LOCALE) {
+  return translateKo(locale, REPORT_REASON_OPTIONS.find((option) => option.id === reason)?.label ?? "기타");
 }
 
 function MailboxDialog({
@@ -3890,6 +4377,7 @@ function MailboxDialog({
   onClose: () => void;
   onMessageProfile: (target: SocialTarget) => void;
 }) {
+  const t = useKoText();
   const recentMessages = online.directMessages.slice().reverse();
 
   return (
@@ -3898,14 +4386,14 @@ function MailboxDialog({
         <div className="mailbox-heading">
           <div>
             <span>Messages</span>
-            <strong>쪽지함</strong>
+            <strong>{t("쪽지함")}</strong>
           </div>
-          <button type="button" onClick={onClose} aria-label="쪽지함 닫기">
+          <button type="button" onClick={onClose} aria-label={t("쪽지함 닫기")}>
             <X size={17} />
           </button>
         </div>
         {!online.authenticated ? (
-          <div className="compact-empty">로그인 후 쪽지를 사용할 수 있습니다.</div>
+          <div className="compact-empty">{t("로그인 후 쪽지를 사용할 수 있습니다.")}</div>
         ) : recentMessages.length > 0 ? (
           <div className="direct-message-list mailbox-message-list">
             {recentMessages.map((message) => {
@@ -3915,15 +4403,15 @@ function MailboxDialog({
               return (
                 <div className="direct-message-row" key={message.id}>
                   <div>
-                    <span>{sent ? "보냄" : "받음"} · {formatChatTime(message.createdAt)}</span>
+                    <span>{sent ? t("보냄") : t("받음")} · {formatChatTime(message.createdAt)}</span>
                     <strong>{otherNickname}</strong>
                     <p>{message.body}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => onMessageProfile({ id: otherId, nickname: otherNickname })}
-                    aria-label="쪽지 답장"
-                    title="답장"
+                    aria-label={t("쪽지 답장")}
+                    title={t("답장")}
                   >
                     <Send size={15} />
                   </button>
@@ -3932,7 +4420,7 @@ function MailboxDialog({
             })}
           </div>
         ) : (
-          <div className="compact-empty">아직 주고받은 쪽지가 없습니다.</div>
+          <div className="compact-empty">{t("아직 주고받은 쪽지가 없습니다.")}</div>
         )}
       </section>
     </div>
@@ -3940,6 +4428,7 @@ function MailboxDialog({
 }
 
 function LobbyChatPanel({ online }: { online: OnlineClient }) {
+  const t = useKoText();
   const [draft, setDraft] = useState("");
 
   function submit(event: React.FormEvent) {
@@ -3957,21 +4446,21 @@ function LobbyChatPanel({ online }: { online: OnlineClient }) {
     <section className="lobby-chat-panel lobby-card">
       <div className="panel-heading">
         <div>
-          <span className="section-label">공용 채팅</span>
+          <span className="section-label">{t("공용 채팅")}</span>
           <strong>Lobby Chat</strong>
         </div>
         <MessageCircle size={18} />
       </div>
-      <ChatMessageList messages={online.lobbyChat} empty="아직 로비 메시지가 없습니다." showDate />
+      <ChatMessageList messages={online.lobbyChat} empty={t("아직 로비 메시지가 없습니다.")} showDate />
       <form className="chat-form" onSubmit={submit}>
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           maxLength={300}
-          placeholder={online.authenticated ? "로비에 메시지 보내기" : "로그인이 필요합니다"}
+          placeholder={online.authenticated ? t("로비에 메시지 보내기") : t("로그인이 필요합니다")}
           disabled={!online.authenticated}
         />
-        <button disabled={!online.authenticated || !draft.trim()} aria-label="로비 채팅 보내기">
+        <button disabled={!online.authenticated || !draft.trim()} aria-label={t("로비 채팅 보내기")}>
           <Send size={16} />
         </button>
       </form>
@@ -3988,6 +4477,7 @@ function MatchChatPanel({
   room: OnlineRoom;
   disabled: boolean;
 }) {
+  const t = useKoText();
   const [draft, setDraft] = useState("");
 
   function submit(event: React.FormEvent) {
@@ -4005,18 +4495,24 @@ function MatchChatPanel({
     <div className="match-chat-panel">
       <div className="panel-title">
         <MessageCircle size={17} />
-        1대1 채팅
+        {t("1대1 채팅")}
       </div>
-      <ChatMessageList messages={room.chat ?? []} empty="상대와 첫 메시지를 나눠보세요." compact />
+      <ChatMessageList messages={room.chat ?? []} empty={t("상대와 첫 메시지를 나눠보세요.")} compact />
       <form className="chat-form" onSubmit={submit}>
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           maxLength={300}
-          placeholder={room.role === "spectator" ? "관전 중에는 1대1 채팅 제한" : disabled ? "대국 중에만 채팅 가능" : "상대에게 메시지 보내기"}
+          placeholder={
+            room.role === "spectator"
+              ? t("관전 중에는 1대1 채팅 제한")
+              : disabled
+                ? t("대국 중에만 채팅 가능")
+                : t("상대에게 메시지 보내기")
+          }
           disabled={disabled}
         />
-        <button disabled={disabled || !draft.trim()} aria-label="대국 채팅 보내기">
+        <button disabled={disabled || !draft.trim()} aria-label={t("대국 채팅 보내기")}>
           <Send size={16} />
         </button>
       </form>
@@ -4025,16 +4521,22 @@ function MatchChatPanel({
 }
 
 function SpectatorPanel({ room }: { room: OnlineRoom }) {
+  const locale = useLocale();
+  const t = useKoText();
   const spectators = room.spectators ?? [];
   return (
     <div className="spectator-panel">
       <div
         className="spectator-count-badge"
         tabIndex={0}
-        aria-label={`${room.spectatorCount ?? spectators.length}명 관전 중`}
+        aria-label={
+          locale === "en"
+            ? `${room.spectatorCount ?? spectators.length} spectators`
+            : `${room.spectatorCount ?? spectators.length}명 관전 중`
+        }
       >
         <Eye size={16} />
-        <span>관전 {room.spectatorCount ?? spectators.length}명</span>
+        <span>{locale === "en" ? `Spectators ${room.spectatorCount ?? spectators.length}` : `관전 ${room.spectatorCount ?? spectators.length}명`}</span>
       </div>
       <div className="spectator-popover">
         {spectators.length > 0 ? (
@@ -4048,8 +4550,8 @@ function SpectatorPanel({ room }: { room: OnlineRoom }) {
           ))
         ) : (
           <div className="room-profile-mini empty-spectator">
-            <strong>관전 중인 유저 없음</strong>
-            <span>일반전만 관전 인원이 표시됩니다.</span>
+            <strong>{t("관전 중인 유저 없음")}</strong>
+            <span>{t("일반전만 관전 인원이 표시됩니다.")}</span>
           </div>
         )}
       </div>
@@ -4058,17 +4560,19 @@ function SpectatorPanel({ room }: { room: OnlineRoom }) {
 }
 
 function MatchPlayersPanel({ room }: { room: OnlineRoom }) {
+  const locale = useLocale();
+  const t = useKoText();
   return (
-    <div className="match-side-panel" aria-label="색상별 플레이어 정보">
+    <div className="match-side-panel" aria-label={t("색상별 플레이어 정보")}>
       {(["black", "white"] as PlayerColor[]).map((color) => {
         const player = room.players[color];
-        const label = room.category === "chess" ? (color === "black" ? "블랙" : "화이트") : formatPlayer(color);
+        const label = room.category === "chess" ? translateKo(locale, color === "black" ? "블랙" : "화이트") : formatPlayerLabel(color, locale);
         return (
           <div className={`side-player-row ${color}`} key={color}>
             <span className="side-stone" aria-hidden="true" />
             <div>
               <span>{label}</span>
-              <strong>{player?.name ?? "대기 중"}</strong>
+              <strong>{player?.name ?? t("대기 중")}</strong>
             </div>
           </div>
         );
@@ -4327,6 +4831,8 @@ function GomokuGame({
   aiMatch?: AiMatchConfig | null;
   onReturnToLobby?: () => void;
 }) {
+  const locale = useLocale();
+  const t = useKoText();
   const [board, setBoard] = useState<Stone[][]>(() => createEmptyGomokuBoard());
   const [turn, setTurn] = useState<PlayerColor>("black");
   const [moves, setMoves] = useState<GomokuMove[]>([]);
@@ -4338,6 +4844,7 @@ function GomokuGame({
   const turnView = isOnline ? onlineRoom.turn ?? "black" : turn;
   const movesView = isOnline ? onlineRoom.moves ?? [] : moves;
   const resultView = isOnline ? onlineRoom.result ?? null : result;
+  const localizedResultView = resultView ? localizeMatchResult(resultView, locale) : null;
   const isAiMatch = !isOnline && mode === "ai" && Boolean(aiMatch);
   const aiSide = isAiMatch ? getOppositeColor(playerSide) : null;
   const isAiTurn = Boolean(aiSide && turnView === aiSide && !resultView);
@@ -4428,11 +4935,7 @@ function GomokuGame({
       return;
     }
     const winner = turn === "black" ? "white" : "black";
-    setResult({
-      winner,
-      title: `${formatPlayer(winner)} 기권승`,
-      detail: `${formatPlayer(turn)}이 기권했습니다.`,
-    });
+    setResult(createResignationResult(winner, turn, locale));
   }
 
   function commitLocalGomokuMove(row: number, col: number, color: PlayerColor) {
@@ -4484,7 +4987,7 @@ function GomokuGame({
 
   return (
     <div className="game-layout">
-      <section className="board-stage" aria-label="오목 보드">
+      <section className="board-stage" aria-label={locale === "en" ? "Gomoku board" : "오목 보드"}>
         <div className={["wood-frame", boardCosmeticClass, stoneCosmeticClass].filter(Boolean).join(" ")}>
           <div className="gomoku-board">
             {boardView.map((rowCells, row) =>
@@ -4506,7 +5009,7 @@ function GomokuGame({
                     key={`${row}-${col}`}
                     onClick={() => playMove(row, col)}
                     title={isForbidden ? forbiddenMap.get(`${row}-${col}`) : `${row + 1}, ${col + 1}`}
-                    aria-label={`오목 ${row + 1}행 ${col + 1}열`}
+                    aria-label={locale === "en" ? `Gomoku row ${row + 1}, column ${col + 1}` : `오목 ${row + 1}행 ${col + 1}열`}
                     >
                       {stone && <span className="stone-piece" />}
                       {move && <span className="move-index">{move.number}</span>}
@@ -4527,21 +5030,21 @@ function GomokuGame({
         )}
       </section>
 
-      <aside className="match-console" aria-label="오목 대국 정보">
+      <aside className="match-console" aria-label={locale === "en" ? "Gomoku match information" : "오목 대국 정보"}>
         <StatusBlock
-          title={resultView ? resultView.title : `${formatPlayer(turnView)} 차례`}
+          title={localizedResultView ? localizedResultView.title : formatPlayerTurnTitle(turnView, locale)}
           detail={
-            resultView
-              ? resultView.detail
+            localizedResultView
+              ? localizedResultView.detail
               : isSpectator
-                ? "관전 중 · 착수와 1대1 채팅은 제한됩니다."
+                ? t("관전 중 · 착수와 1대1 채팅은 제한됩니다.")
               : isAiMatch && aiMatch
-                ? `${formatPlayer(playerSide)} 진영 · ${isAiTurn ? "AI가 수를 고르는 중" : "내 차례"} · ${getAiDifficultyLabel(aiMatch.difficulty)}`
+                ? `${formatSideStatus(playerSide, isAiTurn ? t("AI가 수를 고르는 중") : t("내 차례"), locale)} · ${getAiDifficultyDisplay(aiMatch.difficulty, locale)}`
               : isOnline
-                ? `${formatPlayer(onlineRoom.yourColor ?? playerSide)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
+                ? formatSideStatus(onlineRoom.yourColor ?? playerSide, isMyOnlineTurn ? t("내 차례") : t("상대 차례"), locale)
                 : mode === "ranked"
-                ? `${formatPlayer(playerSide)} 기준으로 랭크가 반영됩니다.`
-                : "일반 대국은 랭크 변동 없이 진행됩니다."
+                ? formatRankedSideStatus(playerSide, locale)
+                : t("일반 대국은 랭크 변동 없이 진행됩니다.")
           }
           result={resultView}
         />
@@ -4564,19 +5067,19 @@ function GomokuGame({
           {resultView ? (
             <button onClick={isOnline ? online.leaveRoom : onReturnToLobby ?? resetGame}>
               <DoorOpen size={18} />
-              로비로 돌아가기
+              {t("로비로 돌아가기")}
             </button>
           ) : isSpectator ? (
             <button onClick={online.leaveRoom}>
               <DoorOpen size={18} />
-              관전 나가기
+              {t("관전 나가기")}
             </button>
           ) : (
             <>
               {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
               <button onClick={resignGame} disabled={isSpectator || (isAiMatch && isAiTurn)}>
                 <Flag size={18} />
-                기권
+                {t("기권")}
               </button>
             </>
           )}
@@ -4584,11 +5087,11 @@ function GomokuGame({
         <div className="history-panel">
           <div className="panel-title">
             <History size={17} />
-            수순
+            {t("수순")}
           </div>
           <div className="move-list">
             {movesView.length === 0 ? (
-              <span className="empty-history">첫 수를 기다리는 중</span>
+              <span className="empty-history">{t("첫 수를 기다리는 중")}</span>
             ) : (
               movesView
                 .slice()
@@ -4597,7 +5100,7 @@ function GomokuGame({
                 .map((move) => (
                   <div key={move.number} className="history-row">
                     <span>{move.number}</span>
-                    <strong>{formatPlayer(move.color)}</strong>
+                    <strong>{formatPlayerLabel(move.color, locale)}</strong>
                     <em>
                       {formatBoardMovePoint(move)}
                     </em>
@@ -4631,6 +5134,8 @@ function BadukGame({
   aiMatch?: AiMatchConfig | null;
   onReturnToLobby?: () => void;
 }) {
+  const locale = useLocale();
+  const t = useKoText();
   const [board, setBoard] = useState<Stone[][]>(() => createEmptyBadukBoard());
   const [turn, setTurn] = useState<PlayerColor>("black");
   const [moves, setMoves] = useState<GomokuMove[]>([]);
@@ -4643,6 +5148,7 @@ function BadukGame({
   const turnView = isOnline ? onlineRoom.turn ?? "black" : turn;
   const movesView = isOnline ? onlineRoom.moves ?? [] : moves;
   const resultView = isOnline ? onlineRoom.result ?? null : result;
+  const localizedResultView = resultView ? localizeMatchResult(resultView, locale) : null;
   const badukState = isOnline ? onlineRoom?.baduk ?? createLocalBadukState() : localBadukState;
   const isAiMatch = !isOnline && mode === "ai" && Boolean(aiMatch);
   const aiSide = isAiMatch ? getOppositeColor(playerSide) : null;
@@ -4775,7 +5281,7 @@ function BadukGame({
 
   return (
     <div className="game-layout baduk-layout">
-      <section className="board-stage" aria-label="바둑 보드">
+      <section className="board-stage" aria-label={locale === "en" ? "Mini Go board" : "바둑 보드"}>
         <div className={["wood-frame baduk-frame", boardCosmeticClass, stoneCosmeticClass].filter(Boolean).join(" ")}>
           <div className="baduk-board">
             {boardView.map((rowCells, row) =>
@@ -4795,7 +5301,7 @@ function BadukGame({
                     key={`${row}-${col}`}
                     onClick={() => playMove(row, col)}
                     title={`${row + 1}, ${col + 1}`}
-                    aria-label={`바둑 ${row + 1}행 ${col + 1}열`}
+                    aria-label={locale === "en" ? `Mini Go row ${row + 1}, column ${col + 1}` : `바둑 ${row + 1}행 ${col + 1}열`}
                   >
                     {stone && <span className="stone-piece" />}
                     {isLastMove && <span className="last-move-dot" aria-hidden="true" />}
@@ -4814,21 +5320,21 @@ function BadukGame({
         )}
       </section>
 
-      <aside className="match-console" aria-label="바둑 대국 정보">
+      <aside className="match-console" aria-label={locale === "en" ? "Mini Go match information" : "바둑 대국 정보"}>
         <StatusBlock
-          title={resultView ? resultView.title : `${formatPlayer(turnView)} 차례`}
+          title={localizedResultView ? localizedResultView.title : formatPlayerTurnTitle(turnView, locale)}
           detail={
-            resultView
-              ? resultView.detail
+            localizedResultView
+              ? localizedResultView.detail
               : isSpectator
-                ? "관전 중 · 착수와 1대1 채팅은 제한됩니다."
+                ? t("관전 중 · 착수와 1대1 채팅은 제한됩니다.")
               : isAiMatch && aiMatch
-                ? `${formatPlayer(playerSide)} 진영 · ${isAiTurn ? "AI가 수를 고르는 중" : "내 차례"} · ${getAiDifficultyLabel(aiMatch.difficulty)}`
+                ? `${formatSideStatus(playerSide, isAiTurn ? t("AI가 수를 고르는 중") : t("내 차례"), locale)} · ${getAiDifficultyDisplay(aiMatch.difficulty, locale)}`
               : isOnline
-                ? `${formatPlayer(onlineRoom.yourColor ?? playerSide)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
+                ? formatSideStatus(onlineRoom.yourColor ?? playerSide, isMyOnlineTurn ? t("내 차례") : t("상대 차례"), locale)
                 : mode === "ranked"
-                  ? `${formatPlayer(playerSide)} 기준으로 랭크가 반영됩니다.`
-                  : "일반 대국은 랭크 변화 없이 진행됩니다."
+                  ? formatRankedSideStatus(playerSide, locale)
+                  : t("일반 대국은 랭크 변화 없이 진행됩니다.")
           }
           result={resultView}
         />
@@ -4849,15 +5355,19 @@ function BadukGame({
         {isOnline && onlineRoom.mode === "casual" && <SpectatorPanel room={onlineRoom} />}
         <div className="captured-panel baduk-score-panel">
           <div>
-            <span>포획</span>
-            <strong>흑 {badukState.captures.black} · 백 {badukState.captures.white}</strong>
+            <span>{t("포획")}</span>
+            <strong>
+              {locale === "en"
+                ? `Black ${badukState.captures.black} · White ${badukState.captures.white}`
+                : `흑 ${badukState.captures.black} · 백 ${badukState.captures.white}`}
+            </strong>
           </div>
           <div>
-            <span>덤</span>
-            <strong>백 {badukState.komi}집</strong>
+            <span>{t("덤")}</span>
+            <strong>{locale === "en" ? `White ${badukState.komi} points` : `백 ${badukState.komi}집`}</strong>
           </div>
           <div>
-            <span>패스</span>
+            <span>{t("패스")}</span>
             <strong>{badukState.passCount}/2</strong>
           </div>
         </div>
@@ -4865,35 +5375,31 @@ function BadukGame({
           {resultView ? (
             <button onClick={isOnline ? online.leaveRoom : onReturnToLobby ?? (() => setResult(null))}>
               <DoorOpen size={18} />
-              로비로 돌아가기
+              {t("로비로 돌아가기")}
             </button>
           ) : isSpectator ? (
             <button onClick={online.leaveRoom}>
               <DoorOpen size={18} />
-              관전 나가기
+              {t("관전 나가기")}
             </button>
           ) : (
             <>
               {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
               <button onClick={passTurn} disabled={isOnline ? !isMyOnlineTurn : isAiTurn}>
                 <Check size={18} />
-                패스
+                {t("패스")}
               </button>
               <button
                 onClick={
                   isOnline
                     ? online.resign
                     : () =>
-                        setResult({
-                          winner: getOppositeColor(playerSide),
-                          title: `${formatPlayer(getOppositeColor(playerSide))} 기권승`,
-                          detail: `${formatPlayer(playerSide)}이 기권했습니다.`,
-                        })
+                        setResult(createResignationResult(getOppositeColor(playerSide), playerSide, locale))
                 }
                 disabled={isSpectator || (isAiMatch && isAiTurn)}
               >
                 <Flag size={18} />
-                기권
+                {t("기권")}
               </button>
             </>
           )}
@@ -4901,11 +5407,11 @@ function BadukGame({
         <div className="history-panel">
           <div className="panel-title">
             <History size={17} />
-            수순
+            {t("수순")}
           </div>
           <div className="move-list">
             {movesView.length === 0 ? (
-              <span className="empty-history">첫 수를 기다리는 중</span>
+              <span className="empty-history">{t("첫 수를 기다리는 중")}</span>
             ) : (
               movesView
                 .slice()
@@ -4914,7 +5420,7 @@ function BadukGame({
                 .map((move) => (
                   <div key={move.number} className="history-row">
                     <span>{move.number}</span>
-                    <strong>{formatPlayer(move.color)}</strong>
+                    <strong>{formatPlayerLabel(move.color, locale)}</strong>
                     <em>{formatBoardMovePoint(move)}</em>
                   </div>
                 ))
@@ -4946,6 +5452,8 @@ function ChessGame({
   aiMatch?: AiMatchConfig | null;
   onReturnToLobby?: () => void;
 }) {
+  const locale = useLocale();
+  const t = useKoText();
   const [game, setGame] = useState(() => new Chess());
   const [selected, setSelected] = useState<Square | null>(null);
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
@@ -4960,6 +5468,7 @@ function ChessGame({
     return new Chess(onlineRoom.fen);
   }, [game, isOnline, onlineRoom]);
   const resultView = isOnline ? onlineRoom.result ?? null : result;
+  const localizedResultView = resultView ? localizeMatchResult(resultView, locale) : null;
   const isAiMatch = !isOnline && mode === "ai" && Boolean(aiMatch);
   const aiSide = isAiMatch ? getOppositeColor(playerSide) : null;
   const aiChessColor: Color | null = aiSide === "white" ? "w" : aiSide === "black" ? "b" : null;
@@ -5064,11 +5573,7 @@ function ChessGame({
     }
     const resigning = game.turn() === "w" ? "white" : "black";
     const winner = resigning === "white" ? "black" : "white";
-    setResult({
-      winner,
-      title: `${formatPlayer(winner)} 기권승`,
-      detail: `${formatPlayer(resigning)}이 기권했습니다.`,
-    });
+    setResult(createResignationResult(winner, resigning, locale));
   }
 
   function handleSquareClick(square: Square) {
@@ -5153,7 +5658,7 @@ function ChessGame({
 
   return (
     <div className="game-layout chess-layout">
-      <section className="board-stage" aria-label="체스 보드">
+      <section className="board-stage" aria-label={locale === "en" ? "Chess board" : "체스 보드"}>
         <div className={["wood-frame chess-frame", boardCosmeticClass, pieceCosmeticClass].filter(Boolean).join(" ")}>
           <div className="chess-board">
             {boardMatrix.map((_, rowIndex) =>
@@ -5185,7 +5690,7 @@ function ChessGame({
                       .join(" ")}
                     key={square}
                     onClick={() => handleSquareClick(square)}
-                    aria-label={`체스 ${square}`}
+                    aria-label={locale === "en" ? `Chess ${square}` : `체스 ${square}`}
                   >
                     {piece && (
                       <span className={`chess-piece ${piece.color === "w" ? "white" : "black"}`}>
@@ -5203,7 +5708,7 @@ function ChessGame({
         </div>
 
         {pendingPromotion && (
-          <div className="promotion-popover" role="dialog" aria-label="프로모션 선택">
+          <div className="promotion-popover" role="dialog" aria-label={t("프로모션 선택")}>
             {(["q", "r", "b", "n"] as PieceSymbol[]).map((piece) => (
               <button key={piece} onClick={() => finishPromotion(piece)}>
                 <span>{CHESS_GLYPHS[pendingPromotion.color][piece]}</span>
@@ -5214,23 +5719,23 @@ function ChessGame({
         )}
       </section>
 
-      <aside className="match-console" aria-label="체스 대국 정보">
+      <aside className="match-console" aria-label={locale === "en" ? "Chess match information" : "체스 대국 정보"}>
         <StatusBlock
-          title={resultView ? resultView.title : `${formatChessTurn(displayGame.turn())} 차례`}
+          title={localizedResultView ? localizedResultView.title : formatChessTurnTitle(displayGame.turn(), locale)}
           detail={
-            resultView
-              ? resultView.detail
+            localizedResultView
+              ? localizedResultView.detail
               : isSpectator
-                ? "관전 중 · 착수와 1대1 채팅은 제한됩니다."
+                ? t("관전 중 · 착수와 1대1 채팅은 제한됩니다.")
               : isAiMatch && aiMatch
-                ? `${formatPlayer(playerSide)} 진영 · ${isAiTurn ? "AI가 수를 고르는 중" : "내 차례"} · ${getAiDifficultyLabel(aiMatch.difficulty)}`
+                ? `${formatSideStatus(playerSide, isAiTurn ? t("AI가 수를 고르는 중") : t("내 차례"), locale)} · ${getAiDifficultyDisplay(aiMatch.difficulty, locale)}`
               : displayGame.isCheck()
-                ? "체크 상태입니다."
+                ? t("체크 상태입니다.")
                 : isOnline
-                  ? `${formatPlayer(onlineRoom.yourColor ?? playerSide)} 진영 · ${isMyOnlineTurn ? "내 차례" : "상대 차례"}`
+                  ? formatSideStatus(onlineRoom.yourColor ?? playerSide, isMyOnlineTurn ? t("내 차례") : t("상대 차례"), locale)
                 : mode === "ranked"
-                  ? `${formatPlayer(playerSide)} 기준으로 랭크가 반영됩니다.`
-                  : "일반 대국은 랭크 변동 없이 진행됩니다."
+                  ? formatRankedSideStatus(playerSide, locale)
+                  : t("일반 대국은 랭크 변동 없이 진행됩니다.")
           }
           result={resultView}
         />
@@ -5253,41 +5758,41 @@ function ChessGame({
           {resultView ? (
             <button onClick={isOnline ? online.leaveRoom : onReturnToLobby ?? resetGame}>
               <DoorOpen size={18} />
-              로비로 돌아가기
+              {t("로비로 돌아가기")}
             </button>
           ) : isSpectator ? (
             <button onClick={online.leaveRoom}>
               <DoorOpen size={18} />
-              관전 나가기
+              {t("관전 나가기")}
             </button>
           ) : (
             <>
               {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
               <button onClick={resignGame} disabled={isSpectator || (isAiMatch && isAiTurn)}>
                 <Flag size={18} />
-                기권
+                {t("기권")}
               </button>
             </>
           )}
         </div>
         <div className="captured-panel">
           <div>
-            <span>화이트가 잡은 기물</span>
-            <strong>{captured.w.join(" ") || "없음"}</strong>
+            <span>{t("화이트가 잡은 기물")}</span>
+            <strong>{captured.w.join(" ") || t("없음")}</strong>
           </div>
           <div>
-            <span>블랙이 잡은 기물</span>
-            <strong>{captured.b.join(" ") || "없음"}</strong>
+            <span>{t("블랙이 잡은 기물")}</span>
+            <strong>{captured.b.join(" ") || t("없음")}</strong>
           </div>
         </div>
         <div className="history-panel">
           <div className="panel-title">
             <History size={17} />
-            기보
+            {t("기보")}
           </div>
           <div className="move-list">
             {moveHistory.length === 0 ? (
-              <span className="empty-history">첫 수를 기다리는 중</span>
+              <span className="empty-history">{t("첫 수를 기다리는 중")}</span>
             ) : (
               moveHistory
                 .slice()
@@ -5296,7 +5801,7 @@ function ChessGame({
                 .map((move, index) => (
                   <div key={`${move.lan}-${index}`} className="history-row">
                     <span>{moveHistory.length - index}</span>
-                    <strong>{move.color === "w" ? "화이트" : "블랙"}</strong>
+                    <strong>{formatChessTurnLabel(move.color, locale)}</strong>
                     <em>{move.san}</em>
                   </div>
                 ))
@@ -5348,6 +5853,8 @@ function MatchEndNotice({
   onReturnToLobby?: () => void;
   isSpectator?: boolean;
 }) {
+  const locale = useLocale();
+  const t = useKoText();
   const resultKey = result ? `${result.winner}:${result.title}:${result.detail}` : null;
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
@@ -5361,10 +5868,11 @@ function MatchEndNotice({
     return null;
   }
 
+  const localizedResult = localizeMatchResult(result, locale);
   const outcome = isSpectator ? "draw" : rankResult?.outcome ?? getPlayerOutcome(result, playerSide);
   const Icon = outcome === "win" ? Trophy : outcome === "loss" ? Flag : Medal;
-  const title = isSpectator ? "대국 종료" : outcome === "win" ? "승리" : outcome === "loss" ? "패배" : "무승부";
-  const pointText = getMatchPointText(mode, rankResult);
+  const title = isSpectator ? t("대국 종료") : outcome === "win" ? t("승리") : outcome === "loss" ? t("패배") : t("무승부");
+  const pointText = getMatchPointText(mode, rankResult, locale);
 
   return (
     <div className="notice-modal-backdrop result-modal-backdrop" role="dialog" aria-modal="true">
@@ -5373,9 +5881,9 @@ function MatchEndNotice({
           <Icon size={22} />
         </div>
         <div>
-          <span>{mode === "ranked" ? "랭크 대국 결과" : mode === "ai" ? "AI 대국 결과" : "일반 대국 결과"}</span>
+          <span>{mode === "ranked" ? t("랭크 대국 결과") : mode === "ai" ? t("AI 대국 결과") : t("일반 대국 결과")}</span>
           <strong>{title}</strong>
-          <p className="match-end-detail">{result.detail}</p>
+          <p className="match-end-detail">{localizedResult.detail}</p>
           <p>{pointText}</p>
         </div>
         {!isSpectator && coinReward && (
@@ -5387,19 +5895,19 @@ function MatchEndNotice({
         )}
         {rankResult && (
           <em>
-            {rankResult.placementCompleted ? "배치 완료 · " : ""}
+            {rankResult.placementCompleted ? (locale === "en" ? "Placement complete · " : "배치 완료 · ") : ""}
             {rankResult.previousLp} → {rankResult.lp} {POINT_LABEL}
           </em>
         )}
         <div className="match-end-actions">
           <button className="secondary" onClick={() => setDismissedKey(resultKey)}>
             <Check size={16} />
-            계속 보기
+            {t("계속 보기")}
           </button>
           {onReturnToLobby && (
             <button onClick={onReturnToLobby}>
               <DoorOpen size={16} />
-              로비로 돌아가기
+              {t("로비로 돌아가기")}
             </button>
           )}
         </div>
@@ -5409,6 +5917,8 @@ function MatchEndNotice({
 }
 
 function ReconnectNoticeModal({ deadlineAt }: { deadlineAt: string }) {
+  const locale = useLocale();
+  const t = useKoText();
   const remainingSeconds = useTurnTimer(deadlineAt) ?? 0;
 
   return (
@@ -5418,11 +5928,11 @@ function ReconnectNoticeModal({ deadlineAt }: { deadlineAt: string }) {
           <Wifi size={24} />
         </div>
         <div>
-          <span>재접속 중</span>
-          <strong>대국을 복구하고 있습니다</strong>
-          <p>일시적으로 연결이 끊겼습니다. 대국 화면을 유지한 채 서버와 다시 연결을 시도합니다.</p>
+          <span>{t("재접속 중")}</span>
+          <strong>{t("대국을 복구하고 있습니다")}</strong>
+          <p>{t("일시적으로 연결이 끊겼습니다. 대국 화면을 유지한 채 서버와 다시 연결을 시도합니다.")}</p>
         </div>
-        <em>{remainingSeconds}초</em>
+        <em>{locale === "en" ? `${remainingSeconds}s` : `${remainingSeconds}초`}</em>
       </section>
     </div>
   );
@@ -5435,26 +5945,30 @@ function getPlayerOutcome(result: MatchResult, playerSide: PlayerColor): RankRes
   return result.winner === playerSide ? "win" : "loss";
 }
 
-function getMatchPointText(mode: MatchMode, rankResult?: RankResultNotice | null) {
+function getMatchPointText(mode: MatchMode, rankResult?: RankResultNotice | null, locale: Locale = DEFAULT_LOCALE) {
   if (mode !== "ranked") {
-    return "일반전은 LP 변동이 없습니다.";
+    return translateKo(locale, "일반전은 LP 변동이 없습니다.");
   }
   if (!rankResult) {
-    return "LP 정산 정보를 확인 중입니다.";
+    return translateKo(locale, "LP 정산 정보를 확인 중입니다.");
   }
   if (rankResult.placement && !rankResult.placement.complete) {
-    return `배치 평가 ${rankResult.placement.games}/${rankResult.placement.required} · ${rankResult.placement.remaining}게임 남음`;
+    return locale === "en"
+      ? `Placement ${rankResult.placement.games}/${rankResult.placement.required} · ${rankResult.placement.remaining} games left`
+      : `배치 평가 ${rankResult.placement.games}/${rankResult.placement.required} · ${rankResult.placement.remaining}게임 남음`;
   }
   if (rankResult.placementCompleted) {
-    return `배치 완료 · ${rankResult.lp} ${POINT_LABEL} 확정`;
+    return locale === "en"
+      ? `Placement complete · ${rankResult.lp} ${POINT_LABEL} confirmed`
+      : `배치 완료 · ${rankResult.lp} ${POINT_LABEL} 확정`;
   }
   if (rankResult.lpDelta > 0) {
-    return `${rankResult.lpDelta} ${POINT_LABEL} 획득`;
+    return locale === "en" ? `${rankResult.lpDelta} ${POINT_LABEL} gained` : `${rankResult.lpDelta} ${POINT_LABEL} 획득`;
   }
   if (rankResult.lpDelta < 0) {
-    return `${Math.abs(rankResult.lpDelta)} ${POINT_LABEL} 감소`;
+    return locale === "en" ? `${Math.abs(rankResult.lpDelta)} ${POINT_LABEL} lost` : `${Math.abs(rankResult.lpDelta)} ${POINT_LABEL} 감소`;
   }
-  return `${POINT_LABEL} 변동 없음`;
+  return locale === "en" ? `${POINT_LABEL} unchanged` : `${POINT_LABEL} 변동 없음`;
 }
 
 function TurnTimerBadge({
@@ -5464,22 +5978,24 @@ function TurnTimerBadge({
   seconds: number | null;
   isMine: boolean;
 }) {
+  const t = useKoText();
   const safeSeconds = Math.max(0, seconds ?? 0);
   const urgent = safeSeconds <= 10;
   return (
     <div className={`turn-timer ${urgent ? "urgent" : ""}`}>
       <Clock size={17} />
-      <span>{isMine ? "내 제한 시간" : "상대 제한 시간"}</span>
+      <span>{isMine ? t("내 제한 시간") : t("상대 제한 시간")}</span>
       <strong>{formatTurnSeconds(safeSeconds)}</strong>
     </div>
   );
 }
 
 function MatchElapsedBadge({ seconds }: { seconds: number | null }) {
+  const t = useKoText();
   return (
     <div className="match-elapsed">
       <Clock size={17} />
-      <span>대국 진행 시간</span>
+      <span>{t("대국 진행 시간")}</span>
       <strong>{formatRoomElapsed(seconds ?? 0)}</strong>
     </div>
   );
@@ -5492,6 +6008,8 @@ function DrawOfferControls({
   room: OnlineRoom;
   online: OnlineClient;
 }) {
+  const locale = useLocale();
+  const t = useKoText();
   const offer = room.drawOffer ?? null;
   const isMine = offer?.fromUserId === online.playerId;
 
@@ -5499,7 +6017,7 @@ function DrawOfferControls({
     return (
       <button className="secondary" onClick={online.offerDraw}>
         <Medal size={18} />
-        무승부 제의
+        {t("무승부 제의")}
       </button>
     );
   }
@@ -5508,27 +6026,36 @@ function DrawOfferControls({
     return (
       <button className="secondary draw-offer-pending" onClick={online.cancelDrawOffer}>
         <Clock size={18} />
-        제의 취소
+        {t("제의 취소")}
       </button>
     );
   }
 
   return (
-    <div className="draw-offer-response" role="group" aria-label="무승부 제의 응답">
-      <span>{offer.fromName || formatPlayer(offer.fromColor)}의 무승부 제의</span>
+    <div className="draw-offer-response" role="group" aria-label={t("무승부 제의 응답")}>
+      <span>
+        {locale === "en"
+          ? `Draw offer from ${offer.fromName || formatPlayerLabel(offer.fromColor, locale)}`
+          : `${offer.fromName || formatPlayer(offer.fromColor)}의 무승부 제의`}
+      </span>
       <button onClick={() => online.respondDrawOffer(true)}>
         <Check size={16} />
-        수락
+        {t("수락")}
       </button>
       <button className="secondary" onClick={() => online.respondDrawOffer(false)}>
         <X size={16} />
-        거절
+        {t("거절")}
       </button>
     </div>
   );
 }
 
-function useOnlineClient(): OnlineClient {
+function useOnlineClient(locale: Locale): OnlineClient {
+  const localeRef = useRef(locale);
+  useEffect(() => {
+    localeRef.current = locale;
+  }, [locale]);
+  const t = useCallback((text: string) => translateKo(localeRef.current, text), []);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<number | null>(null);
   const activeRoomRef = useRef<OnlineRoom | null>(null);
@@ -5600,9 +6127,9 @@ function useOnlineClient(): OnlineClient {
       ws.send(JSON.stringify(payload));
       return true;
     }
-    setError("온라인 서버에 연결되어 있지 않습니다.");
+    setError(t("온라인 서버에 연결되어 있지 않습니다."));
     return false;
-  }, []);
+  }, [t]);
 
   const loadMe = useCallback(async () => {
     setAuthLoading(true);
@@ -5666,7 +6193,7 @@ function useOnlineClient(): OnlineClient {
       try {
         message = JSON.parse(String(event.data));
       } catch {
-        setError("서버 메시지를 읽지 못했습니다.");
+        setError(t("서버 메시지를 읽지 못했습니다."));
         return;
       }
       if (typeof message.authenticated === "boolean") {
@@ -5806,7 +6333,7 @@ function useOnlineClient(): OnlineClient {
         if (profile) {
           setFriendRequests((current) => updateFriendRequestList(current, profile));
         }
-        setError(message.message ?? "친구 상태가 업데이트되었습니다.");
+        setError(message.message ?? t("친구 상태가 업데이트되었습니다."));
         return;
       }
 
@@ -5814,7 +6341,7 @@ function useOnlineClient(): OnlineClient {
         const nextMessage = normalizeDirectMessage(message.message);
         if (nextMessage) {
           setDirectMessages((current) => appendUniqueDirectMessage(current, nextMessage));
-          setError(`${nextMessage.senderNickname}님에게 쪽지가 도착했습니다.`);
+          setError(localeRef.current === "en" ? `New message from ${nextMessage.senderNickname}.` : `${nextMessage.senderNickname}님에게 쪽지가 도착했습니다.`);
         }
         return;
       }
@@ -5829,7 +6356,7 @@ function useOnlineClient(): OnlineClient {
           }
           return current;
         });
-        setError(message.message ?? "온라인 요청을 처리하지 못했습니다.");
+        setError(message.message ?? t("온라인 요청을 처리하지 못했습니다."));
       }
     };
 
@@ -5845,13 +6372,13 @@ function useOnlineClient(): OnlineClient {
       setQueueStartedAt(null);
       if (hadActiveRoom && shouldReconnectRef.current) {
         const reconnectDeadline = new Date(Date.now() + ROOM_RECONNECT_VIEW_GRACE_MS).toISOString();
-        setError("대국 서버 연결이 끊겨 재접속 중입니다. 잠시만 기다려주세요.");
+        setError(t("대국 서버 연결이 끊겨 재접속 중입니다. 잠시만 기다려주세요."));
         clearRoomReconnectTimer();
         setReconnectDeadlineAt(reconnectDeadline);
         roomReconnectClearRef.current = window.setTimeout(() => {
           setRoom(null);
           setQueueStatus("idle");
-          setError("재접속 유예 시간이 지나 로비로 돌아왔습니다.");
+          setError(t("재접속 유예 시간이 지나 로비로 돌아왔습니다."));
           setReconnectDeadlineAt(null);
           roomReconnectClearRef.current = null;
         }, ROOM_RECONNECT_VIEW_GRACE_MS);
@@ -5868,9 +6395,9 @@ function useOnlineClient(): OnlineClient {
     };
 
     ws.onerror = () => {
-      setError("온라인 서버 연결을 확인하세요.");
+      setError(t("온라인 서버 연결을 확인하세요."));
     };
-  }, [clearRoomReconnectTimer]);
+  }, [clearRoomReconnectTimer, t]);
 
   useEffect(() => {
     shouldReconnectRef.current = true;
@@ -5943,10 +6470,10 @@ function useOnlineClient(): OnlineClient {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(payload.message ?? "요청을 처리하지 못했습니다.");
+      throw new Error(payload.message ?? t("요청을 처리하지 못했습니다."));
     }
     return payload;
-  }, []);
+  }, [t]);
 
   return {
     connected,
@@ -6000,7 +6527,7 @@ function useOnlineClient(): OnlineClient {
         sendJson({ type: "hello" });
         setError(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "닉네임을 저장하지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("닉네임을 저장하지 못했습니다."));
       }
     },
     deleteAccount: async () => {
@@ -6011,25 +6538,25 @@ function useOnlineClient(): OnlineClient {
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(payload.message ?? "탈퇴를 처리하지 못했습니다.");
+          throw new Error(payload.message ?? t("탈퇴를 처리하지 못했습니다."));
         }
         window.location.href = "/";
       } catch (err) {
-        setError(err instanceof Error ? err.message : "탈퇴를 처리하지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("탈퇴를 처리하지 못했습니다."));
         throw err;
       }
     },
     findMatch: (category, mode) => {
       if (!authenticated) {
-        setError("로그인 후 이용할 수 있습니다.");
+        setError(t("로그인 후 이용할 수 있습니다."));
         return;
       }
       if (mode === "casual") {
-        setError("일반전은 방 목록에서 열린 방을 선택하거나 방을 만들어 진행하세요.");
+        setError(t("일반전은 방 목록에서 열린 방을 선택하거나 방을 만들어 진행하세요."));
         return;
       }
       if (mode === "ai") {
-        setError("AI 연습은 일반/랭크 매칭과 분리된 별도 모드입니다.");
+        setError(t("AI 연습은 일반/랭크 매칭과 분리된 별도 모드입니다."));
         return;
       }
       setRoom(null);
@@ -6044,7 +6571,7 @@ function useOnlineClient(): OnlineClient {
     },
     createCasualRoom: (category) => {
       if (!authenticated) {
-        setError("로그인 후 이용할 수 있습니다.");
+        setError(t("로그인 후 이용할 수 있습니다."));
         return;
       }
       setRoom(null);
@@ -6059,7 +6586,7 @@ function useOnlineClient(): OnlineClient {
     },
     joinCasualRoom: (roomId) => {
       if (!authenticated) {
-        setError("로그인 후 이용할 수 있습니다.");
+        setError(t("로그인 후 이용할 수 있습니다."));
         return;
       }
       setRoom(null);
@@ -6069,7 +6596,7 @@ function useOnlineClient(): OnlineClient {
     },
     spectateCasualRoom: (roomId) => {
       if (!authenticated) {
-        setError("로그인 후 이용할 수 있습니다.");
+        setError(t("로그인 후 이용할 수 있습니다."));
         return;
       }
       setRoom(null);
@@ -6084,30 +6611,30 @@ function useOnlineClient(): OnlineClient {
     },
     reportUser: async (reportedUserId, matchId, reasons = ["cheating"], detail) => {
       try {
-        const reasonLabels = reasons.map(getReportReasonLabel).join(", ");
+        const reasonLabels = reasons.map((reason) => getReportReasonLabel(reason, localeRef.current)).join(", ");
         await postJson("/api/reports", {
           reportedUserId,
           matchId,
           reason: reasons.join(","),
-          detail: detail?.trim() || `신고 분야: ${reasonLabels}`,
+          detail: detail?.trim() || (localeRef.current === "en" ? `Report reasons: ${reasonLabels}` : `신고 분야: ${reasonLabels}`),
         });
-        setError("신고가 접수되었습니다.");
+        setError(t("신고가 접수되었습니다."));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "신고를 접수하지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("신고를 접수하지 못했습니다."));
         throw err;
       }
     },
     blockUser: async (blockedUserId) => {
       try {
         await postJson("/api/blocks", { blockedUserId });
-        setError("차단되었습니다. 이후 해당 유저와 매칭되지 않습니다.");
+        setError(t("차단되었습니다. 이후 해당 유저와 매칭되지 않습니다."));
         sendJson({ type: "cancelQueue" });
         setQueueStatus("idle");
         setQueueCategory(null);
         setQueueMode(null);
         setQueueStartedAt(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "차단하지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("차단하지 못했습니다."));
         throw err;
       }
     },
@@ -6119,12 +6646,12 @@ function useOnlineClient(): OnlineClient {
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(payload.message ?? "차단을 해제하지 못했습니다.");
+          throw new Error(payload.message ?? t("차단을 해제하지 못했습니다."));
         }
-        setError("차단을 해제했습니다.");
+        setError(t("차단을 해제했습니다."));
         sendJson({ type: "hello" });
       } catch (err) {
-        setError(err instanceof Error ? err.message : "차단을 해제하지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("차단을 해제하지 못했습니다."));
         throw err;
       }
     },
@@ -6135,10 +6662,10 @@ function useOnlineClient(): OnlineClient {
         if (relationship?.friendship !== "received") {
           setFriendRequests((current) => current.filter((profile) => profile.id !== friendUserId));
         }
-        setError(getFriendshipActionMessage(relationship?.friendship ?? "sent"));
+        setError(getFriendshipActionMessage(relationship?.friendship ?? "sent", localeRef.current));
         return relationship ?? { isSelf: false, isBlockedByViewer: false, isBlockedByTarget: false, friendship: "sent" };
       } catch (err) {
-        setError(err instanceof Error ? err.message : "친구 요청을 보내지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("친구 요청을 보내지 못했습니다."));
         throw err;
       }
     },
@@ -6150,13 +6677,13 @@ function useOnlineClient(): OnlineClient {
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(payload.message ?? "친구를 삭제하지 못했습니다.");
+          throw new Error(payload.message ?? t("친구를 삭제하지 못했습니다."));
         }
         setFriendRequests((current) => current.filter((profile) => profile.id !== friendUserId));
-        setError("친구 목록에서 삭제했습니다.");
+        setError(t("친구 목록에서 삭제했습니다."));
         return payload.relationship ?? { isSelf: false, isBlockedByViewer: false, isBlockedByTarget: false, friendship: "none" };
       } catch (err) {
-        setError(err instanceof Error ? err.message : "친구를 삭제하지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("친구를 삭제하지 못했습니다."));
         throw err;
       }
     },
@@ -6167,9 +6694,9 @@ function useOnlineClient(): OnlineClient {
         if (message) {
           setDirectMessages((current) => appendUniqueDirectMessage(current, message));
         }
-        setError("쪽지를 보냈습니다.");
+        setError(t("쪽지를 보냈습니다."));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "쪽지를 보내지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("쪽지를 보내지 못했습니다."));
         throw err;
       }
     },
@@ -6177,9 +6704,9 @@ function useOnlineClient(): OnlineClient {
       try {
         const payload = await postJson("/api/shop/purchase", { itemId });
         setShop(normalizeShopState(payload.shop));
-        setError(payload.message ?? "아이템을 구매했습니다.");
+        setError(payload.message ?? t("아이템을 구매했습니다."));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "아이템을 구매하지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("아이템을 구매하지 못했습니다."));
         throw err;
       }
     },
@@ -6187,9 +6714,9 @@ function useOnlineClient(): OnlineClient {
       try {
         const payload = await postJson("/api/shop/equip", { itemId });
         setShop(normalizeShopState(payload.shop));
-        setError("아이템을 장착했습니다.");
+        setError(t("아이템을 장착했습니다."));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "아이템을 장착하지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("아이템을 장착하지 못했습니다."));
         throw err;
       }
     },
@@ -6197,12 +6724,12 @@ function useOnlineClient(): OnlineClient {
       try {
         const payload = await postJson("/api/shop/use", { itemId });
         setShop(normalizeShopState(payload.shop));
-        setError("아이템을 사용했습니다.");
+        setError(t("아이템을 사용했습니다."));
         if (payload.profile) {
           sendJson({ type: "hello" });
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "아이템을 사용하지 못했습니다.");
+        setError(err instanceof Error ? err.message : t("아이템을 사용하지 못했습니다."));
         throw err;
       }
     },
@@ -6212,7 +6739,7 @@ function useOnlineClient(): OnlineClient {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload.message ?? "프로필을 검색하지 못했습니다.");
+        throw new Error(payload.message ?? t("프로필을 검색하지 못했습니다."));
       }
       return normalizePublicProfiles(payload.profiles);
     },
@@ -6222,28 +6749,28 @@ function useOnlineClient(): OnlineClient {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload.message ?? "프로필을 불러오지 못했습니다.");
+        throw new Error(payload.message ?? t("프로필을 불러오지 못했습니다."));
       }
       const profile = normalizePublicProfile(payload.profile);
       if (!profile) {
-        throw new Error("프로필을 불러오지 못했습니다.");
+        throw new Error(t("프로필을 불러오지 못했습니다."));
       }
       return profile;
     },
     sendLobbyChat: (body) => {
       if (!authenticated) {
-        setError("로그인 후 이용할 수 있습니다.");
+        setError(t("로그인 후 이용할 수 있습니다."));
         return false;
       }
       return sendJson({ type: "lobbyChat", body });
     },
     sendRoomChat: (body) => {
       if (!room) {
-        setError("진행 중인 대국에서만 채팅할 수 있습니다.");
+        setError(t("진행 중인 대국에서만 채팅할 수 있습니다."));
         return false;
       }
       if (room.role === "spectator") {
-        setError("관전 중에는 1대1 채팅을 사용할 수 없습니다.");
+        setError(t("관전 중에는 1대1 채팅을 사용할 수 없습니다."));
         return false;
       }
       return sendJson({ type: "roomChat", body });
@@ -7184,46 +7711,66 @@ function makeGuestEntry(name: string): LeaderboardEntry {
   };
 }
 
-function getRankTarget(entry: LeaderboardEntry) {
+function getRankTarget(entry: LeaderboardEntry, locale: Locale = DEFAULT_LOCALE) {
   if (entry.placement && !entry.placement.complete) {
-    return `배치 ${entry.placement.games}/${entry.placement.required}`;
+    return locale === "en"
+      ? `Placement ${entry.placement.games}/${entry.placement.required}`
+      : `배치 ${entry.placement.games}/${entry.placement.required}`;
   }
 
   if (entry.tier.name === "Pro") {
-    return `Top ${PRO_LIMIT} 유지 중`;
+    return locale === "en" ? `Holding Top ${PRO_LIMIT}` : `Top ${PRO_LIMIT} 유지 중`;
   }
 
   if (entry.tier.name === "Challenger") {
     if (entry.rp < 900) {
-      return `Pro까지 ${900 - entry.rp} ${POINT_LABEL} + Top ${PRO_LIMIT}`;
+      return locale === "en"
+        ? `${900 - entry.rp} ${POINT_LABEL} + Top ${PRO_LIMIT} to Pro`
+        : `Pro까지 ${900 - entry.rp} ${POINT_LABEL} + Top ${PRO_LIMIT}`;
     }
     if (entry.rank > PRO_LIMIT) {
-      return `Pro까지 ${entry.rank - PRO_LIMIT}위 상승 필요`;
+      return locale === "en"
+        ? `Climb ${entry.rank - PRO_LIMIT} ranks to Pro`
+        : `Pro까지 ${entry.rank - PRO_LIMIT}위 상승 필요`;
     }
-    return `Top ${CHALLENGER_LIMIT} 유지 중`;
+    return locale === "en" ? `Holding Top ${CHALLENGER_LIMIT}` : `Top ${CHALLENGER_LIMIT} 유지 중`;
   }
 
   if (entry.rp < 600) {
     const next = TIERS.find((tier) => tier.min > entry.rp);
-    return next ? `${next.name}까지 ${next.min - entry.rp} ${POINT_LABEL}` : "Master 상대평가 대기";
+    return next
+      ? locale === "en"
+        ? `${next.min - entry.rp} ${POINT_LABEL} to ${next.name}`
+        : `${next.name}까지 ${next.min - entry.rp} ${POINT_LABEL}`
+      : locale === "en"
+        ? "Waiting for Master relative ranking"
+        : "Master 상대평가 대기";
   }
 
   if (entry.rp < 700) {
-    return `Grandmaster까지 ${700 - entry.rp} ${POINT_LABEL} + Top ${GRANDMASTER_LIMIT}`;
+    return locale === "en"
+      ? `${700 - entry.rp} ${POINT_LABEL} + Top ${GRANDMASTER_LIMIT} to Grandmaster`
+      : `Grandmaster까지 ${700 - entry.rp} ${POINT_LABEL} + Top ${GRANDMASTER_LIMIT}`;
   }
 
   if (entry.rank > GRANDMASTER_LIMIT) {
-    return `Grandmaster까지 ${entry.rank - GRANDMASTER_LIMIT}위 상승 필요`;
+    return locale === "en"
+      ? `Climb ${entry.rank - GRANDMASTER_LIMIT} ranks to Grandmaster`
+      : `Grandmaster까지 ${entry.rank - GRANDMASTER_LIMIT}위 상승 필요`;
   }
 
   if (entry.rp < 800) {
-    return `Challenger?? ${800 - entry.rp} ${POINT_LABEL} + Top ${CHALLENGER_LIMIT}`;
+    return locale === "en"
+      ? `${800 - entry.rp} ${POINT_LABEL} + Top ${CHALLENGER_LIMIT} to Challenger`
+      : `Challenger까지 ${800 - entry.rp} ${POINT_LABEL} + Top ${CHALLENGER_LIMIT}`;
   }
 
   if (entry.rank > CHALLENGER_LIMIT) {
-    return `Challenger?? ${entry.rank - CHALLENGER_LIMIT}? ?? ??`;
+    return locale === "en"
+      ? `Climb ${entry.rank - CHALLENGER_LIMIT} ranks to Challenger`
+      : `Challenger까지 ${entry.rank - CHALLENGER_LIMIT}위 상승 필요`;
   }
 
-  return "???? ?? ?";
+  return locale === "en" ? "Relative ranking active" : "상대평가 진행 중";
 }
 export default App;

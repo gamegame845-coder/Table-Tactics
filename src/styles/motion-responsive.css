@@ -743,10 +743,14 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .top-auth .language-toggle,
+  .top-auth .language-menu,
   .top-auth .connection-dot,
   .top-auth .notification-menu {
     justify-self: stretch;
+  }
+
+  .top-auth .language-trigger {
+    width: 100%;
   }
 
   .notification-trigger {
