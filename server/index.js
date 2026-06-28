@@ -88,6 +88,7 @@ const allowedOrigins = new Set(
 const isProductionRuntime =
   process.env.NODE_ENV === "production" ||
   Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_SERVICE_NAME);
+const AUTH_PROVIDER_ORDER = ["kakao", "google", "discord"];
 
 const oauthProviders = {
   kakao: {
@@ -1369,7 +1370,27 @@ function serializeUser(user) {
     needsNicknameSetup,
     nextNicknameChangeAt,
     canChangeNickname: needsNicknameSetup || !nextNicknameChangeAt || Date.now() >= new Date(nextNicknameChangeAt).getTime(),
+    authProviders: getUserAuthProviders(user.id),
   };
+}
+
+function getUserAuthProviders(userId) {
+  if (!userId) {
+    return [];
+  }
+
+  const providers = new Set();
+  for (const [identityKey, identityUserId] of Object.entries(data.identities ?? {})) {
+    if (identityUserId !== userId) {
+      continue;
+    }
+    const [provider] = identityKey.split(":");
+    if (AUTH_PROVIDER_ORDER.includes(provider)) {
+      providers.add(provider);
+    }
+  }
+
+  return AUTH_PROVIDER_ORDER.filter((provider) => providers.has(provider));
 }
 
 function searchProfiles(query, viewerId) {
@@ -1488,6 +1509,7 @@ function buildPublicProfile(user, { compact, viewerId = null }) {
     records,
     totals,
     primaryTier: getPrimaryTier(ranks),
+    authProviders: getUserAuthProviders(user.id),
     cosmetics: economy.equipped,
     recordResetAt: economy.recordResetAt,
     relationship: viewerId ? buildRelationship(viewerId, user.id) : null,

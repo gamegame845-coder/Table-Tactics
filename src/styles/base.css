@@ -191,6 +191,40 @@ body {
   justify-content: flex-end;
 }
 
+.language-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(215, 180, 106, 0.28);
+  border-radius: 999px;
+  color: #fff4d8;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 216, 0.06), rgba(0, 0, 0, 0.08)),
+    rgba(255, 255, 255, 0.035);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 900;
+  transition:
+    border-color 180ms ease,
+    transform 180ms ease,
+    background 180ms ease;
+}
+
+.language-toggle:hover {
+  border-color: rgba(215, 180, 106, 0.5);
+  background:
+    linear-gradient(180deg, rgba(255, 244, 216, 0.1), rgba(0, 0, 0, 0.1)),
+    rgba(255, 255, 255, 0.045);
+  transform: translateY(-1px);
+}
+
+.language-toggle svg {
+  color: #d7b46a;
+}
+
 .top-select {
   position: relative;
   flex: 0 0 232px;

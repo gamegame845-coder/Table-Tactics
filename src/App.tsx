@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Chess,
   type Color,
@@ -22,6 +22,7 @@ import {
   History,
   Info,
   LayoutGrid,
+  Languages,
   ListPlus,
   LogIn,
   LogOut,
@@ -67,8 +68,6 @@ import type { Tier } from "./rank-system";
 import {
   getProfileRecordSummary,
   getPublicProfileWinRate,
-  getRecordDetailStats,
-  getRecordStats,
   getRecordStatsFromRank,
   getRecordTotal,
   getRecordWinRate,
@@ -209,6 +208,383 @@ const DEFAULT_AUTH_PROVIDERS: AuthProvider[] = [
   { id: "discord", label: "Discord", configured: true },
   { id: "google", label: "Google", configured: true },
 ];
+const AUTH_PROVIDER_DISPLAY_ORDER: AuthProviderId[] = ["kakao", "google", "discord"];
+type Locale = "ko" | "en";
+const LOCALE_STORAGE_KEY = "tt_locale";
+const LOCALES: Locale[] = ["ko", "en"];
+const DEFAULT_LOCALE: Locale = "ko";
+const LocaleContext = createContext<Locale>(DEFAULT_LOCALE);
+const UI_TEXT = {
+  ko: {
+    nav: {
+      mainMenu: "주요 메뉴",
+      homeLabel: "Table Tactics 홈으로 이동",
+      gameCategory: "게임 종목",
+      gameMode: "게임 모드",
+      login: "로그인",
+      logout: "로그아웃",
+      languageToggle: "영어 버전으로 전환",
+    },
+    categories: {
+      gomoku: "오목",
+      chess: "체스",
+      baduk: "미니 바둑",
+    },
+    categoryDescriptions: {
+      gomoku: "15x15 렌주",
+      chess: "FIDE 규정",
+      baduk: "9x9 빠른 승부",
+    },
+    modes: {
+      casual: "일반",
+      ranked: "랭크",
+      ai: "AI",
+    },
+    modeDescriptions: {
+      casual: "방 선택 입장",
+      ranked: "실시간 매칭",
+      ai: "난이도 선택",
+    },
+    hero: {
+      casual: {
+        title: "공개 방에서 상대를 선택하세요",
+        description: "일반 대국은 방을 만들거나 공개 방 목록에서 열린 방을 골라 입장하는 방식으로 진행됩니다.",
+      },
+      ranked: {
+        title: "비슷한 티어와 랭크 매칭",
+        description: "랭크 대국은 방 선택 없이 현재 티어와 LP가 가까운 유저와만 랜덤 매칭됩니다.",
+      },
+      ai: {
+        title: "AI 상대와 연습 대국",
+        description: "AI 대국은 일반전과 랭크전에서 분리된 연습 모드로 운영되며 전적, LP, 랭킹에 반영되지 않습니다.",
+      },
+    },
+    auth: {
+      dialogTitle: "로그인",
+      dialogClose: "로그인 창 닫기",
+      providerEmpty: "로그인 설정 필요",
+    },
+    profile: {
+      section: "프로필",
+      nickname: "닉네임",
+      save: "저장",
+      saved: "저장됨",
+      manage: "프로필 관리",
+      managementMenu: "프로필 관리",
+      myProfile: "내 프로필",
+      friends: "친구 목록",
+      deleteAccount: "계정 탈퇴",
+      nextNicknameChange: "다음 닉네임 변경",
+      loginNote: "우측 상단에서 로그인 후 프로필과 랭크가 활성화됩니다.",
+      loginPlatform: "로그인 플랫폼",
+      noPlatform: "연결 정보 없음",
+      playerProfile: "Player Profile",
+      joinedAt: "가입일",
+      currentBestStreak: "현재 최고",
+      lobby: "로비",
+      unblock: "차단 해제",
+      block: "차단",
+      report: "신고",
+      message: "쪽지",
+      blockedByTarget: "상대가 회원님을 차단한 상태입니다.",
+      unblockDone: "차단을 해제했습니다.",
+      unblockFailed: "차단을 해제하지 못했습니다.",
+      blockDone: "차단했습니다.",
+      blockFailed: "차단하지 못했습니다.",
+      loading: "프로필을 불러오는 중입니다.",
+      missing: "프로필을 찾을 수 없습니다.",
+      loadFailed: "프로필을 불러오지 못했습니다.",
+    },
+    recordScopes: {
+      total: "전체 전적",
+      casual: "일반전 전적",
+      ranked: "랭크 전적",
+    },
+    records: {
+      games: "전",
+      wins: "승",
+      draws: "무",
+      losses: "패",
+      winStreak: "연승",
+      winRate: "승률",
+      detailLabel: "전적 상세",
+      scopeLabel: "전적 범위 선택",
+    },
+    lobbyAction: {
+      loginRequiredTitle: "로그인이 필요합니다",
+      loginRequiredCopy: "일반전, 랭크전, AI 연습 모두 로그인 후 이용할 수 있습니다.",
+      loginRequiredHelp: "우측 상단의 로그인 버튼으로 입장하세요.",
+      aiTitle: "AI 연습 모드",
+      aiCopy: "사람과의 일반/랭크 대국에서 분리된 개인 연습 공간입니다.",
+      aiHelp: "전적, LP, 랭킹에는 반영되지 않습니다.",
+      rankedTitle: "랭크 매칭",
+      rankedCopy: "상대평가 티어와 LP 기준으로 상대를 찾습니다.",
+      cancelQueue: "대기 취소",
+      startRanked: "랭크 매칭 시작",
+      publicRooms: "개 공개 방",
+      casualCopy: "열린 방을 골라 입장하거나 직접 방을 만들어 상대를 기다릴 수 있습니다. 흑/백은 서버가 랜덤 배정합니다.",
+      cancelRoomWait: "방 대기 취소",
+      createRoom: "방 만들기",
+    },
+    rooms: {
+      section: "일반전",
+      title: "방 목록",
+      playing: "진행 중",
+      ownRoom: "내가 만든 방",
+      occupancyLabel: "명 접속 중",
+      spectatorLabel: "명 관전 중",
+      waiting: "대기 중",
+      enter: "입장",
+      inGame: "대국 중",
+      spectate: "관전",
+      noSpectators: "관전 중인 유저 없음",
+      firstSpectator: "첫 관전자가 될 수 있습니다.",
+      emptyTitle: "열린 방이 없습니다",
+      emptyCopy: "방을 만들고 상대가 들어오길 기다리거나, 열린 방을 선택해 입장하세요.",
+    },
+    ranked: {
+      queueTitle: "랭크 매칭",
+      finding: "상대를 찾고 있습니다",
+      elapsed: "대기 시간",
+      waitingPlayers: "매칭 대기",
+      playingPlayers: "대국 중",
+      activeRooms: "진행 대국",
+      phaseEarly: "가장 가까운 티어와 LP 범위를 확인 중",
+      phaseMid: "공정 범위 안에서 후보군을 세밀하게 확장 중",
+      phaseLate: "대기 시간이 길어져 허용 범위 안에서 더 넓게 탐색 중",
+      placementTitle: "배치 평가 진행 중",
+      placementCopy: "6게임 동안 전적, 승률, 빠른 정상 승리, 높은 티어 상대 승리 기록을 반영해 최대 Emerald까지 배치됩니다.",
+      record: "전적",
+      winRate: "승률",
+      projectedTier: "예상 티어",
+      placementProgress: "배치 진행",
+      placementNotice: "현재 성과 기준 예상이며, 남은 경기 결과에 따라 배치 티어가 달라질 수 있습니다.",
+      currentLp: "현재 LP",
+      promotionCondition: "승급 조건",
+      rankedRule: "브론즈부터 다이아몬드까지는 100 LP 단위로 승급하며, 마스터 이상은 상위권 상대평가로 그랜드마스터와 챌린저가 결정됩니다. 진영은 시작 시 서버가 랜덤 배정합니다.",
+      searching: "상대를 찾는 중입니다.",
+    },
+    ai: {
+      section: "AI 연습",
+      difficultyTitle: "난이도 선택",
+      start: "난이도로 AI 대국 시작",
+      loginStart: "로그인 후 AI 대국 시작",
+      matchType: "AI 연습전",
+      matchTitle: "AI 대국",
+    },
+    leaderboard: {
+      section: "실시간 유저 랭킹",
+      liveLabel: "실시간 랭킹",
+      online: "접속 중",
+      offline: "오프라인",
+      emptyTitle: "로그인 후 실제 랭킹을 불러옵니다",
+      emptyCopy: "계정의 랭크, LP, 승무패 기록이 서버 기준으로 표시됩니다.",
+      cutline: "티어 커트라인",
+      distribution: "티어 분포",
+      seasonRecord: "이번 시즌 승무패",
+    },
+    rules: {
+      section: "국제 규정",
+      gomoku: ["15x15 렌주 보드, 흑 선공", "흑: 3-3, 4-4, 장목 금수", "흑은 정확한 5목, 백은 5목 이상 승리"],
+      chess: ["표준 8x8 체스, 백 선공", "캐슬링, 앙파상, 프로모션 처리", "체크메이트, 스테일메이트, 무승부 판정"],
+      baduk: ["9x9 미니 바둑판, 흑 선공, 백 5.5집 덤", "포획, 자살수 금지, 단순 패 금지 적용", "양측 연속 패스 시 영역 집계로 승패 판정"],
+    },
+    shopCategories: {
+      board: "보드 스킨",
+      stone: "돌 스킨",
+      piece: "체스 말",
+      profile: "프로필 장식",
+      emote: "대국 문구",
+      utility: "기능 아이템",
+      fallback: "컬렉션",
+    },
+  },
+  en: {
+    nav: {
+      mainMenu: "Main menu",
+      homeLabel: "Go to Table Tactics home",
+      gameCategory: "Game",
+      gameMode: "Mode",
+      login: "Log in",
+      logout: "Log out",
+      languageToggle: "Switch to Korean",
+    },
+    categories: {
+      gomoku: "Gomoku",
+      chess: "Chess",
+      baduk: "Mini Baduk",
+    },
+    categoryDescriptions: {
+      gomoku: "15x15 Renju",
+      chess: "FIDE rules",
+      baduk: "Fast 9x9 game",
+    },
+    modes: {
+      casual: "Casual",
+      ranked: "Ranked",
+      ai: "AI",
+    },
+    modeDescriptions: {
+      casual: "Choose a room",
+      ranked: "Live matchmaking",
+      ai: "Pick difficulty",
+    },
+    hero: {
+      casual: {
+        title: "Choose an opponent from public rooms",
+        description: "Casual games are played by creating a room or entering an open public room from the list.",
+      },
+      ranked: {
+        title: "Ranked matchmaking by nearby tier",
+        description: "Ranked games use live random matchmaking with players near your current tier and LP.",
+      },
+      ai: {
+        title: "Practice against AI opponents",
+        description: "AI practice is separated from casual and ranked play, and does not affect records, LP, or rankings.",
+      },
+    },
+    auth: {
+      dialogTitle: "Log in",
+      dialogClose: "Close login dialog",
+      providerEmpty: "Login providers need setup",
+    },
+    profile: {
+      section: "Profile",
+      nickname: "Nickname",
+      save: "Save",
+      saved: "Saved",
+      manage: "Manage",
+      managementMenu: "Profile management",
+      myProfile: "My profile",
+      friends: "Friends",
+      deleteAccount: "Delete account",
+      nextNicknameChange: "Next nickname change",
+      loginNote: "Log in from the top right to activate your profile and rank.",
+      loginPlatform: "Login platform",
+      noPlatform: "No linked platform",
+      playerProfile: "Player Profile",
+      joinedAt: "Joined",
+      currentBestStreak: "Best current streak",
+      lobby: "Lobby",
+      unblock: "Unblock",
+      block: "Block",
+      report: "Report",
+      message: "Message",
+      blockedByTarget: "This player has blocked you.",
+      unblockDone: "Block removed.",
+      unblockFailed: "Could not remove the block.",
+      blockDone: "Blocked.",
+      blockFailed: "Could not block this player.",
+      loading: "Loading profile.",
+      missing: "Profile not found.",
+      loadFailed: "Could not load profile.",
+    },
+    recordScopes: {
+      total: "All Records",
+      casual: "Casual Records",
+      ranked: "Ranked Records",
+    },
+    records: {
+      games: "G",
+      wins: "W",
+      draws: "D",
+      losses: "L",
+      winStreak: "Streak",
+      winRate: "Win rate",
+      detailLabel: "Record detail",
+      scopeLabel: "Record scope",
+    },
+    lobbyAction: {
+      loginRequiredTitle: "Login required",
+      loginRequiredCopy: "Casual, ranked, and AI practice all require login.",
+      loginRequiredHelp: "Use the login button in the top right to enter.",
+      aiTitle: "AI Practice Mode",
+      aiCopy: "A private practice space separated from human casual and ranked matches.",
+      aiHelp: "Records, LP, and rankings are not affected.",
+      rankedTitle: "Ranked Matchmaking",
+      rankedCopy: "Opponents are found by tier evaluation and LP.",
+      cancelQueue: "Cancel queue",
+      startRanked: "Start ranked queue",
+      publicRooms: "public rooms",
+      casualCopy: "Choose an open room or create one and wait for an opponent. Sides are randomly assigned by the server.",
+      cancelRoomWait: "Cancel room wait",
+      createRoom: "Create room",
+    },
+    rooms: {
+      section: "Casual",
+      title: "Room List",
+      playing: "Playing",
+      ownRoom: "Your room",
+      occupancyLabel: "players connected",
+      spectatorLabel: "spectators",
+      waiting: "Waiting",
+      enter: "Enter",
+      inGame: "In game",
+      spectate: "Spectate",
+      noSpectators: "No spectators",
+      firstSpectator: "You can be the first spectator.",
+      emptyTitle: "No open rooms",
+      emptyCopy: "Create a room and wait for an opponent, or enter an open room from the list.",
+    },
+    ranked: {
+      queueTitle: "Ranked Queue",
+      finding: "Finding an opponent",
+      elapsed: "Wait time",
+      waitingPlayers: "Waiting",
+      playingPlayers: "Playing",
+      activeRooms: "Active games",
+      phaseEarly: "Checking the closest tier and LP range",
+      phaseMid: "Expanding candidates within a fair range",
+      phaseLate: "Wait is longer, searching more broadly within limits",
+      placementTitle: "Placement in progress",
+      placementCopy: "Across 6 games, records, win rate, quick legitimate wins, and wins against higher-tier opponents can place you up to Emerald.",
+      record: "Record",
+      winRate: "Win rate",
+      projectedTier: "Projected tier",
+      placementProgress: "Placement progress",
+      placementNotice: "This is a projection based on current results. Remaining games can change your placement tier.",
+      currentLp: "Current LP",
+      promotionCondition: "Promotion",
+      rankedRule: "Bronze through Diamond promote every 100 LP. Master and above are determined by relative standing for Grandmaster and Challenger. Sides are randomly assigned by the server.",
+      searching: "Finding an opponent.",
+    },
+    ai: {
+      section: "AI Practice",
+      difficultyTitle: "Difficulty",
+      start: "start AI game",
+      loginStart: "Log in to start AI game",
+      matchType: "AI Practice",
+      matchTitle: "AI Game",
+    },
+    leaderboard: {
+      section: "Live User Ranking",
+      liveLabel: "Live ranking",
+      online: "Online",
+      offline: "Offline",
+      emptyTitle: "Log in to load live rankings",
+      emptyCopy: "Rank, LP, wins, draws, and losses are shown from the server.",
+      cutline: "Tier Cutline",
+      distribution: "Tier Distribution",
+      seasonRecord: "Season wins draws losses",
+    },
+    rules: {
+      section: "Rules",
+      gomoku: ["15x15 Renju board, black moves first", "Black: 3-3, 4-4, and overlines are forbidden", "Black wins with exactly five; white wins with five or more"],
+      chess: ["Standard 8x8 chess, white moves first", "Castling, en passant, and promotion are handled", "Checkmate, stalemate, and draw results are judged"],
+      baduk: ["9x9 mini Baduk, black moves first, white receives 5.5 komi", "Captures, suicide prevention, and simple ko are applied", "Two consecutive passes trigger territory scoring"],
+    },
+    shopCategories: {
+      board: "Board Skins",
+      stone: "Stone Skins",
+      piece: "Chess Pieces",
+      profile: "Profile Frames",
+      emote: "Game Phrases",
+      utility: "Utility Items",
+      fallback: "Collection",
+    },
+  },
+} as const;
+type RecordText = Record<keyof typeof UI_TEXT.ko.records, string>;
 
 const EMPTY_CASUAL_ROOMS: CasualRooms = {
   gomoku: [],
@@ -244,7 +620,28 @@ const PIECE_NAMES: Record<PieceSymbol, string> = {
   k: "킹",
 };
 
+function readInitialLocale(): Locale {
+  if (typeof window === "undefined") {
+    return DEFAULT_LOCALE;
+  }
+  const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+  return LOCALES.includes(stored as Locale) ? (stored as Locale) : DEFAULT_LOCALE;
+}
+
+function getDateLocale(locale: Locale) {
+  return locale === "en" ? "en-US" : "ko-KR";
+}
+
+function useLocale() {
+  return useContext(LocaleContext);
+}
+
+function useUiText() {
+  return UI_TEXT[useLocale()];
+}
+
 function App() {
+  const [locale, setLocale] = useState<Locale>(readInitialLocale);
   const [category, setCategory] = useState<GameCategory>("gomoku");
   const [mode, setMode] = useState<MatchMode>("casual");
   const [profileId, setProfileId] = useState<string | null>(null);
@@ -301,6 +698,12 @@ function App() {
   const activeQueueCategory = online.queueCategory ?? category;
   const showRankedQueueModal =
     !activeOnlineRoom && online.queueStatus === "waiting" && online.queueMode === "ranked";
+  const text = UI_TEXT[locale];
+
+  useEffect(() => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   useEffect(() => {
     if (online.room) {
@@ -417,40 +820,42 @@ function App() {
   }
 
   return (
+    <LocaleContext.Provider value={locale}>
     <div className="app-shell lobby-shell">
       <div className="grain" />
-      <header className="top-nav" aria-label="주요 메뉴">
-        <button type="button" className="brand-lockup" onClick={goHome} aria-label="Table Tactics 홈으로 이동">
+      <header className="top-nav" aria-label={text.nav.mainMenu}>
+        <button type="button" className="brand-lockup" onClick={goHome} aria-label={text.nav.homeLabel}>
           <img className="brand-mark" src="/table-tactics-mark.png" alt="" aria-hidden="true" />
           <strong className="brand-wordmark">Table Tactics</strong>
         </button>
 
         <div className="top-controls">
           <TopNavSelect
-            label="게임 종목"
+            label={text.nav.gameCategory}
             value={category}
             disabled={selectionLocked}
             options={[
-              { value: "gomoku", label: "오목", description: "15x15 렌주", icon: <Swords size={18} /> },
-              { value: "chess", label: "체스", description: "FIDE 규정", icon: <Crown size={18} /> },
-              { value: "baduk", label: "미니 바둑", description: "9x9 빠른 승부", icon: <Circle size={18} /> },
+              { value: "gomoku", label: text.categories.gomoku, description: text.categoryDescriptions.gomoku, icon: <Swords size={18} /> },
+              { value: "chess", label: text.categories.chess, description: text.categoryDescriptions.chess, icon: <Crown size={18} /> },
+              { value: "baduk", label: text.categories.baduk, description: text.categoryDescriptions.baduk, icon: <Circle size={18} /> },
             ]}
             onChange={(nextValue) => setCategory(nextValue as GameCategory)}
           />
           <TopNavSelect
-            label="게임 모드"
+            label={text.nav.gameMode}
             value={mode}
             disabled={selectionLocked}
             options={[
-              { value: "casual", label: "일반", description: "방 선택 입장", icon: <Shield size={18} /> },
-              { value: "ranked", label: "랭크", description: "실시간 매칭", icon: <Trophy size={18} /> },
-              { value: "ai", label: "AI", description: "난이도 선택", icon: <Bot size={18} /> },
+              { value: "casual", label: text.modes.casual, description: text.modeDescriptions.casual, icon: <Shield size={18} /> },
+              { value: "ranked", label: text.modes.ranked, description: text.modeDescriptions.ranked, icon: <Trophy size={18} /> },
+              { value: "ai", label: text.modes.ai, description: text.modeDescriptions.ai, icon: <Bot size={18} /> },
             ]}
             onChange={(nextValue) => setMode(nextValue as MatchMode)}
           />
         </div>
 
         <div className="top-auth">
+          <LanguageToggle locale={locale} onChange={setLocale} />
           <span className={`connection-dot ${online.connected ? "on" : ""}`}>
             <Wifi size={15} />
             {online.onlineCount}
@@ -475,7 +880,7 @@ function App() {
               </button>
               <button className="auth-button secondary" onClick={online.logout}>
                 <LogOut size={16} />
-                로그아웃
+                {text.nav.logout}
               </button>
             </>
           ) : (
@@ -485,7 +890,7 @@ function App() {
               disabled={online.authLoading}
             >
               <LogIn size={17} />
-              로그인
+              {text.nav.login}
             </button>
           )}
         </div>
@@ -501,7 +906,7 @@ function App() {
             <div className="match-kicker">
               <div>
                 <span>{activeOnlineRoom.mode === "ranked" ? "Ranked Match" : "Casual Match"}</span>
-                <strong>{getCategoryLabel(activeOnlineRoom.category)} 온라인 대국</strong>
+                <strong>{getCategoryLabel(activeOnlineRoom.category, locale)} {locale === "en" ? "Online Match" : "온라인 대국"}</strong>
               </div>
               {activeOpponent && (
                 <div className="moderation-actions compact">
@@ -519,7 +924,7 @@ function App() {
                     onClick={() => setMessageTarget({ id: activeOpponent.id, nickname: activeOpponent.name })}
                   >
                     <Mail size={15} />
-                    쪽지
+                    {text.profile.message}
                   </button>
                   <button
                     onClick={() =>
@@ -575,8 +980,8 @@ function App() {
           <>
             <div className="match-kicker">
               <div>
-                <span>AI 연습전</span>
-                <strong>{getCategoryLabel(activeAiMatch.category)} AI 대국</strong>
+                <span>{text.ai.matchType}</span>
+                <strong>{getCategoryLabel(activeAiMatch.category, locale)} {text.ai.matchTitle}</strong>
               </div>
             </div>
 
@@ -645,17 +1050,17 @@ function App() {
               <div>
                 <h1>
                   {mode === "casual"
-                    ? "공개 방에서 상대를 선택하세요"
+                    ? text.hero.casual.title
                     : mode === "ranked"
-                      ? "비슷한 티어와 랭크 매칭"
-                      : "AI 상대와 연습 대국"}
+                      ? text.hero.ranked.title
+                      : text.hero.ai.title}
                 </h1>
                 <p>
                   {mode === "casual"
-                    ? "일반 대국은 방을 만들거나 공개 방 목록에서 열린 방을 골라 입장하는 방식으로 진행됩니다."
+                    ? text.hero.casual.description
                     : mode === "ranked"
-                      ? "랭크 대국은 방 선택 없이 현재 티어와 LP가 가까운 유저와만 랜덤 매칭됩니다."
-                      : "AI 대국은 일반전과 랭크전에서 분리된 연습 모드로 운영되며 전적, LP, 랭킹에 반영되지 않습니다."}
+                      ? text.hero.ranked.description
+                      : text.hero.ai.description}
                 </p>
               </div>
               <LobbyActions
@@ -799,6 +1204,7 @@ function App() {
       <SiteFooter onOpenPrivacy={openPrivacyPolicy} />
       {privacyOpen && <PrivacyPolicyDialog onClose={closePrivacyPolicy} />}
     </div>
+    </LocaleContext.Provider>
   );
 
 }
@@ -909,40 +1315,43 @@ function TopNavSelect({
   );
 }
 
+function LanguageToggle({
+  locale,
+  onChange,
+}: {
+  locale: Locale;
+  onChange: (locale: Locale) => void;
+}) {
+  const nextLocale: Locale = locale === "ko" ? "en" : "ko";
+  const text = UI_TEXT[locale];
+  return (
+    <button
+      type="button"
+      className="language-toggle"
+      onClick={() => onChange(nextLocale)}
+      aria-label={text.nav.languageToggle}
+      title={text.nav.languageToggle}
+    >
+      <Languages size={15} />
+      <span>{nextLocale.toUpperCase()}</span>
+    </button>
+  );
+}
+
 function isPrivacyPolicyPath() {
   return typeof window !== "undefined" && window.location.pathname.replace(/\/+$/, "") === PRIVACY_POLICY_PATH;
 }
 
-function getCategoryLabel(category: GameCategory) {
-  if (category === "gomoku") {
-    return "오목";
-  }
-  if (category === "chess") {
-    return "체스";
-  }
-  return "미니 바둑";
+function getCategoryLabel(category: GameCategory, locale: Locale = DEFAULT_LOCALE) {
+  return UI_TEXT[locale].categories[category];
 }
 
-function getShopCategoryLabel(category: string) {
-  if (category === "board") {
-    return "보드 스킨";
+function getShopCategoryLabel(category: string, locale: Locale = DEFAULT_LOCALE) {
+  const labels = UI_TEXT[locale].shopCategories;
+  if (category in labels) {
+    return labels[category as keyof typeof labels];
   }
-  if (category === "stone") {
-    return "돌 스킨";
-  }
-  if (category === "piece") {
-    return "체스 말";
-  }
-  if (category === "profile") {
-    return "프로필 장식";
-  }
-  if (category === "emote") {
-    return "대국 문구";
-  }
-  if (category === "utility") {
-    return "기능 아이템";
-  }
-  return "컬렉션";
+  return labels.fallback;
 }
 
 function isGameCategory(value: unknown): value is GameCategory {
@@ -953,34 +1362,43 @@ function isMatchMode(value: unknown): value is MatchMode {
   return value === "casual" || value === "ranked" || value === "ai";
 }
 
-function getCategoryRankLabel(category: GameCategory) {
-  if (category === "gomoku") {
-    return "오목";
-  }
-  if (category === "chess") {
-    return "체스";
-  }
-  return "미니 바둑";
+function getCategoryRankLabel(category: GameCategory, locale: Locale = DEFAULT_LOCALE) {
+  return getCategoryLabel(category, locale);
 }
 
-function getCategoryLadderLabel(category: GameCategory) {
-  if (category === "gomoku") {
-    return "오목 래더";
-  }
-  if (category === "chess") {
-    return "체스 래더";
-  }
-  return "미니 바둑 래더";
+function getCategoryLadderLabel(category: GameCategory, locale: Locale = DEFAULT_LOCALE) {
+  return `${getCategoryLabel(category, locale)} ${locale === "en" ? "Ladder" : "래더"}`;
 }
 
-function getCategoryRuleLabel(category: GameCategory) {
-  if (category === "gomoku") {
-    return "오목 규칙";
-  }
-  if (category === "chess") {
-    return "체스 규칙";
-  }
-  return "미니 바둑 규칙";
+function getCategoryRuleLabel(category: GameCategory, locale: Locale = DEFAULT_LOCALE) {
+  return `${getCategoryLabel(category, locale)} ${locale === "en" ? "Rules" : "규칙"}`;
+}
+
+function getProfileRecordScopeLabel(scope: ProfileRecordScope, locale: Locale = DEFAULT_LOCALE) {
+  return UI_TEXT[locale].recordScopes[scope];
+}
+
+function getLocalizedRecordStats(record: MatchRecordStats, recordsText: RecordText) {
+  return [
+    { label: recordsText.games, value: getRecordTotal(record) },
+    { label: recordsText.wins, value: record.wins },
+    { label: recordsText.draws, value: record.draws },
+    { label: recordsText.losses, value: record.losses },
+    { label: recordsText.winStreak, value: record.winStreak },
+  ];
+}
+
+function getLocalizedRecordDetailStats(record: MatchRecordStats, recordsText: RecordText) {
+  return [
+    { label: recordsText.wins, value: record.wins },
+    { label: recordsText.draws, value: record.draws },
+    { label: recordsText.losses, value: record.losses },
+    { label: recordsText.winStreak, value: record.winStreak },
+  ];
+}
+
+function localeCountLabel(count: number, label: string) {
+  return label.startsWith("개") ? `${count}${label}` : `${count} ${label}`;
 }
 
 function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
@@ -1117,12 +1535,14 @@ function LobbyActions({
   online: OnlineClient;
   roomCount: number;
 }) {
+  const locale = useLocale();
+  const text = useUiText();
   if (!online.authenticated) {
     return (
       <div className="lobby-action-card">
-        <strong>로그인이 필요합니다</strong>
-        <span>일반전, 랭크전, AI 연습 모두 로그인 후 이용할 수 있습니다.</span>
-        <p>우측 상단의 로그인 버튼으로 입장하세요.</p>
+        <strong>{text.lobbyAction.loginRequiredTitle}</strong>
+        <span>{text.lobbyAction.loginRequiredCopy}</span>
+        <p>{text.lobbyAction.loginRequiredHelp}</p>
       </div>
     );
   }
@@ -1130,9 +1550,9 @@ function LobbyActions({
   if (mode === "ai") {
     return (
       <div className="lobby-action-card">
-        <strong>AI 연습 모드</strong>
-        <span>사람과의 일반/랭크 대국에서 분리된 개인 연습 공간입니다.</span>
-        <p>전적, LP, 랭킹에는 반영되지 않습니다.</p>
+        <strong>{text.lobbyAction.aiTitle}</strong>
+        <span>{text.lobbyAction.aiCopy}</span>
+        <p>{text.lobbyAction.aiHelp}</p>
       </div>
     );
   }
@@ -1140,17 +1560,17 @@ function LobbyActions({
   if (mode === "ranked") {
     return (
       <div className="lobby-action-card">
-        <strong>랭크 매칭</strong>
-        <span>상대평가 티어와 LP 기준으로 상대를 찾습니다.</span>
+        <strong>{text.lobbyAction.rankedTitle}</strong>
+        <span>{text.lobbyAction.rankedCopy}</span>
         {online.queueStatus === "waiting" ? (
           <button onClick={online.cancelQueue}>
             <Users size={17} />
-            대기 취소
+            {text.lobbyAction.cancelQueue}
           </button>
         ) : (
           <button onClick={() => online.findMatch(category, "ranked")} disabled={!online.connected}>
             <Search size={17} />
-            랭크 매칭 시작
+            {text.lobbyAction.startRanked}
           </button>
         )}
       </div>
@@ -1159,18 +1579,18 @@ function LobbyActions({
 
   return (
     <div className="lobby-action-card">
-      <strong>{roomCount}개 공개 방</strong>
-      <span>열린 방을 골라 입장하거나 직접 방을 만들어 상대를 기다릴 수 있습니다. 흑/백은 서버가 랜덤 배정합니다.</span>
+      <strong>{localeCountLabel(roomCount, text.lobbyAction.publicRooms)}</strong>
+      <span>{text.lobbyAction.casualCopy}</span>
       <div className="lobby-action-row">
         {online.queueStatus !== "idle" ? (
           <button onClick={online.cancelQueue}>
             <Users size={17} />
-            방 대기 취소
+            {text.lobbyAction.cancelRoomWait}
           </button>
         ) : (
           <button onClick={() => online.createCasualRoom(category)} disabled={!online.connected}>
             <ListPlus size={17} />
-            방 만들기
+            {text.lobbyAction.createRoom}
           </button>
         )}
       </div>
@@ -1187,16 +1607,18 @@ function AiPracticePanel({
   authenticated: boolean;
   onStart: (difficulty: AiDifficultyId) => void;
 }) {
-  const profile = getAiPracticeProfile(category);
+  const locale = useLocale();
+  const text = useUiText();
+  const profile = getAiPracticeProfile(category, locale);
   const [selectedLevel, setSelectedLevel] = useState<AiDifficultyId>("normal");
   const selectedProfile = profile.levels.find((level) => level.id === selectedLevel) ?? profile.levels[1] ?? profile.levels[0];
 
   return (
-    <section className="ai-practice-panel lobby-card" aria-label={`${getCategoryLabel(category)} AI 난이도 선택`}>
+    <section className="ai-practice-panel lobby-card" aria-label={`${getCategoryLabel(category, locale)} AI ${text.ai.difficultyTitle}`}>
       <div className="panel-heading ai-practice-heading">
         <div>
-          <span className="section-label">{getCategoryLabel(category)} AI 연습</span>
-          <strong>난이도 선택</strong>
+          <span className="section-label">{getCategoryLabel(category, locale)} {text.ai.section}</span>
+          <strong>{text.ai.difficultyTitle}</strong>
         </div>
         <Bot size={24} />
       </div>
@@ -1226,13 +1648,49 @@ function AiPracticePanel({
       </div>
       <button className="ai-practice-button" type="button" onClick={() => onStart(selectedProfile.id)} disabled={!authenticated}>
         <Bot size={17} />
-        {authenticated ? `${selectedProfile.name} 난이도로 AI 대국 시작` : "로그인 후 AI 대국 시작"}
+        {authenticated ? `${selectedProfile.name} ${text.ai.start}` : text.ai.loginStart}
       </button>
     </section>
   );
 }
 
-function getAiPracticeProfile(category: GameCategory) {
+function getAiPracticeProfile(category: GameCategory, locale: Locale = DEFAULT_LOCALE) {
+  if (locale === "en") {
+    if (category === "gomoku") {
+      return {
+        title: "Gomoku AI Opponent",
+        note: "Practice keeps Renju forbidden-move rules and last-move markers active.",
+        levels: [
+          { id: "beginner" as const, name: "Beginner", title: "Basic Replies", detail: "Blocks open threes and open fours first" },
+          { id: "normal" as const, name: "Normal", title: "Balanced Attack", detail: "Considers connected threats and defensive moves" },
+          { id: "hard" as const, name: "Hard", title: "Tactical Search", detail: "Narrows candidate moves and searches several turns ahead" },
+        ],
+      };
+    }
+
+    if (category === "chess") {
+      return {
+        title: "Chess AI Opponent",
+        note: "Chess difficulty can later be separated by engine strength and thinking time.",
+        levels: [
+          { id: "beginner" as const, name: "Beginner", title: "Legal Moves", detail: "A rules-focused opponent for learning piece movement" },
+          { id: "normal" as const, name: "Normal", title: "Material Value", detail: "Considers trades and checking threats" },
+          { id: "hard" as const, name: "Hard", title: "Tactical Calculation", detail: "Looks deeper at checks, captures, and material balance" },
+        ],
+      };
+    }
+
+    return {
+      title: "Mini Baduk AI Opponent",
+      note: "9x9 Mini Baduk practice covers captures, passing, and territory scoring.",
+      levels: [
+        { id: "beginner" as const, name: "Beginner", title: "Legal Moves", detail: "Learns playable points and basic capture flow" },
+        { id: "normal" as const, name: "Normal", title: "Territory Sense", detail: "Balances territory and capture chances" },
+        { id: "hard" as const, name: "Hard", title: "Endgame Judgment", detail: "Considers passes and territory scoring" },
+      ],
+    };
+  }
+
   if (category === "gomoku") {
     return {
       title: "오목 AI 상대",
@@ -1275,6 +1733,7 @@ function PromotionNotice({
   notice: RankPromotionNotice;
   onDismiss: () => void;
 }) {
+  const locale = useLocale();
   const isDemotion = notice.direction === "demotion";
   const Icon = isDemotion ? ShieldAlert : Trophy;
   const title = isDemotion ? `${notice.toTier.name} 강등` : `${notice.toTier.name} 승급`;
@@ -1292,7 +1751,7 @@ function PromotionNotice({
           <Icon size={26} />
         </div>
         <div>
-          <span>{getCategoryRankLabel(notice.category)} 랭크</span>
+          <span>{getCategoryRankLabel(notice.category, locale)} {locale === "en" ? "Ranked" : "랭크"}</span>
           <strong>{title}</strong>
           <p>
             {detail} {notice.previousLp} → {notice.lp} {POINT_LABEL}
@@ -1315,6 +1774,7 @@ function PlacementNoticeModal({
   notice: PlacementNotice;
   onDismiss: () => void;
 }) {
+  const locale = useLocale();
   const soundPlayedRef = useRef(false);
 
   useEffect(() => {
@@ -1336,7 +1796,7 @@ function PlacementNoticeModal({
           <Trophy size={27} />
         </div>
         <div>
-          <span>{getCategoryRankLabel(notice.category)} 배치</span>
+          <span>{getCategoryRankLabel(notice.category, locale)} {locale === "en" ? "Placement" : "배치"}</span>
           <strong>{notice.tier.name} 배치 완료</strong>
           <p>
             6게임 배치 평가 결과 {notice.lp} {POINT_LABEL}로 {notice.tier.name} 티어에 배치되었습니다.
@@ -1383,6 +1843,8 @@ function CasualRoomBrowser({
   online: OnlineClient;
   category: GameCategory;
 }) {
+  const locale = useLocale();
+  const text = useUiText();
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [profileRoomId, setProfileRoomId] = useState<string | null>(null);
   const [spectatorRoomId, setSpectatorRoomId] = useState<string | null>(null);
@@ -1396,8 +1858,8 @@ function CasualRoomBrowser({
     <section className="room-browser lobby-card">
       <div className="panel-heading">
         <div>
-          <span className="section-label">{getCategoryLabel(category)} 일반전</span>
-          <strong>방 목록</strong>
+          <span className="section-label">{getCategoryLabel(category, locale)} {text.rooms.section}</span>
+          <strong>{text.rooms.title}</strong>
         </div>
         <span className="room-count">{rooms.length}</span>
       </div>
@@ -1419,9 +1881,9 @@ function CasualRoomBrowser({
                   <strong>{participantNames || room.hostName}</strong>
                   <span className="room-subtitle">
                     {room.status === "playing"
-                      ? `진행 중 · ${formatRoomElapsed(elapsedSeconds)}`
+                      ? `${text.rooms.playing} · ${formatRoomElapsed(elapsedSeconds)}`
                       : isOwnWaitingRoom
-                        ? `내가 만든 방 · ${formatWaitingRoomAge(elapsedSeconds)}`
+                        ? `${text.rooms.ownRoom} · ${formatWaitingRoomAge(elapsedSeconds)}`
                         : formatWaitingRoomAge(elapsedSeconds)}
                   </span>
                 </div>
@@ -1433,7 +1895,7 @@ function CasualRoomBrowser({
                     onBlur={() => setProfileRoomId(null)}
                     onMouseEnter={() => setProfileRoomId(room.id)}
                     onMouseLeave={() => setProfileRoomId(null)}
-                    aria-label={`${room.playerCount}명 접속 중`}
+                    aria-label={locale === "ko" ? `${room.playerCount}${text.rooms.occupancyLabel}` : `${room.playerCount} ${text.rooms.occupancyLabel}`}
                   >
                     <Users size={14} />
                     <span>{room.playerCount}/{room.capacity}</span>
@@ -1446,7 +1908,7 @@ function CasualRoomBrowser({
                       onBlur={() => setSpectatorRoomId(null)}
                       onMouseEnter={() => setSpectatorRoomId(room.id)}
                       onMouseLeave={() => setSpectatorRoomId(null)}
-                      aria-label={`${room.spectatorCount}명 관전 중`}
+                      aria-label={locale === "ko" ? `${room.spectatorCount}${text.rooms.spectatorLabel}` : `${room.spectatorCount} ${text.rooms.spectatorLabel}`}
                     >
                       <Eye size={14} />
                       <span>{room.spectatorCount}</span>
@@ -1458,20 +1920,20 @@ function CasualRoomBrowser({
                       disabled={isOwnWaitingRoom || !online.authenticated || !online.connected || online.queueStatus !== "idle"}
                     >
                       {isOwnWaitingRoom ? <Clock size={15} /> : <DoorOpen size={15} />}
-                      {isOwnWaitingRoom ? "대기 중" : "입장"}
+                      {isOwnWaitingRoom ? text.rooms.waiting : text.rooms.enter}
                     </button>
                   ) : (
                     <>
                       <span className="room-status-pill">
                         <Swords size={14} />
-                        대국 중
+                        {text.rooms.inGame}
                       </span>
                       <button
                         onClick={() => online.spectateCasualRoom(room.id)}
                         disabled={!online.authenticated || !online.connected || online.queueStatus !== "idle"}
                       >
                         <Eye size={15} />
-                        관전
+                        {text.rooms.spectate}
                       </button>
                     </>
                   )}
@@ -1501,8 +1963,8 @@ function CasualRoomBrowser({
                       ))
                     ) : (
                       <div className="room-profile-mini empty-spectator">
-                        <strong>관전 중인 유저 없음</strong>
-                        <span>첫 관전자가 될 수 있습니다.</span>
+                        <strong>{text.rooms.noSpectators}</strong>
+                        <span>{text.rooms.firstSpectator}</span>
                       </div>
                     )}
                   </div>
@@ -1513,8 +1975,8 @@ function CasualRoomBrowser({
         ) : (
           <div className="room-empty large">
             <LayoutGrid size={22} />
-            <strong>열린 방이 없습니다</strong>
-            <span>방을 만들고 상대가 들어오길 기다리거나, 열린 방을 선택해 입장하세요.</span>
+            <strong>{text.rooms.emptyTitle}</strong>
+            <span>{text.rooms.emptyCopy}</span>
           </div>
         )}
       </div>
@@ -1533,6 +1995,8 @@ function RankedMatchPanel({
   rankTarget: string;
   season?: RankSeason;
 }) {
+  const locale = useLocale();
+  const text = useUiText();
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
   const projectedTier = placement ? getPlacementProjectedTier(placement) : null;
@@ -1541,7 +2005,7 @@ function RankedMatchPanel({
       <div className="panel-heading">
         <div>
           <span className="section-label">Ranked Queue</span>
-          <strong>{isPlacement ? "Placement Match" : `${currentEntry.tier.name} 매칭`}</strong>
+          <strong>{isPlacement ? "Placement Match" : `${currentEntry.tier.name} ${locale === "en" ? "Queue" : "매칭"}`}</strong>
           {season && <em>{season.label}</em>}
         </div>
         <Trophy size={26} />
@@ -1549,20 +2013,20 @@ function RankedMatchPanel({
       {placement && !placement.complete ? (
         <>
           <div className="placement-lobby-intro">
-            <strong>배치 평가 진행 중</strong>
-            <p>6게임 동안 전적, 승률, 빠른 정상 승리, 높은 티어 상대 승리 기록을 반영해 최대 Emerald까지 배치됩니다.</p>
+            <strong>{text.ranked.placementTitle}</strong>
+            <p>{text.ranked.placementCopy}</p>
           </div>
           <div className="placement-lobby-stats">
             <div>
-              <span>전적</span>
+              <span>{text.ranked.record}</span>
               <strong>{formatPlacementRecord(placement)}</strong>
             </div>
             <div>
-              <span>승률</span>
+              <span>{text.ranked.winRate}</span>
               <strong>{getPlacementWinRate(placement)}%</strong>
             </div>
             <div>
-              <span>예상 티어</span>
+              <span>{text.ranked.projectedTier}</span>
               <strong className="placement-projected-tier" style={{ "--tier": projectedTier?.accent ?? "#d7b46a" } as React.CSSProperties}>
                 {projectedTier?.name ?? "Bronze"}
               </strong>
@@ -1570,31 +2034,31 @@ function RankedMatchPanel({
           </div>
           <div className="placement-summary-card">
             <div>
-              <span>배치 진행</span>
+              <span>{text.ranked.placementProgress}</span>
               <strong>{placement.games}/{placement.required}</strong>
             </div>
-            <p>현재 성과 기준 예상이며, 남은 경기 결과에 따라 배치 티어가 달라질 수 있습니다.</p>
+            <p>{text.ranked.placementNotice}</p>
           </div>
         </>
       ) : (
         <>
           <div className="ranked-lobby-body">
             <div>
-              <span>현재 LP</span>
+              <span>{text.ranked.currentLp}</span>
               <strong>{currentEntry.rp} {POINT_LABEL}</strong>
             </div>
             <div>
-              <span>승급 조건</span>
+              <span>{text.ranked.promotionCondition}</span>
               <strong>{rankTarget}</strong>
             </div>
           </div>
-          <p>브론즈부터 다이아몬드까지는 100 LP 단위로 승급하며, 마스터 이상은 상위권 상대평가로 그랜드마스터와 챌린저가 결정됩니다. 진영은 시작 시 서버가 랜덤 배정합니다.</p>
+          <p>{text.ranked.rankedRule}</p>
         </>
       )}
       {online.queueStatus === "waiting" && (
         <div className="queue-banner">
           <Clock size={16} />
-          상대를 찾는 중입니다.
+          {text.ranked.searching}
         </div>
       )}
     </section>
@@ -1608,6 +2072,8 @@ function RankedQueueModal({
   category: GameCategory;
   online: OnlineClient;
 }) {
+  const locale = useLocale();
+  const text = useUiText();
   const [now, setNow] = useState(() => Date.now());
   const rankedActivity = online.rankedActivity[category] ?? { rooms: 0, players: 0, waiting: 0 };
   const currentTier = online.rankings?.[category]?.current?.tier ?? UNRANKED_TIER;
@@ -1616,10 +2082,10 @@ function RankedQueueModal({
   const phaseProgress = Math.min(100, Math.round(((elapsedSeconds % 30) / 30) * 100));
   const phaseText =
     elapsedSeconds < 30
-      ? "가장 가까운 티어와 LP 범위를 확인 중"
+      ? text.ranked.phaseEarly
       : elapsedSeconds < 90
-        ? "공정 범위 안에서 후보군을 세밀하게 확장 중"
-        : "대기 시간이 길어져 허용 범위 안에서 더 넓게 탐색 중";
+        ? text.ranked.phaseMid
+        : text.ranked.phaseLate;
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -1641,13 +2107,13 @@ function RankedQueueModal({
         </div>
 
         <div className="ranked-queue-copy">
-          <span>{getCategoryLabel(category)} 랭크 매칭</span>
-          <strong>상대를 찾고 있습니다</strong>
+          <span>{getCategoryLabel(category, locale)} {text.ranked.queueTitle}</span>
+          <strong>{text.ranked.finding}</strong>
           <p>{phaseText}</p>
         </div>
 
         <div className="ranked-queue-timer">
-          <span>대기 시간</span>
+          <span>{text.ranked.elapsed}</span>
           <strong>{formatQueueElapsed(elapsedSeconds)}</strong>
         </div>
 
@@ -1658,24 +2124,24 @@ function RankedQueueModal({
         <div className="ranked-queue-stats">
           <div>
             <Users size={16} />
-            <span>매칭 대기</span>
-            <strong>{rankedActivity.waiting}명</strong>
+            <span>{text.ranked.waitingPlayers}</span>
+            <strong>{locale === "ko" ? `${rankedActivity.waiting}명` : rankedActivity.waiting}</strong>
           </div>
           <div>
             <Swords size={16} />
-            <span>대국 중</span>
-            <strong>{rankedActivity.players}명</strong>
+            <span>{text.ranked.playingPlayers}</span>
+            <strong>{locale === "ko" ? `${rankedActivity.players}명` : rankedActivity.players}</strong>
           </div>
           <div>
             <Trophy size={16} />
-            <span>진행 대국</span>
-            <strong>{rankedActivity.rooms}개</strong>
+            <span>{text.ranked.activeRooms}</span>
+            <strong>{locale === "ko" ? `${rankedActivity.rooms}개` : rankedActivity.rooms}</strong>
           </div>
         </div>
 
         <button className="ranked-queue-cancel" onClick={online.cancelQueue}>
           <X size={16} />
-          대기 취소
+          {text.lobbyAction.cancelQueue}
         </button>
       </section>
     </div>
@@ -1707,6 +2173,8 @@ function ProfilePanel({
   onOpenFriends: () => void;
   onDeleteAccount: () => void;
 }) {
+  const locale = useLocale();
+  const text = useUiText();
   const placement = currentEntry.placement;
   const isPlacement = Boolean(placement && !placement.complete);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -1719,8 +2187,9 @@ function ProfilePanel({
     >
       <div className="rank-heading">
         <div>
-          <span>프로필</span>
+          <span>{text.profile.section}</span>
           <strong>{online.authenticated ? online.user?.nickname ?? "Player" : "Guest"}</strong>
+          {online.authenticated && <AuthProviderBadgeList providers={online.user?.authProviders ?? []} compact />}
         </div>
         <TierBadge tier={currentTier} />
       </div>
@@ -1728,7 +2197,7 @@ function ProfilePanel({
       {online.authenticated ? (
         <>
           <label className="name-field">
-            <span>닉네임</span>
+            <span>{text.profile.nickname}</span>
             <input
               value={online.playerName}
               maxLength={20}
@@ -1742,12 +2211,12 @@ function ProfilePanel({
                 disabled={!nicknameDirty || (!online.user?.canChangeNickname && !online.user?.needsNicknameSetup)}
               >
                 <UserPen size={15} />
-                저장
+                {text.profile.save}
               </button>
             ) : (
               <span className="profile-save-state">
                 <Check size={14} />
-                저장됨
+                {text.profile.saved}
               </span>
             )}
             <div className="profile-management-menu">
@@ -1758,10 +2227,10 @@ function ProfilePanel({
                 aria-expanded={profileMenuOpen}
               >
                 <UserRound size={15} />
-                프로필 관리
+                {text.profile.manage}
               </button>
               {profileMenuOpen && (
-                <div className="profile-management-popover" role="menu" aria-label="프로필 관리">
+                <div className="profile-management-popover" role="menu" aria-label={text.profile.managementMenu}>
                   <button
                     type="button"
                     onClick={() => {
@@ -1770,9 +2239,9 @@ function ProfilePanel({
                       }
                       setProfileMenuOpen(false);
                     }}
-                  >
-                    <UserRound size={15} />
-                    내 프로필
+                    >
+                      <UserRound size={15} />
+                    {text.profile.myProfile}
                   </button>
                   <button
                     type="button"
@@ -1782,7 +2251,7 @@ function ProfilePanel({
                     }}
                   >
                     <Users size={15} />
-                    친구 목록
+                    {text.profile.friends}
                   </button>
                   <button
                     className="danger"
@@ -1793,7 +2262,7 @@ function ProfilePanel({
                     }}
                   >
                     <Trash2 size={15} />
-                    계정 탈퇴
+                    {text.profile.deleteAccount}
                   </button>
                 </div>
               )}
@@ -1801,7 +2270,7 @@ function ProfilePanel({
           </div>
           {!online.user?.needsNicknameSetup && !online.user?.canChangeNickname && online.user?.nextNicknameChangeAt && (
             <div className="profile-note">
-              다음 닉네임 변경: {new Date(online.user.nextNicknameChangeAt).toLocaleDateString("ko-KR")}
+              {text.profile.nextNicknameChange}: {new Date(online.user.nextNicknameChangeAt).toLocaleDateString(getDateLocale(locale))}
             </div>
           )}
           {online.error && <div className="profile-note error">{online.error}</div>}
@@ -1809,7 +2278,7 @@ function ProfilePanel({
       ) : (
         <div className="profile-login-note">
           <LogIn size={17} />
-          <span>우측 상단에서 로그인 후 프로필과 랭크가 활성화됩니다.</span>
+          <span>{text.profile.loginNote}</span>
         </div>
       )}
 
@@ -1829,11 +2298,11 @@ function ProfilePanel({
       <RecordStrip
         className="rank-stats"
         stats={[
-          { label: "전", value: totalMatches },
-          { label: "승", value: currentRecord.wins },
-          { label: "무", value: currentRecord.draws },
-          { label: "패", value: currentRecord.losses },
-          { label: "연승", value: currentRecord.winStreak ?? 0 },
+          { label: text.records.games, value: totalMatches },
+          { label: text.records.wins, value: currentRecord.wins },
+          { label: text.records.draws, value: currentRecord.draws },
+          { label: text.records.losses, value: currentRecord.losses },
+          { label: text.records.winStreak, value: currentRecord.winStreak ?? 0 },
         ]}
       />
     </section>
@@ -1841,6 +2310,7 @@ function ProfilePanel({
 }
 
 function ShopPanel({ online }: { online: OnlineClient }) {
+  const locale = useLocale();
   const shop = online.shop ?? EMPTY_SHOP_STATE;
   const [open, setOpen] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
@@ -1930,7 +2400,7 @@ function ShopPanel({ online }: { online: OnlineClient }) {
             <div className="shop-group" key={category}>
               <div className="shop-group-title">
                 <Palette size={14} />
-                <span>{getShopCategoryLabel(category)}</span>
+                <span>{getShopCategoryLabel(category, locale)}</span>
               </div>
               <div className="shop-items">
                 {items.map((item) => {
@@ -2311,13 +2781,14 @@ function ProfileSearchPanel({
             >
               <button className="profile-result-main" onClick={() => onOpenProfile(profile.id)}>
                 <UserRound size={16} />
-                <span>
+                <div className="profile-result-copy">
                   <strong>{profile.nickname}</strong>
                   <em>
                     <InlineTierName name={profile.primaryTier.name} />
                     {` · ${Math.max(...Object.values(profile.ranks).map((rank) => rank.lp))} ${POINT_LABEL}`}
                   </em>
-                </span>
+                  <AuthProviderBadgeList providers={profile.authProviders ?? []} compact />
+                </div>
               </button>
               {!profile.relationship?.isSelf && !profile.relationship?.isBlockedByViewer && !profile.relationship?.isBlockedByTarget && (
                 <div className="profile-result-actions">
@@ -2363,13 +2834,15 @@ function ProfileDetailPage({
   onBlockProfile: (target: SocialTarget) => Promise<void>;
   onBack: () => void;
 }) {
+  const locale = useLocale();
+  const text = useUiText();
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [recordScope, setRecordScope] = useState<ProfileRecordScope>("total");
   const selectedRecords = profile ? getProfileRecordSummary(profile, recordScope) : null;
-  const selectedRecordLabel = PROFILE_RECORD_SCOPE_OPTIONS.find((option) => option.id === recordScope)?.label ?? "전체 전적";
+  const selectedRecordLabel = getProfileRecordScopeLabel(recordScope, locale);
 
   useEffect(() => {
     let cancelled = false;
@@ -2387,7 +2860,7 @@ function ProfileDetailPage({
       .catch((err) => {
         if (!cancelled) {
           setProfile(null);
-          setError(err instanceof Error ? err.message : "프로필을 불러오지 못했습니다.");
+          setError(err instanceof Error ? err.message : text.profile.loadFailed);
         }
       })
       .finally(() => {
@@ -2399,18 +2872,18 @@ function ProfileDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [profileId]);
+  }, [profileId, text.profile.loadFailed]);
 
   return (
     <section className="profile-detail-page">
       <button className="back-button" onClick={onBack}>
         <ArrowLeft size={17} />
-        로비
+        {text.profile.lobby}
       </button>
       {loading ? (
-        <div className="profile-detail-card loading">프로필을 불러오는 중입니다.</div>
+        <div className="profile-detail-card loading">{text.profile.loading}</div>
       ) : error || !profile ? (
-        <div className="profile-detail-card loading">{error ?? "프로필을 찾을 수 없습니다."}</div>
+        <div className="profile-detail-card loading">{error ?? text.profile.missing}</div>
       ) : (
         <div
           className={["profile-detail-card", getProfileFrameClass(profile.cosmetics?.profileFrame)].filter(Boolean).join(" ")}
@@ -2421,13 +2894,14 @@ function ProfileDetailPage({
               <UserRound size={36} />
             </div>
             <div>
-              <span>Player Profile</span>
+              <span>{text.profile.playerProfile}</span>
               <h1>{profile.nickname}</h1>
               <p>
-                가입일 {profile.joinedAt ? new Date(profile.joinedAt).toLocaleDateString("ko-KR") : "-"} ·
-                {selectedRecordLabel} {selectedRecords ? getRecordTotal(selectedRecords) : 0}전 ·
-                현재 최고 {selectedRecords?.winStreak ?? 0}연승
+                {text.profile.joinedAt} {profile.joinedAt ? new Date(profile.joinedAt).toLocaleDateString(getDateLocale(locale)) : "-"} ·
+                {selectedRecordLabel} {selectedRecords ? getRecordTotal(selectedRecords) : 0}{text.records.games} ·
+                {text.profile.currentBestStreak} {selectedRecords?.winStreak ?? 0}{text.records.winStreak}
               </p>
+              <AuthProviderBadgeList providers={profile.authProviders ?? []} />
             </div>
             <TierBadge tier={profile.primaryTier} />
           </div>
@@ -2481,15 +2955,15 @@ function ProfileDetailPage({
                             friendship: profile.relationship?.friendship ?? "none",
                           },
                         });
-                        setActionMessage("차단을 해제했습니다.");
+                        setActionMessage(text.profile.unblockDone);
                       })
                       .catch((err) => {
-                        setActionMessage(err instanceof Error ? err.message : "차단을 해제하지 못했습니다.");
+                        setActionMessage(err instanceof Error ? err.message : text.profile.unblockFailed);
                       });
                   }}
                 >
                   <Shield size={15} />
-                  차단 해제
+                  {text.profile.unblock}
                 </button>
               ) : (
                 <button
@@ -2505,21 +2979,21 @@ function ProfileDetailPage({
                             friendship: profile.relationship?.friendship ?? "none",
                           },
                         });
-                        setActionMessage("차단했습니다.");
+                        setActionMessage(text.profile.blockDone);
                       })
                       .catch((err) => {
-                        setActionMessage(err instanceof Error ? err.message : "차단하지 못했습니다.");
+                        setActionMessage(err instanceof Error ? err.message : text.profile.blockFailed);
                       });
                   }}
                 >
                   <Shield size={15} />
-                  차단
+                  {text.profile.block}
                 </button>
               )}
-              {profile.relationship?.isBlockedByTarget && <span>상대가 회원님을 차단한 상태입니다.</span>}
+              {profile.relationship?.isBlockedByTarget && <span>{text.profile.blockedByTarget}</span>}
               <button className="danger" onClick={() => onReportProfile({ id: profile.id, nickname: profile.nickname })}>
                 <ShieldAlert size={15} />
-                신고
+                {text.profile.report}
               </button>
               {actionMessage && <span>{actionMessage}</span>}
             </div>
@@ -2527,7 +3001,7 @@ function ProfileDetailPage({
 
           {selectedRecords && (
             <>
-              <div className="profile-record-tabs" aria-label="전적 범위 선택">
+              <div className="profile-record-tabs" aria-label={text.records.scopeLabel}>
                 {PROFILE_RECORD_SCOPE_OPTIONS.map((option) => (
                   <button
                     type="button"
@@ -2535,7 +3009,7 @@ function ProfileDetailPage({
                     key={option.id}
                     onClick={() => setRecordScope(option.id)}
                   >
-                    {option.label}
+                    {getProfileRecordScopeLabel(option.id, locale)}
                   </button>
                 ))}
               </div>
@@ -2543,11 +3017,11 @@ function ProfileDetailPage({
               <div className="profile-total-summary">
                 <div className="profile-total-lp">
                   <span>{selectedRecordLabel}</span>
-                  <strong>{getRecordTotal(selectedRecords)}전</strong>
-                  <em>승률 {getRecordWinRate(selectedRecords)}</em>
+                  <strong>{getRecordTotal(selectedRecords)}{text.records.games}</strong>
+                  <em>{text.records.winRate} {getRecordWinRate(selectedRecords)}</em>
                 </div>
-                <div className="profile-total-breakdown" aria-label="전적 상세">
-                  {getRecordDetailStats(selectedRecords).map((stat) => (
+                <div className="profile-total-breakdown" aria-label={text.records.detailLabel}>
+                  {getLocalizedRecordDetailStats(selectedRecords, text.records).map((stat) => (
                     <div className="profile-total-metric" key={stat.label}>
                       <strong>
                         {stat.value}
@@ -2564,7 +3038,7 @@ function ProfileDetailPage({
             {GAME_CATEGORIES.map((profileCategory) => {
               const rank = profile.ranks[profileCategory];
               const categoryRecord = selectedRecords?.categories[profileCategory] ?? getRecordStatsFromRank(rank);
-              const categoryLabel = getCategoryLabel(profileCategory);
+              const categoryLabel = getCategoryLabel(profileCategory, locale);
               return (
                 <div
                   className={`profile-rank-card ${recordScope === "ranked" ? "ranked-scope" : ""}`}
@@ -2579,12 +3053,12 @@ function ProfileDetailPage({
                         {` · #${rank.rank} · ${rank.lp} ${POINT_LABEL}`}
                       </>
                     ) : (
-                      `승률 ${getRecordWinRate(categoryRecord)}`
+                      `${text.records.winRate} ${getRecordWinRate(categoryRecord)}`
                     )}
                   </p>
                   <RecordStrip
                     className="profile-rank-record"
-                    stats={getRecordStats(categoryRecord)}
+                    stats={getLocalizedRecordStats(categoryRecord, text.records)}
                   />
                 </div>
               );
@@ -3010,6 +3484,7 @@ function ModerationNoticeDialog({
 }
 
 function AuthProviderDialog({ online, onClose }: { online: OnlineClient; onClose: () => void }) {
+  const text = useUiText();
   const providers = getOrderedAuthProviders(online.authProviders);
 
   useEffect(() => {
@@ -3031,16 +3506,16 @@ function AuthProviderDialog({ online, onClose }: { online: OnlineClient; onClose
         aria-labelledby="auth-dialog-title"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <button type="button" className="auth-dialog-close" onClick={onClose} aria-label="로그인 창 닫기">
+        <button type="button" className="auth-dialog-close" onClick={onClose} aria-label={text.auth.dialogClose}>
           <X size={18} />
         </button>
         <div className="auth-dialog-heading">
           <span>Table Tactics</span>
-          <h2 id="auth-dialog-title">로그인</h2>
+          <h2 id="auth-dialog-title">{text.auth.dialogTitle}</h2>
         </div>
 
         {providers.length > 0 ? (
-          <div className="auth-provider-list" aria-label="로그인 선택">
+          <div className="auth-provider-list" aria-label={text.auth.dialogTitle}>
             {providers.map((provider) => {
               return (
                 <button
@@ -3059,7 +3534,7 @@ function AuthProviderDialog({ online, onClose }: { online: OnlineClient; onClose
         ) : (
           <div className="auth-provider-empty">
             <LogIn size={18} />
-            <span>로그인 설정 필요</span>
+            <span>{text.auth.providerEmpty}</span>
           </div>
         )}
       </section>
@@ -3068,10 +3543,14 @@ function AuthProviderDialog({ online, onClose }: { online: OnlineClient; onClose
 }
 
 function getOrderedAuthProviders(providers: AuthProvider[]) {
-  const order: AuthProviderId[] = ["kakao", "google", "discord"];
   return providers
     .filter((provider) => provider.configured)
-    .sort((left, right) => order.indexOf(left.id) - order.indexOf(right.id));
+    .sort((left, right) => AUTH_PROVIDER_DISPLAY_ORDER.indexOf(left.id) - AUTH_PROVIDER_DISPLAY_ORDER.indexOf(right.id));
+}
+
+function getOrderedAuthProviderIds(providers: AuthProviderId[]) {
+  const providerSet = new Set(providers);
+  return AUTH_PROVIDER_DISPLAY_ORDER.filter((provider) => providerSet.has(provider));
 }
 
 function AuthProviderLogo({ providerId }: { providerId: AuthProviderId }) {
@@ -3125,17 +3604,50 @@ function AuthProviderLogo({ providerId }: { providerId: AuthProviderId }) {
   );
 }
 
-function getAuthProviderLabel(provider: AuthProvider) {
-  if (provider.id === "kakao") {
+function AuthProviderBadgeList({
+  providers,
+  compact = false,
+}: {
+  providers: AuthProviderId[];
+  compact?: boolean;
+}) {
+  const text = useUiText();
+  const orderedProviders = getOrderedAuthProviderIds(providers);
+
+  return (
+    <div className={`auth-provider-badge-row ${compact ? "compact" : ""}`}>
+      <span>{text.profile.loginPlatform}</span>
+      <div>
+        {orderedProviders.length > 0 ? (
+          orderedProviders.map((providerId) => (
+            <span className={`auth-provider-chip provider-${providerId}`} key={providerId}>
+              <AuthProviderLogo providerId={providerId} />
+              {getAuthProviderName(providerId)}
+            </span>
+          ))
+        ) : (
+          <em>{text.profile.noPlatform}</em>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function getAuthProviderName(providerId: AuthProviderId) {
+  if (providerId === "kakao") {
     return "Kakao";
   }
-  if (provider.id === "google") {
+  if (providerId === "google") {
     return "Google";
   }
-  if (provider.id === "discord") {
+  if (providerId === "discord") {
     return "Discord";
   }
-  return provider.label;
+  return "OAuth";
+}
+
+function getAuthProviderLabel(provider: AuthProvider) {
+  return getAuthProviderName(provider.id) || provider.label;
 }
 
 function useDirectMessageUnreadState(online: OnlineClient) {
@@ -3669,14 +4181,16 @@ function LeaderboardPanel({
   hasServerRanking: boolean;
   onOpenProfile: (profileId: string) => void;
 }) {
+  const locale = useLocale();
+  const text = useUiText();
   return (
     <section className="leaderboard-panel">
       <div className="leaderboard-title">
         <div>
-          <span className="section-label">실시간 유저 랭킹</span>
-          <strong>{getCategoryLadderLabel(category)}</strong>
+          <span className="section-label">{text.leaderboard.section}</span>
+          <strong>{getCategoryLadderLabel(category, locale)}</strong>
         </div>
-        <span className="live-pill" aria-label="실시간 랭킹" title="실시간 랭킹" />
+        <span className="live-pill" aria-label={text.leaderboard.liveLabel} title={text.leaderboard.liveLabel} />
       </div>
       {hasServerRanking ? (
         <div className="leaderboard-list">
@@ -3692,17 +4206,17 @@ function LeaderboardPanel({
                 <strong>{entry.name}</strong>
                 <InlineTierName name={getRankTierLabel(entry)} />
               </div>
-              <div className="leaderboard-season-record" aria-label="이번 시즌 승무패">
-                <span><strong>{entry.wins}</strong>승</span>
-                <span><strong>{entry.draws}</strong>무</span>
-                <span><strong>{entry.losses}</strong>패</span>
+              <div className="leaderboard-season-record" aria-label={text.leaderboard.seasonRecord}>
+                <span><strong>{entry.wins}</strong>{text.records.wins}</span>
+                <span><strong>{entry.draws}</strong>{text.records.draws}</span>
+                <span><strong>{entry.losses}</strong>{text.records.losses}</span>
               </div>
               <div className="leaderboard-lp">
                 <em>{entry.rp} {POINT_LABEL}</em>
                 <span
                   className={`presence-pill ${entry.online ? "online" : "offline"}`}
-                  aria-label={entry.online ? "접속 중" : "오프라인"}
-                  title={entry.online ? "접속 중" : "오프라인"}
+                  aria-label={entry.online ? text.leaderboard.online : text.leaderboard.offline}
+                  title={entry.online ? text.leaderboard.online : text.leaderboard.offline}
                 >
                   <i />
                 </span>
@@ -3713,8 +4227,8 @@ function LeaderboardPanel({
       ) : (
         <div className="leaderboard-empty">
           <UserRound size={20} />
-          <strong>로그인 후 실제 랭킹을 불러옵니다</strong>
-          <span>계정의 랭크, LP, 승무패 기록이 서버 기준으로 표시됩니다.</span>
+          <strong>{text.leaderboard.emptyTitle}</strong>
+          <span>{text.leaderboard.emptyCopy}</span>
         </div>
       )}
       <RankSystemPanel
@@ -3735,9 +4249,10 @@ function RankSystemPanel({
   cutlines: Cutline[];
   distribution: DistributionRow[];
 }) {
+  const text = useUiText();
   return (
     <div className="rank-system-panel">
-      <div className="mini-title">티어 커트라인</div>
+      <div className="mini-title">{text.leaderboard.cutline}</div>
       <div className="cutline-grid">
         {cutlines.map((cutline) => (
           <div
@@ -3750,7 +4265,7 @@ function RankSystemPanel({
           </div>
         ))}
       </div>
-      <div className="mini-title">티어 분포</div>
+      <div className="mini-title">{text.leaderboard.distribution}</div>
       <div className="distribution-list">
         {distribution.map((row) => {
           const maxCount = Math.max(...distribution.map((item) => item.count), 1);
@@ -3774,34 +4289,23 @@ function RankSystemPanel({
 }
 
 function RulePanel({ category }: { category: GameCategory }) {
+  const locale = useLocale();
+  const text = useUiText();
+  const rules = text.rules[category];
   return (
     <section className="rule-panel lobby-card">
       <div className="panel-heading">
         <div>
-          <span className="section-label">국제 규정</span>
-          <strong>{getCategoryRuleLabel(category)}</strong>
+          <span className="section-label">{text.rules.section}</span>
+          <strong>{getCategoryRuleLabel(category, locale)}</strong>
         </div>
         <ChevronRight size={18} />
       </div>
-      {category === "gomoku" ? (
-        <ul>
-          <li>15x15 렌주 보드, 흑 선공</li>
-          <li>흑: 3-3, 4-4, 장목 금수</li>
-          <li>흑은 정확한 5목, 백은 5목 이상 승리</li>
-        </ul>
-      ) : category === "chess" ? (
-        <ul>
-          <li>표준 8x8 체스, 백 선공</li>
-          <li>캐슬링, 앙파상, 프로모션 처리</li>
-          <li>체크메이트, 스테일메이트, 무승부 판정</li>
-        </ul>
-      ) : (
-        <ul>
-          <li>9x9 미니 바둑판, 흑 선공, 백 5.5집 덤</li>
-          <li>포획, 자살수 금지, 단순 패 금지 적용</li>
-          <li>양측 연속 패스 시 영역 집계로 승패 판정</li>
-        </ul>
-      )}
+      <ul>
+        {rules.map((rule) => (
+          <li key={rule}>{rule}</li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -5972,6 +6476,19 @@ function normalizeShopItem(value: unknown): ShopItem | null {
   };
 }
 
+function normalizeAuthProviderIds(value: unknown): AuthProviderId[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const providerSet = new Set<AuthProviderId>();
+  for (const item of value) {
+    if (isAuthProviderId(item)) {
+      providerSet.add(item);
+    }
+  }
+  return AUTH_PROVIDER_DISPLAY_ORDER.filter((provider) => providerSet.has(provider));
+}
+
 function normalizeEquippedCosmetics(value: unknown): EquippedCosmetics {
   const equipped = value as Partial<EquippedCosmetics> | null;
   return {
@@ -5992,6 +6509,7 @@ function normalizeAuthUser(value: unknown): AuthUser | null {
   return {
     id: user.id,
     nickname: user.nickname,
+    authProviders: normalizeAuthProviderIds(user.authProviders),
     status: typeof user.status === "string" ? user.status : "active",
     nicknameChangedAt: typeof user.nicknameChangedAt === "string" ? user.nicknameChangedAt : null,
     nextNicknameChangeAt: typeof user.nextNicknameChangeAt === "string" ? user.nextNicknameChangeAt : null,
@@ -6018,6 +6536,7 @@ function normalizePublicProfile(value: unknown): PublicProfile | null {
   }
   return {
     ...(profile as PublicProfile),
+    authProviders: normalizeAuthProviderIds(profile.authProviders),
     cosmetics: normalizeEquippedCosmetics(profile.cosmetics),
     recordResetAt: typeof profile.recordResetAt === "string" ? profile.recordResetAt : null,
   };

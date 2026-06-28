@@ -204,6 +204,7 @@ export type ProfileRecordSummary = MatchRecordStats & {
 export type PublicProfile = {
   id: string;
   nickname: string;
+  authProviders: AuthProviderId[];
   joinedAt: string;
   ranks: Record<GameCategory, PublicRank>;
   records?: Record<ProfileRecordScope, ProfileRecordSummary>;
@@ -266,6 +267,7 @@ export type ModerationNotice = {
 export type AuthUser = {
   id: string;
   nickname: string;
+  authProviders: AuthProviderId[];
   status: string;
   nicknameChangedAt: string | null;
   nextNicknameChangeAt: string | null;
