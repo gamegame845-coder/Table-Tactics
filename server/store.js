@@ -181,6 +181,68 @@ export async function createStore({ dataDir, rankingPath }) {
     return user;
   }
 
+  async function forceNicknameReset(userId, replacementNickname = null) {
+    const user = data.users[userId];
+    if (!user || user.status !== "active") {
+      throw makeHttpError(404, "사용자를 찾을 수 없습니다.");
+    }
+
+    const preferred = sanitizeNickname(replacementNickname) || `Moderated-${userId.slice(-8)}`;
+    if (preferred.length < 2 || preferred.length > 20) {
+      throw makeHttpError(400, "대체 닉네임은 2~20자로 입력하세요.");
+    }
+    const clean = replacementNickname ? preferred : await makeUniqueNickname(preferred);
+    if (replacementNickname) {
+      await assertNicknameAvailable(clean, userId);
+    }
+
+    const now = new Date().toISOString();
+    user.nickname = clean;
+    user.nicknameChangedAt = null;
+    user.needsNicknameSetup = true;
+    user.updatedAt = now;
+
+    for (const category of CATEGORIES) {
+      const record = await ensureRankRecord(user.id, category, clean);
+      record.name = clean;
+      record.updatedAt = now;
+    }
+    for (const message of data.lobbyChat) {
+      if (message.userId === userId) {
+        message.nickname = clean;
+      }
+    }
+    for (const message of data.directMessages) {
+      if (message.senderUserId === userId) {
+        message.senderNickname = clean;
+      }
+      if (message.receiverUserId === userId) {
+        message.receiverNickname = clean;
+      }
+    }
+
+    if (pool) {
+      await pool.query(
+        `update users
+         set nickname = $2,
+             nickname_changed_at = null,
+             needs_nickname_setup = true,
+             updated_at = $3
+         where id = $1`,
+        [user.id, clean, now],
+      );
+      for (const category of CATEGORIES) {
+        await saveRankRecord(category, data.players[category][user.id]);
+      }
+      await pool.query(`update chat_messages set nickname = $2 where user_id = $1`, [userId, clean]);
+      await pool.query(`update direct_messages set sender_nickname = $2 where sender_user_id = $1`, [userId, clean]);
+      await pool.query(`update direct_messages set receiver_nickname = $2 where receiver_user_id = $1`, [userId, clean]);
+    } else {
+      await persistJson();
+    }
+    return user;
+  }
+
   async function assertNicknameAvailable(nickname, exceptUserId = null) {
     if (await isNicknameTaken(nickname, exceptUserId)) {
       throw makeHttpError(409, "이미 사용 중인 닉네임입니다.");
@@ -1186,6 +1248,7 @@ export async function createStore({ dataDir, rankingPath }) {
     databaseError,
     upsertOAuthUser,
     updateNickname,
+    forceNicknameReset,
     deleteUserAccount,
     createSession,
     deleteSession,

@@ -1021,8 +1021,9 @@ function App() {
   const totalMatches = currentRecord.wins + currentRecord.draws + currentRecord.losses;
   const activeOnlineRoom = online.room;
   const isSpectatingRoom = activeOnlineRoom?.role === "spectator";
-  const playerSide = activeOnlineRoom?.yourColor ?? (category === "chess" ? "white" : "black");
-  const activeOpponentColor = activeOnlineRoom?.yourColor === "black" ? "white" : "black";
+  const activePlayerColor = getOnlinePlayerColor(activeOnlineRoom, online.playerId);
+  const playerSide = activePlayerColor ?? (category === "chess" ? "white" : "black");
+  const activeOpponentColor = activePlayerColor === "black" ? "white" : "black";
   const activeOpponent = activeOnlineRoom && !isSpectatingRoom ? activeOnlineRoom.players[activeOpponentColor] : null;
   const nicknameDirty = online.user ? online.playerName.trim() !== online.user.nickname : false;
   const visibleCasualRooms = online.casualRooms[category];
@@ -1752,6 +1753,22 @@ function isGameCategory(value: unknown): value is GameCategory {
 
 function isMatchMode(value: unknown): value is MatchMode {
   return value === "casual" || value === "ranked" || value === "ai";
+}
+
+function getOnlinePlayerColor(room: OnlineRoom | null | undefined, playerId: string): PlayerColor | null {
+  if (!room || room.role === "spectator") {
+    return null;
+  }
+  if (room.yourColor === "black" || room.yourColor === "white") {
+    return room.yourColor;
+  }
+  if (playerId && room.players.black?.id === playerId) {
+    return "black";
+  }
+  if (playerId && room.players.white?.id === playerId) {
+    return "white";
+  }
+  return null;
 }
 
 function getCategoryRankLabel(category: GameCategory, locale: Locale = DEFAULT_LOCALE) {
@@ -4849,7 +4866,8 @@ function GomokuGame({
   const aiSide = isAiMatch ? getOppositeColor(playerSide) : null;
   const isAiTurn = Boolean(aiSide && turnView === aiSide && !resultView);
   const isSpectator = isOnline && onlineRoom.role === "spectator";
-  const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+  const onlinePlayerColor = getOnlinePlayerColor(onlineRoom, online.playerId);
+  const isMyOnlineTurn = isOnline && Boolean(onlinePlayerColor) && onlineRoom.turn === onlinePlayerColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
   const elapsedSeconds = useElapsedMatchSeconds(
@@ -5041,7 +5059,7 @@ function GomokuGame({
               : isAiMatch && aiMatch
                 ? `${formatSideStatus(playerSide, isAiTurn ? t("AI가 수를 고르는 중") : t("내 차례"), locale)} · ${getAiDifficultyDisplay(aiMatch.difficulty, locale)}`
               : isOnline
-                ? formatSideStatus(onlineRoom.yourColor ?? playerSide, isMyOnlineTurn ? t("내 차례") : t("상대 차례"), locale)
+                ? formatSideStatus(onlinePlayerColor ?? playerSide, isMyOnlineTurn ? t("내 차례") : t("상대 차례"), locale)
                 : mode === "ranked"
                 ? formatRankedSideStatus(playerSide, locale)
                 : t("일반 대국은 랭크 변동 없이 진행됩니다.")
@@ -5154,7 +5172,8 @@ function BadukGame({
   const aiSide = isAiMatch ? getOppositeColor(playerSide) : null;
   const isAiTurn = Boolean(aiSide && turnView === aiSide && !resultView);
   const isSpectator = isOnline && onlineRoom.role === "spectator";
-  const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
+  const onlinePlayerColor = getOnlinePlayerColor(onlineRoom, online.playerId);
+  const isMyOnlineTurn = isOnline && Boolean(onlinePlayerColor) && onlineRoom.turn === onlinePlayerColor && !resultView;
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
   const elapsedSeconds = useElapsedMatchSeconds(
@@ -5331,7 +5350,7 @@ function BadukGame({
               : isAiMatch && aiMatch
                 ? `${formatSideStatus(playerSide, isAiTurn ? t("AI가 수를 고르는 중") : t("내 차례"), locale)} · ${getAiDifficultyDisplay(aiMatch.difficulty, locale)}`
               : isOnline
-                ? formatSideStatus(onlineRoom.yourColor ?? playerSide, isMyOnlineTurn ? t("내 차례") : t("상대 차례"), locale)
+                ? formatSideStatus(onlinePlayerColor ?? playerSide, isMyOnlineTurn ? t("내 차례") : t("상대 차례"), locale)
                 : mode === "ranked"
                   ? formatRankedSideStatus(playerSide, locale)
                   : t("일반 대국은 랭크 변화 없이 진행됩니다.")
@@ -5475,8 +5494,10 @@ function ChessGame({
   const humanChessColor: Color = playerSide === "white" ? "w" : "b";
   const isAiTurn = Boolean(aiChessColor && displayGame.turn() === aiChessColor && !resultView);
   const isSpectator = isOnline && onlineRoom.role === "spectator";
-  const isMyOnlineTurn = isOnline && !isSpectator && onlineRoom.turn === onlineRoom.yourColor && !resultView;
-  const boardPerspective: PlayerColor = isOnline ? onlineRoom.yourColor ?? "white" : playerSide;
+  const onlinePlayerColor = getOnlinePlayerColor(onlineRoom, online.playerId);
+  const onlineChessColor: Color | null = onlinePlayerColor === "white" ? "w" : onlinePlayerColor === "black" ? "b" : null;
+  const isMyOnlineTurn = isOnline && Boolean(onlinePlayerColor) && onlineRoom.turn === onlinePlayerColor && !resultView;
+  const boardPerspective: PlayerColor = isOnline ? onlinePlayerColor ?? "white" : playerSide;
   const isBoardFlipped = boardPerspective === "black";
   const boardCosmeticClass = getBoardCosmeticClass(online.shop?.equipped.boardSkin);
   const pieceCosmeticClass = getPieceCosmeticClass(online.shop?.equipped.pieceSkin);
@@ -5583,14 +5604,14 @@ function ChessGame({
 
     const piece = displayGame.get(square);
     const turnColor = displayGame.turn();
-    const myColor = onlineRoom?.yourColor === "white" ? "w" : "b";
+    const myColor = onlineChessColor;
 
     if (!selected) {
       if (
         piece?.color === turnColor &&
         (!isOnline
           ? !isAiMatch || piece.color === humanChessColor
-          : isMyOnlineTurn && piece.color === myColor)
+          : Boolean(myColor) && isMyOnlineTurn && piece.color === myColor)
       ) {
         setSelected(square);
       }
@@ -5609,7 +5630,7 @@ function ChessGame({
         piece?.color === turnColor &&
         (!isOnline
           ? !isAiMatch || piece.color === humanChessColor
-          : isMyOnlineTurn && piece.color === myColor)
+          : Boolean(myColor) && isMyOnlineTurn && piece.color === myColor)
       ) {
         setSelected(square);
       } else {
@@ -5732,7 +5753,7 @@ function ChessGame({
               : displayGame.isCheck()
                 ? t("체크 상태입니다.")
                 : isOnline
-                  ? formatSideStatus(onlineRoom.yourColor ?? playerSide, isMyOnlineTurn ? t("내 차례") : t("상대 차례"), locale)
+                  ? formatSideStatus(onlinePlayerColor ?? playerSide, isMyOnlineTurn ? t("내 차례") : t("상대 차례"), locale)
                 : mode === "ranked"
                   ? formatRankedSideStatus(playerSide, locale)
                   : t("일반 대국은 랭크 변동 없이 진행됩니다.")

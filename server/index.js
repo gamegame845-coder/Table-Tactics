@@ -51,7 +51,7 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..");
 loadLocalEnv(path.join(rootDir, ".env"));
 const distDir = path.join(rootDir, "dist");
-const dataDir = path.join(__dirname, "data");
+const dataDir = path.resolve(process.env.DATA_DIR ?? path.join(__dirname, "data"));
 const rankingPath = path.join(dataDir, "rankings.json");
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -320,6 +320,48 @@ async function handleHttpRequest(req, res) {
   if (url.pathname === "/api/admin/events" && req.method === "GET") {
     requireAdminRequest(req, adminToken);
     sendJsonResponse(res, 200, makeAdminEventsPayload(ops, url));
+    return;
+  }
+
+  const adminForceNicknameMatch = url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/force-nickname$/);
+  if (adminForceNicknameMatch && req.method === "POST") {
+    requireAdminRequest(req, adminToken);
+    const targetUserId = coerceUserId(safeDecodeURIComponent(adminForceNicknameMatch[1]));
+    if (!targetUserId) {
+      throw Object.assign(new Error("대상 유저가 올바르지 않습니다."), { status: 400 });
+    }
+    const body = await readJsonBody(req);
+    const updated = await store.forceNicknameReset(targetUserId, body.nickname ?? body.replacementNickname);
+    syncActiveUserState(targetUserId);
+    await endActiveRoomsForModeration(targetUserId, "운영자 조치로 닉네임 재설정이 필요합니다.");
+    removeUserFromWaitingStates(targetUserId);
+    invalidateRankingCache();
+    closeUserSockets(targetUserId, "Nickname reset required");
+    broadcastLobby();
+    ops.record("admin.force_nickname", { userId: targetUserId, nickname: updated.nickname }, "warn");
+    sendJsonResponse(res, 200, { ok: true, user: serializeAdminUser(updated) });
+    return;
+  }
+
+  const adminForceDeleteMatch = url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/force-delete$/);
+  if (adminForceDeleteMatch && req.method === "POST") {
+    requireAdminRequest(req, adminToken);
+    const targetUserId = coerceUserId(safeDecodeURIComponent(adminForceDeleteMatch[1]));
+    if (!targetUserId) {
+      throw Object.assign(new Error("대상 유저가 올바르지 않습니다."), { status: 400 });
+    }
+    if (!data.users[targetUserId] || data.users[targetUserId].status !== "active") {
+      throw Object.assign(new Error("사용자를 찾을 수 없습니다."), { status: 404 });
+    }
+    setActiveClientDisplayName(targetUserId, "Removed User");
+    await endActiveRoomsForModeration(targetUserId, "운영자 조치로 계정이 탈퇴 처리되었습니다.");
+    removeUserFromWaitingStates(targetUserId);
+    const deleted = await store.deleteUserAccount(targetUserId);
+    invalidateRankingCache();
+    closeUserSockets(targetUserId, "Account removed by admin");
+    broadcastLobby();
+    ops.record("admin.force_delete", { userId: targetUserId }, "warn");
+    sendJsonResponse(res, 200, { ok: true, user: serializeAdminUser(deleted) });
     return;
   }
 
@@ -886,7 +928,12 @@ wss.on("connection", (ws, req) => {
       return;
     }
 
-    handleMessage(client, message).catch(() => {
+    handleMessage(client, message).catch((error) => {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      ops.record("ws.message_error", { type: message.type, userId: client.id, message: errorMessage }, "error");
+      if (!isProductionRuntime) {
+        console.error("WebSocket message handling failed:", error);
+      }
       send(ws, { type: "error", message: "서버 처리 중 오류가 발생했습니다." });
     });
   });
@@ -1378,6 +1425,16 @@ function serializeUser(user) {
     nextNicknameChangeAt,
     canChangeNickname: needsNicknameSetup || !nextNicknameChangeAt || Date.now() >= new Date(nextNicknameChangeAt).getTime(),
     authProviders: getUserAuthProviders(user.id),
+  };
+}
+
+function serializeAdminUser(user) {
+  return {
+    id: user.id,
+    nickname: user.nickname,
+    status: user.status,
+    needsNicknameSetup: Boolean(user.needsNicknameSetup),
+    updatedAt: user.updatedAt,
   };
 }
 
@@ -2034,6 +2091,20 @@ function isUserInActiveRoom(userId) {
   return false;
 }
 
+async function endActiveRoomsForModeration(userId, detail) {
+  const activeRooms = [...rooms.values()].filter((room) => !room.finished && room.colorsById[userId]);
+  for (const room of activeRooms) {
+    const loser = room.colorsById[userId];
+    const winner = loser === "black" ? "white" : "black";
+    await finishRoom(room, {
+      winner,
+      title: `${formatPlayer(winner)} 운영자 판정승`,
+      detail,
+      endReason: "moderation",
+    });
+  }
+}
+
 function removeUserFromWaitingStates(userId) {
   for (const [key, queue] of queues.entries()) {
     queues.set(
@@ -2053,10 +2124,31 @@ function removeUserFromWaitingStates(userId) {
   }
 }
 
-function closeUserSockets(userId) {
+function syncActiveUserState(userId) {
+  const user = data.users[userId];
+  if (!user) {
+    return;
+  }
+  for (const client of clients.values()) {
+    if (client.id === userId) {
+      client.user = user;
+      client.name = user.nickname;
+    }
+  }
+}
+
+function setActiveClientDisplayName(userId, name) {
+  for (const client of clients.values()) {
+    if (client.id === userId) {
+      client.name = name;
+    }
+  }
+}
+
+function closeUserSockets(userId, reason = "Account deleted") {
   for (const client of clients.values()) {
     if (client.id === userId && client.ws.readyState === WebSocket.OPEN) {
-      client.ws.close(1008, "Account deleted");
+      client.ws.close(1008, reason);
     }
   }
 }
@@ -2319,6 +2411,10 @@ function getTurnTimeoutMs(category) {
   return category === "chess" ? chessTurnTimeoutMs : turnTimeoutMs;
 }
 
+function isInsideRoomBoard(board, row, col) {
+  return row >= 0 && row < board.length && col >= 0 && col < (board[row]?.length ?? 0);
+}
+
 async function handleMove(client, message) {
   const room = rooms.get(client.roomId);
   if (!room || room.finished) {
@@ -2338,7 +2434,7 @@ async function handleMove(client, message) {
   if (room.category === "gomoku") {
     const row = Number(message.row);
     const col = Number(message.col);
-    if (!Number.isInteger(row) || !Number.isInteger(col) || !isInside(row, col) || room.board[row][col]) {
+    if (!Number.isInteger(row) || !Number.isInteger(col) || !isInsideRoomBoard(room.board, row, col) || room.board[row][col]) {
       send(client.ws, { type: "error", message: "둘 수 없는 자리입니다." });
       return;
     }

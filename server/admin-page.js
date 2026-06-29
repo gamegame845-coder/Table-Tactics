@@ -20,10 +20,15 @@ export function getAdminPageHtml() {
     .token-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 14px; }
     input, select, button { border-radius: 8px; border: 1px solid rgba(255,244,216,.16); background: rgba(0,0,0,.2); color: #fff4d8; min-height: 40px; padding: 0 12px; font: inherit; font-weight: 800; }
     button { cursor: pointer; background: linear-gradient(135deg, rgba(215,180,106,.95), rgba(255,239,184,.86)); color: #20170f; border-color: rgba(255,244,216,.22); }
+    button.danger { background: linear-gradient(135deg, rgba(255,112,95,.95), rgba(255,177,137,.88)); color: #21100c; }
+    button.ghost { background: rgba(255,244,216,.06); color: #fff4d8; }
     .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .stat { padding: 12px; border: 1px solid rgba(255,244,216,.1); border-radius: 8px; background: rgba(0,0,0,.14); }
     .stat span { display: block; color: rgba(255,244,216,.56); font-size: .76rem; font-weight: 850; }
     .stat strong { display: block; margin-top: 4px; color: var(--mint); font-size: 1.3rem; }
+    .moderation-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 14px; }
+    .moderation-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .notice { min-height: 20px; margin-top: 10px; color: var(--mint); font-weight: 900; }
     .toolbar { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
     .reports { display: grid; gap: 8px; max-height: 620px; overflow: auto; padding-right: 2px; }
     .events { display: grid; gap: 8px; max-height: 360px; overflow: auto; padding-right: 2px; margin-top: 14px; }
@@ -34,8 +39,9 @@ export function getAdminPageHtml() {
     .pill.error { color: #ff9a8a; border-color: rgba(255,154,138,.35); background: rgba(255,154,138,.12); }
     .report strong, .event strong { color: #fff4d8; }
     .report p, .event p { color: rgba(255,244,216,.68); line-height: 1.45; margin-top: 5px; white-space: pre-wrap; }
+    .report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .error { color: #ff9a8a; font-weight: 900; margin-top: 10px; }
-    @media (max-width: 840px) { .grid { grid-template-columns: 1fr; } header { align-items: start; flex-direction: column; } }
+    @media (max-width: 840px) { .grid, .moderation-form { grid-template-columns: 1fr; } header { align-items: start; flex-direction: column; } }
   </style>
 </head>
 <body>
@@ -55,6 +61,19 @@ export function getAdminPageHtml() {
         <button id="save-token">Save</button>
       </div>
       <p id="error" class="error"></p>
+    </section>
+    <section class="panel" style="margin-bottom:14px">
+      <h2>Moderation Actions</h2>
+      <p class="muted">Use a reported user id or paste a user id directly. Forced nickname reset immediately replaces the public name and requires the user to set a new nickname.</p>
+      <div class="moderation-form">
+        <input id="moderation-user-id" autocomplete="off" placeholder="target user id" />
+        <input id="moderation-nickname" autocomplete="off" placeholder="replacement nickname, optional" />
+      </div>
+      <div class="moderation-actions">
+        <button id="force-nickname" type="button">Force Nickname Reset</button>
+        <button id="force-delete" class="danger" type="button">Force Account Deletion</button>
+      </div>
+      <p id="moderation-result" class="notice"></p>
     </section>
     <div class="grid">
       <section class="panel">
@@ -98,6 +117,11 @@ const errorBox = document.querySelector("#error");
 const healthBox = document.querySelector("#health");
 const reportsBox = document.querySelector("#reports");
 const eventsBox = document.querySelector("#events");
+const moderationTargetInput = document.querySelector("#moderation-user-id");
+const moderationNicknameInput = document.querySelector("#moderation-nickname");
+const moderationResultBox = document.querySelector("#moderation-result");
+const forceNicknameButton = document.querySelector("#force-nickname");
+const forceDeleteButton = document.querySelector("#force-delete");
 
 tokenInput.value = sessionStorage.getItem("tt_admin_token") || "";
 
@@ -108,6 +132,14 @@ saveButton.addEventListener("click", () => {
 refreshButton.addEventListener("click", refresh);
 statusInput.addEventListener("change", refreshReports);
 levelInput.addEventListener("change", refreshEvents);
+forceNicknameButton.addEventListener("click", forceNicknameReset);
+forceDeleteButton.addEventListener("click", forceDeleteUser);
+reportsBox.addEventListener("click", (event) => {
+  const button = event.target?.closest?.("[data-fill-user]");
+  if (!button) return;
+  moderationTargetInput.value = button.getAttribute("data-fill-user") || "";
+  moderationResultBox.textContent = "Target user id selected.";
+});
 
 function token() {
   return tokenInput.value.trim() || sessionStorage.getItem("tt_admin_token") || "";
@@ -120,6 +152,56 @@ async function getJson(url, options = {}) {
     throw new Error(payload.message || "Request failed");
   }
   return payload;
+}
+
+async function postAdminJson(url, body = {}) {
+  return getJson(url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-admin-token": token(),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+function selectedUserId() {
+  const userId = moderationTargetInput.value.trim();
+  if (!userId) {
+    throw new Error("Target user id is required.");
+  }
+  return userId;
+}
+
+async function forceNicknameReset() {
+  moderationResultBox.textContent = "";
+  try {
+    const userId = selectedUserId();
+    const nickname = moderationNicknameInput.value.trim();
+    const payload = await postAdminJson("/api/admin/users/" + encodeURIComponent(userId) + "/force-nickname", { nickname });
+    moderationResultBox.textContent = "Nickname reset: " + payload.user.nickname + " / setup required";
+    moderationNicknameInput.value = "";
+    await refresh();
+  } catch (error) {
+    moderationResultBox.textContent = error?.message || "Nickname reset failed.";
+  }
+}
+
+async function forceDeleteUser() {
+  moderationResultBox.textContent = "";
+  try {
+    const userId = selectedUserId();
+    if (!confirm("Force delete this user account? This cannot be undone.")) {
+      return;
+    }
+    await postAdminJson("/api/admin/users/" + encodeURIComponent(userId) + "/force-delete");
+    moderationResultBox.textContent = "Account deletion completed.";
+    moderationTargetInput.value = "";
+    moderationNicknameInput.value = "";
+    await refresh();
+  } catch (error) {
+    moderationResultBox.textContent = error?.message || "Account deletion failed.";
+  }
 }
 
 async function refresh() {
@@ -187,7 +269,9 @@ function renderReport(report) {
   return '<article class="report">' +
     '<div class="report-top"><strong>' + escapeHtml(report.reporterNickname) + ' -> ' + escapeHtml(report.reportedNickname) + '</strong><span class="pill">' + escapeHtml(report.status) + '</span></div>' +
     '<span class="muted">' + escapeHtml(report.reason) + ' / ' + escapeHtml(match) + ' / ' + escapeHtml(formatDate(report.createdAt)) + '</span>' +
+    '<p>reported user id: ' + escapeHtml(report.reportedUserId || "-") + '</p>' +
     '<p>' + escapeHtml(report.detail || "-") + '</p>' +
+    '<div class="report-actions"><button class="ghost" type="button" data-fill-user="' + escapeHtml(report.reportedUserId || "") + '">Use reported user</button></div>' +
   '</article>';
 }
 

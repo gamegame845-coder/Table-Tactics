@@ -71,6 +71,45 @@ test("rejects duplicate nickname changes", async () => {
   });
 });
 
+test("admin nickname reset scrubs public nickname surfaces and requires setup", async () => {
+  await withStore(async (store) => {
+    const first = await store.upsertOAuthUser({
+      provider: "test",
+      providerUserId: "first",
+      nickname: "BadName",
+    });
+    const second = await store.upsertOAuthUser({
+      provider: "test",
+      providerUserId: "second",
+      nickname: "Second",
+    });
+
+    await store.createLobbyChatMessage({
+      userId: first.id,
+      nickname: first.nickname,
+      body: "hello",
+    });
+    await store.createDirectMessage({
+      senderUserId: first.id,
+      receiverUserId: second.id,
+      body: "hello",
+    });
+
+    await assert.rejects(
+      () => store.forceNicknameReset(first.id, second.nickname),
+      (error) => error?.status === 409,
+    );
+
+    const updated = await store.forceNicknameReset(first.id, "CleanName");
+    assert.equal(updated.nickname, "CleanName");
+    assert.equal(updated.needsNicknameSetup, true);
+    assert.equal(updated.nicknameChangedAt, null);
+    assert.equal(store.data.players.gomoku[first.id].name, "CleanName");
+    assert.equal(store.data.lobbyChat[0].nickname, "CleanName");
+    assert.equal(store.data.directMessages[0].senderNickname, "CleanName");
+  });
+});
+
 test("summarizes reports with nicknames and match context", async () => {
   await withStore(async (store) => {
     const reporter = await store.upsertOAuthUser({

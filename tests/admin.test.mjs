@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeAdminReportsPayload, requireAdminRequest } from "../server/admin.js";
+import { getAdminPageScript } from "../server/admin-page.js";
 
 const ADMIN_TOKEN = "abcdefghijklmnopqrstuvwxyz123456";
 
@@ -45,4 +46,8 @@ test("admin report payload applies status and limit parameters", () => {
   assert.equal(payload.ok, true);
   assert.deepEqual(payload.summary, { total: 2, byStatus: { open: 1, closed: 1 } });
   assert.deepEqual(payload.reports, [{ limit: 5, status: "open" }]);
+});
+
+test("admin page script stays syntactically valid", () => {
+  assert.doesNotThrow(() => new Function(getAdminPageScript()));
 });
