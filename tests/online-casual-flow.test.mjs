@@ -8,7 +8,7 @@ import WebSocket from "ws";
 
 const SECRET = "test-load-secret-2026";
 
-test("casual rooms accept the first legal move for every game category", async () => {
+test("online rooms accept the first legal move for every game category and match mode", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "table-tactics-online-"));
   const port = 18_000 + Math.floor(Math.random() * 10_000);
   const server = spawn(process.execPath, ["server/index.js"], {
@@ -40,14 +40,28 @@ test("casual rooms accept the first legal move for every game category", async (
     await waitForHealth(baseUrl, () => `${stdout}\n${stderr}`);
 
     const results = [];
-    for (const category of ["gomoku", "baduk", "chess"]) {
-      results.push(await playFirstCasualMove(baseUrl, category));
+    for (const mode of ["casual", "ranked"]) {
+      for (const category of ["gomoku", "baduk", "chess"]) {
+        results.push(await playFirstOnlineMove(baseUrl, category, mode));
+      }
     }
 
-    assert.deepEqual(results.map((result) => result.category), ["gomoku", "baduk", "chess"]);
-    assert.equal(results.find((result) => result.category === "gomoku").moves, 1);
-    assert.equal(results.find((result) => result.category === "baduk").moves, 1);
-    assert.equal(results.find((result) => result.category === "chess").history, 1);
+    assert.deepEqual(
+      results.map((result) => `${result.mode}:${result.category}`),
+      [
+        "casual:gomoku",
+        "casual:baduk",
+        "casual:chess",
+        "ranked:gomoku",
+        "ranked:baduk",
+        "ranked:chess",
+      ],
+    );
+    for (const mode of ["casual", "ranked"]) {
+      assert.equal(results.find((result) => result.mode === mode && result.category === "gomoku").moves, 1);
+      assert.equal(results.find((result) => result.mode === mode && result.category === "baduk").moves, 1);
+      assert.equal(results.find((result) => result.mode === mode && result.category === "chess").history, 1);
+    }
   } finally {
     server.kill("SIGTERM");
     await onceExit(server);
@@ -55,8 +69,8 @@ test("casual rooms accept the first legal move for every game category", async (
   }
 });
 
-async function playFirstCasualMove(baseUrl, category) {
-  const stamp = `${category}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+async function playFirstOnlineMove(baseUrl, category, mode) {
+  const stamp = `${mode}-${category}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const left = await connectClient(baseUrl, `${stamp}-left`);
   const right = await connectClient(baseUrl, `${stamp}-right`);
 
@@ -64,22 +78,36 @@ async function playFirstCasualMove(baseUrl, category) {
     await waitForMessage(left, (message) => message.type === "hello", `${category} left hello`);
     await waitForMessage(right, (message) => message.type === "hello", `${category} right hello`);
 
-    left.ws.send(JSON.stringify({ type: "createCasualRoom", category }));
-    const waiting = await waitForMessage(
-      left,
-      (message) => message.type === "casualRoom" && message.status === "waiting",
-      `${category} waiting room`,
-    );
-    right.ws.send(JSON.stringify({ type: "joinCasualRoom", roomId: waiting.roomId }));
+    if (mode === "ranked") {
+      left.ws.send(JSON.stringify({ type: "queue", category, mode }));
+      await waitForMessage(left, (message) => message.type === "queue" && message.status === "waiting", `${category} ranked queue`);
+      right.ws.send(JSON.stringify({ type: "queue", category, mode }));
+    } else {
+      left.ws.send(JSON.stringify({ type: "createCasualRoom", category }));
+      const waiting = await waitForMessage(
+        left,
+        (message) => message.type === "casualRoom" && message.status === "waiting",
+        `${category} waiting room`,
+      );
+      right.ws.send(JSON.stringify({ type: "joinCasualRoom", roomId: waiting.roomId }));
+    }
 
     const leftRoom = await waitForMessage(
       left,
-      (message) => message.type === "room" && message.room?.category === category && !message.room.result,
+      (message) =>
+        message.type === "room" &&
+        message.room?.category === category &&
+        message.room?.mode === mode &&
+        !message.room.result,
       `${category} left room`,
     );
     const rightRoom = await waitForMessage(
       right,
-      (message) => message.type === "room" && message.room?.category === category && !message.room.result,
+      (message) =>
+        message.type === "room" &&
+        message.room?.category === category &&
+        message.room?.mode === mode &&
+        !message.room.result,
       `${category} right room`,
     );
 
@@ -92,6 +120,7 @@ async function playFirstCasualMove(baseUrl, category) {
         "chess first move",
       );
       return {
+        mode,
         category,
         colorLeft: leftRoom.room.yourColor,
         colorRight: rightRoom.room.yourColor,
@@ -107,6 +136,7 @@ async function playFirstCasualMove(baseUrl, category) {
       `${category} first move`,
     );
     return {
+      mode,
       category,
       colorLeft: leftRoom.room.yourColor,
       colorRight: rightRoom.room.yourColor,
