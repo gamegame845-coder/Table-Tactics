@@ -1426,9 +1426,27 @@ function normalizeRankPlacementFields(record) {
     record.placementBaseLp != null ||
     record.placementPreviousLp != null;
   const played = clampPlacementNumber((record.wins ?? 0) + (record.draws ?? 0) + (record.losses ?? 0), 0, Number.MAX_SAFE_INTEGER);
+  const looksLikeLegacyCompletedPlacement =
+    hadPlacementState &&
+    played >= PLACEMENT_MATCHES &&
+    record.placementComplete === false &&
+    clampPlacementNumber(record.placementGames ?? 0, 0, PLACEMENT_MATCHES) === 0 &&
+    clampPlacementNumber(record.placementWins ?? 0, 0, PLACEMENT_MATCHES) === 0 &&
+    clampPlacementNumber(record.placementDraws ?? 0, 0, PLACEMENT_MATCHES) === 0 &&
+    clampPlacementNumber(record.placementLosses ?? 0, 0, PLACEMENT_MATCHES) === 0;
 
-  if (!hadPlacementState) {
+  if (!hadPlacementState || looksLikeLegacyCompletedPlacement) {
     record.placementComplete = played >= PLACEMENT_MATCHES;
+    if (record.placementComplete) {
+      record.placementGames = PLACEMENT_MATCHES;
+      record.placementWins = Math.min(record.wins ?? 0, PLACEMENT_MATCHES);
+      record.placementDraws = Math.min(record.draws ?? 0, Math.max(0, PLACEMENT_MATCHES - record.placementWins));
+      record.placementLosses = Math.min(
+        record.losses ?? 0,
+        Math.max(0, PLACEMENT_MATCHES - record.placementWins - record.placementDraws),
+      );
+      record.placementPreviousLp = Math.max(record.placementPreviousLp ?? 0, record.lp ?? 0);
+    }
   }
 
   record.placementGames = clampPlacementNumber(
@@ -1466,6 +1484,14 @@ function migrateLegacyRankPlacementRecords(players) {
         record.placementComplete = played >= PLACEMENT_MATCHES;
       }
       normalizeRankPlacementFields(record);
+    }
+  }
+}
+
+function migrateArchivedRankPlacementRecords(archive) {
+  for (const season of Object.values(archive ?? {})) {
+    if (season?.players) {
+      migrateLegacyRankPlacementRecords(season.players);
     }
   }
 }
@@ -1586,8 +1612,9 @@ async function loadJsonData(dataDir, rankingPath) {
       ? parsed.directMessages.slice(-DIRECT_MESSAGE_CACHE_LIMIT)
       : [];
     data.lobbyChat = Array.isArray(parsed.lobbyChat) ? parsed.lobbyChat.slice(-LOBBY_CHAT_RETENTION_LIMIT) : [];
+    migrateLegacyRankPlacementRecords(data.players);
+    migrateArchivedRankPlacementRecords(data.rankSeasonArchive);
     if (data.rankPlacementVersion !== RANK_PLACEMENT_SCHEMA_VERSION) {
-      migrateLegacyRankPlacementRecords(data.players);
       data.rankPlacementVersion = RANK_PLACEMENT_SCHEMA_VERSION;
     }
   } catch {

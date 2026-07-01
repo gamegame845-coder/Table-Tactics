@@ -984,11 +984,6 @@ function getSelectedSeasonId(seasons: RankSeason[], preferredSeasonId?: string |
   return seasons[0].id;
 }
 
-function formatSeasonOption(season: RankSeason, locale: Locale) {
-  const suffix = season.current ? (locale === "en" ? "Current" : "현재") : season.id;
-  return `${season.label} · ${suffix}`;
-}
-
 function formatSeasonRemaining(season: RankSeason, now: number, locale: Locale) {
   const endTime = Date.parse(season.endsAt ?? season.nextResetAt ?? "");
   if (!Number.isFinite(endTime)) {
@@ -1005,6 +1000,13 @@ function formatSeasonRemaining(season: RankSeason, now: number, locale: Locale) 
     return days > 0 ? `${days}d ${hours}h left` : `${Math.max(1, hours)}h left`;
   }
   return days > 0 ? `${days}일 ${hours}시간 남음` : `${Math.max(1, hours)}시간 남음`;
+}
+
+function getSeasonDisplayName(season: RankSeason, locale: Locale) {
+  if (locale === "ko" && season.seasonNumber) {
+    return `시즌 ${season.seasonNumber}`;
+  }
+  return season.label;
 }
 
 function App() {
@@ -3568,22 +3570,12 @@ function ProfileDetailPage({
               </div>
               {profileSeasons.length > 0 && (
                 <div className="profile-season-toolbar">
-                  <label>
-                    <span>{text.leaderboard.season}</span>
-                    <select
-                      value={activeProfileSeasonId ?? profileSeasons[0]?.id ?? ""}
-                      onChange={(event) => setSelectedProfileSeasonId(event.target.value)}
-                    >
-                      {profileSeasons.map((season) => (
-                        <option value={season.id} key={season.id}>
-                          {formatSeasonOption(season, locale)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {profileSeasons.find((season) => season.id === activeProfileSeasonId) && (
-                    <em>{formatSeasonRemaining(profileSeasons.find((season) => season.id === activeProfileSeasonId)!, Date.now(), locale)}</em>
-                  )}
+                  <SeasonPicker
+                    seasons={profileSeasons}
+                    selectedSeasonId={activeProfileSeasonId}
+                    selectedSeason={profileSeasons.find((season) => season.id === activeProfileSeasonId) ?? null}
+                    onSeasonChange={setSelectedProfileSeasonId}
+                  />
                 </div>
               )}
 
@@ -4809,17 +4801,11 @@ function LeaderboardPanel({
 }) {
   const locale = useLocale();
   const text = useUiText();
-  const [now, setNow] = useState(() => Date.now());
   const visibleLeaderboard = leaderboard.some((entry) => entry.id === currentEntry.id)
     ? leaderboard
     : currentEntry.id !== "guest"
       ? [...leaderboard, currentEntry].sort((a, b) => a.rank - b.rank)
       : leaderboard;
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   return (
     <section className="leaderboard-panel">
@@ -4832,19 +4818,12 @@ function LeaderboardPanel({
       </div>
       {seasons.length > 0 && (
         <div className="season-toolbar">
-          <label>
-            <span>{text.leaderboard.season}</span>
-            <select value={selectedSeasonId ?? seasons[0]?.id ?? ""} onChange={(event) => onSeasonChange(event.target.value)}>
-              {seasons.map((season) => (
-                <option value={season.id} key={season.id}>
-                  {formatSeasonOption(season, locale)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {selectedSeason && (
-            <em>{formatSeasonRemaining(selectedSeason, now, locale)}</em>
-          )}
+          <SeasonPicker
+            seasons={seasons}
+            selectedSeasonId={selectedSeasonId}
+            selectedSeason={selectedSeason}
+            onSeasonChange={onSeasonChange}
+          />
         </div>
       )}
       {hasServerRanking ? (
@@ -4892,6 +4871,96 @@ function LeaderboardPanel({
         distribution={distribution}
       />
     </section>
+  );
+}
+
+function SeasonPicker({
+  seasons,
+  selectedSeasonId,
+  selectedSeason,
+  onSeasonChange,
+}: {
+  seasons: RankSeason[];
+  selectedSeasonId: string | null;
+  selectedSeason: RankSeason | null;
+  onSeasonChange: (seasonId: string) => void;
+}) {
+  const locale = useLocale();
+  const text = useUiText();
+  const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const pickerRef = useRef<HTMLDivElement | null>(null);
+  const activeSeason =
+    selectedSeason ??
+    seasons.find((season) => season.id === selectedSeasonId) ??
+    seasons[0] ??
+    null;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  if (!activeSeason) {
+    return null;
+  }
+
+  return (
+    <div className="season-picker" ref={pickerRef}>
+      <button
+        type="button"
+        className="season-picker-trigger"
+        onClick={() => setOpen((current) => !current)}
+        aria-expanded={open}
+      >
+        <span>{text.leaderboard.season}</span>
+        <strong>{getSeasonDisplayName(activeSeason, locale)}</strong>
+        <ChevronDown size={15} />
+      </button>
+      <em>{formatSeasonRemaining(activeSeason, now, locale)}</em>
+      {open && (
+        <div className="season-picker-popover" role="menu">
+          {seasons.map((season) => (
+            <button
+              type="button"
+              className={season.id === activeSeason.id ? "active" : ""}
+              key={season.id}
+              onClick={() => {
+                onSeasonChange(season.id);
+                setOpen(false);
+              }}
+            >
+              <strong>{getSeasonDisplayName(season, locale)}</strong>
+              <span>{formatSeasonRemaining(season, now, locale)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

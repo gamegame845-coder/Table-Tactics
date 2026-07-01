@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -142,6 +142,70 @@ test("rank season rotation archives old ladder and keeps active users listed", a
     assert.equal(store.data.players.gomoku[first.id].placementComplete, false);
     assert.ok(store.getRankSeasons().some((season) => season.id === oldSeason));
   });
+});
+
+test("legacy archived ladder records keep their completed season tier state", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "table-tactics-store-"));
+  const rankingPath = path.join(root, "rankings.json");
+  const seasonId = "2000-01";
+  const userId = "legacy-player";
+  await writeFile(
+    rankingPath,
+    JSON.stringify({
+      rankSeason: "2000-02",
+      rankSeasonBase: seasonId,
+      rankSeasonArchive: {
+        [seasonId]: {
+          seasonId,
+          label: "Season 1",
+          archivedAt: new Date().toISOString(),
+          players: {
+            gomoku: {
+              [userId]: {
+                id: userId,
+                name: "Legacy",
+                lp: 420,
+                wins: 7,
+                draws: 0,
+                losses: 1,
+                winStreak: 3,
+                lossStreak: 0,
+                placementGames: 0,
+                placementWins: 0,
+                placementDraws: 0,
+                placementLosses: 0,
+                placementComplete: false,
+                placementPreviousLp: 0,
+              },
+            },
+            chess: {},
+            baduk: {},
+          },
+        },
+      },
+      users: {
+        [userId]: {
+          id: userId,
+          nickname: "Legacy",
+          status: "active",
+          createdAt: new Date().toISOString(),
+        },
+      },
+      players: { gomoku: {}, chess: {}, baduk: {} },
+    }),
+  );
+
+  const store = await createStore({ dataDir: root, rankingPath });
+  try {
+    const archived = store.getRankSeasonPlayers(seasonId).gomoku[userId];
+    assert.equal(archived.lp, 420);
+    assert.equal(archived.placementComplete, true);
+    assert.equal(archived.placementGames, 6);
+    assert.equal(archived.placementPreviousLp, 420);
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("summarizes reports with nicknames and match context", async () => {
