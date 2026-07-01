@@ -62,8 +62,9 @@ const sessionCookieName = "tt_session";
 const oauthStateCookieName = "tt_oauth_state";
 const sessionMaxAgeSeconds = 30 * 24 * 60 * 60;
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
-const turnTimeoutMs = Number(process.env.TURN_TIMEOUT_MS ?? 25_000);
-const chessTurnTimeoutMs = Number(process.env.CHESS_TURN_TIMEOUT_MS ?? 45_000);
+const gomokuTurnTimeoutMs = readPositiveMs(process.env.GOMOKU_TURN_TIMEOUT_MS, 30_000);
+const badukTurnTimeoutMs = readPositiveMs(process.env.BADUK_TURN_TIMEOUT_MS, 40_000);
+const chessTurnTimeoutMs = readPositiveMs(process.env.CHESS_TURN_TIMEOUT_MS, 50_000);
 const reconnectGraceMs = Number(process.env.RECONNECT_GRACE_MS ?? 15_000);
 const devLoadTestSecret = process.env.DEV_LOAD_TEST_SECRET ?? "";
 const adminToken = process.env.ADMIN_TOKEN ?? "";
@@ -220,6 +221,11 @@ function readBooleanEnv(key, defaultValue) {
     return defaultValue;
   }
   return !["0", "false", "no", "off"].includes(value.trim().toLowerCase());
+}
+
+function readPositiveMs(value, defaultValue) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : defaultValue;
 }
 
 function assertRuntimeConfig() {
@@ -2408,7 +2414,13 @@ function clearTurnTimeout(room) {
 }
 
 function getTurnTimeoutMs(category) {
-  return category === "chess" ? chessTurnTimeoutMs : turnTimeoutMs;
+  if (category === "chess") {
+    return chessTurnTimeoutMs;
+  }
+  if (category === "baduk") {
+    return badukTurnTimeoutMs;
+  }
+  return gomokuTurnTimeoutMs;
 }
 
 function isInsideRoomBoard(board, row, col) {
@@ -3379,7 +3391,13 @@ function getOperationalHealth() {
       websocketState: "in-memory",
       horizontalScaleReady: false,
       cleanupIntervalMs: RUNTIME_CLEANUP_INTERVAL_MS,
-      turnTimeoutMs,
+      turnTimeoutsMs: {
+        gomoku: gomokuTurnTimeoutMs,
+        baduk: badukTurnTimeoutMs,
+        chess: chessTurnTimeoutMs,
+      },
+      gomokuTurnTimeoutMs,
+      badukTurnTimeoutMs,
       chessTurnTimeoutMs,
       reconnectGraceMs,
       maxWsConnectionsPerIp: MAX_WS_CONNECTIONS_PER_IP,
