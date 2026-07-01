@@ -383,6 +383,7 @@ const UI_TEXT = {
       cutline: "티어 커트라인",
       distribution: "티어 분포",
       seasonRecord: "이번 시즌 승무패",
+      season: "시즌",
     },
     rules: {
       section: "국제 규정",
@@ -568,6 +569,7 @@ const UI_TEXT = {
       cutline: "Tier Cutline",
       distribution: "Tier Distribution",
       seasonRecord: "Season wins draws losses",
+      season: "Season",
     },
     rules: {
       section: "Rules",
@@ -972,10 +974,44 @@ function localizeMatchResult(result: MatchResult, locale: Locale): MatchResult {
   };
 }
 
+function getSelectedSeasonId(seasons: RankSeason[], preferredSeasonId?: string | null) {
+  if (!seasons.length) {
+    return null;
+  }
+  if (preferredSeasonId && seasons.some((season) => season.id === preferredSeasonId)) {
+    return preferredSeasonId;
+  }
+  return seasons[0].id;
+}
+
+function formatSeasonOption(season: RankSeason, locale: Locale) {
+  const suffix = season.current ? (locale === "en" ? "Current" : "현재") : season.id;
+  return `${season.label} · ${suffix}`;
+}
+
+function formatSeasonRemaining(season: RankSeason, now: number, locale: Locale) {
+  const endTime = Date.parse(season.endsAt ?? season.nextResetAt ?? "");
+  if (!Number.isFinite(endTime)) {
+    return season.current ? (locale === "en" ? "Current season" : "현재 시즌") : (locale === "en" ? "Season ended" : "종료된 시즌");
+  }
+  if (!season.current || endTime <= now) {
+    const ended = new Date(endTime).toLocaleDateString(getDateLocale(locale));
+    return locale === "en" ? `Ended ${ended}` : `${ended} 종료`;
+  }
+  const remainingMs = Math.max(0, endTime - now);
+  const days = Math.floor(remainingMs / 86_400_000);
+  const hours = Math.floor((remainingMs % 86_400_000) / 3_600_000);
+  if (locale === "en") {
+    return days > 0 ? `${days}d ${hours}h left` : `${Math.max(1, hours)}h left`;
+  }
+  return days > 0 ? `${days}일 ${hours}시간 남음` : `${Math.max(1, hours)}시간 남음`;
+}
+
 function App() {
   const [locale, setLocale] = useState<Locale>(readInitialLocale);
   const [category, setCategory] = useState<GameCategory>("gomoku");
   const [mode, setMode] = useState<MatchMode>("casual");
+  const [selectedRankSeasonIds, setSelectedRankSeasonIds] = useState<Partial<Record<GameCategory, string>>>({});
   const [profileId, setProfileId] = useState<string | null>(null);
   const [messageTarget, setMessageTarget] = useState<SocialTarget | null>(null);
   const [mailboxOpen, setMailboxOpen] = useState(false);
@@ -994,18 +1030,38 @@ function App() {
   }, []);
 
   const serverSnapshot = online.rankings?.[category] ?? null;
+  const rankSeasons = serverSnapshot?.seasons?.length
+    ? serverSnapshot.seasons
+    : serverSnapshot?.season
+      ? [serverSnapshot.season]
+      : [];
+  const selectedRankSeasonId = getSelectedSeasonId(rankSeasons, selectedRankSeasonIds[category]);
+  const selectedSeasonSnapshot =
+    selectedRankSeasonId && serverSnapshot?.seasonRankings?.[selectedRankSeasonId]
+      ? serverSnapshot.seasonRankings[selectedRankSeasonId]
+      : serverSnapshot;
+  const selectedSeason = selectedSeasonSnapshot?.season ?? serverSnapshot?.season ?? null;
+  const selectedSeasonCurrent = selectedRankSeasonId
+    ? serverSnapshot?.currentBySeason?.[selectedRankSeasonId] ?? serverSnapshot?.current ?? null
+    : serverSnapshot?.current ?? null;
   const leaderboard = useMemo(
     () =>
-      serverSnapshot
-        ? serverSnapshot.leaderboard.map((entry) => toLeaderboardEntry(entry, entry.id === serverSnapshot.current.id))
+      selectedSeasonSnapshot && selectedSeasonCurrent
+        ? selectedSeasonSnapshot.leaderboard.map((entry) => toLeaderboardEntry(entry, entry.id === selectedSeasonCurrent.id))
         : [],
-    [serverSnapshot],
+    [selectedSeasonCurrent, selectedSeasonSnapshot],
   );
+  const selectedCurrentEntry = selectedSeasonCurrent ? toLeaderboardEntry(selectedSeasonCurrent, true) : null;
   const currentEntry = serverSnapshot
     ? !serverSnapshot.leaderboard.some((entry) => entry.id === serverSnapshot.current.id)
       ? toLeaderboardEntry(serverSnapshot.current, true)
-      : leaderboard.find((entry) => entry.isCurrent) ?? toLeaderboardEntry(serverSnapshot.current, true)
+      : toLeaderboardEntry(serverSnapshot.current, true)
     : makeGuestEntry(online.playerName);
+  const leaderboardCurrentEntry = selectedCurrentEntry
+    ? !leaderboard.some((entry) => entry.id === selectedCurrentEntry.id)
+      ? selectedCurrentEntry
+      : leaderboard.find((entry) => entry.isCurrent) ?? selectedCurrentEntry
+    : currentEntry;
   const currentRecord = {
     rp: currentEntry.rp,
     wins: currentEntry.wins,
@@ -1013,8 +1069,8 @@ function App() {
     losses: currentEntry.losses,
     winStreak: currentEntry.winStreak ?? 0,
   };
-  const cutlines = serverSnapshot?.cutlines ?? getDefaultCutlines();
-  const distribution = serverSnapshot?.distribution ?? getEmptyDistribution();
+  const cutlines = selectedSeasonSnapshot?.cutlines ?? getDefaultCutlines();
+  const distribution = selectedSeasonSnapshot?.distribution ?? getEmptyDistribution();
   const currentTier = currentEntry.tier;
   const rankTarget = getRankTarget(currentEntry, locale);
   const progress = getTierProgress(currentEntry);
@@ -1437,10 +1493,17 @@ function App() {
                   <LeaderboardPanel
                     category={category}
                     leaderboard={leaderboard}
-                    currentTier={currentTier}
+                    currentTier={leaderboardCurrentEntry.tier}
                     cutlines={cutlines}
                     distribution={distribution}
                     hasServerRanking={Boolean(serverSnapshot)}
+                    seasons={rankSeasons}
+                    selectedSeasonId={selectedRankSeasonId}
+                    selectedSeason={selectedSeason}
+                    currentEntry={leaderboardCurrentEntry}
+                    onSeasonChange={(seasonId) =>
+                      setSelectedRankSeasonIds((current) => ({ ...current, [category]: seasonId }))
+                    }
                     onOpenProfile={openProfile}
                   />
                 )}
@@ -3325,8 +3388,13 @@ function ProfileDetailPage({
   const [error, setError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [recordScope, setRecordScope] = useState<ProfileRecordScope>("total");
+  const [selectedProfileSeasonId, setSelectedProfileSeasonId] = useState<string | null>(null);
   const selectedRecords = profile ? getProfileRecordSummary(profile, recordScope) : null;
   const selectedRecordLabel = getProfileRecordScopeLabel(recordScope, locale);
+  const profileSeasons = profile?.rankSeasons?.length
+    ? profile.rankSeasons
+    : online.rankings?.gomoku?.seasons ?? [];
+  const activeProfileSeasonId = getSelectedSeasonId(profileSeasons, selectedProfileSeasonId);
 
   useEffect(() => {
     let cancelled = false;
@@ -3334,6 +3402,7 @@ function ProfileDetailPage({
     setError(null);
     setActionMessage(null);
     setRecordScope("total");
+    setSelectedProfileSeasonId(null);
     online
       .loadProfile(profileId)
       .then((nextProfile) => {
@@ -3497,6 +3566,26 @@ function ProfileDetailPage({
                   </button>
                 ))}
               </div>
+              {profileSeasons.length > 0 && (
+                <div className="profile-season-toolbar">
+                  <label>
+                    <span>{text.leaderboard.season}</span>
+                    <select
+                      value={activeProfileSeasonId ?? profileSeasons[0]?.id ?? ""}
+                      onChange={(event) => setSelectedProfileSeasonId(event.target.value)}
+                    >
+                      {profileSeasons.map((season) => (
+                        <option value={season.id} key={season.id}>
+                          {formatSeasonOption(season, locale)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {profileSeasons.find((season) => season.id === activeProfileSeasonId) && (
+                    <em>{formatSeasonRemaining(profileSeasons.find((season) => season.id === activeProfileSeasonId)!, Date.now(), locale)}</em>
+                  )}
+                </div>
+              )}
 
               <div className="profile-total-summary">
                 <div className="profile-total-lp">
@@ -3520,8 +3609,14 @@ function ProfileDetailPage({
 
           <div className="profile-rank-grid">
             {GAME_CATEGORIES.map((profileCategory) => {
-              const rank = profile.ranks[profileCategory];
-              const categoryRecord = selectedRecords?.categories[profileCategory] ?? getRecordStatsFromRank(rank);
+              const rank =
+                activeProfileSeasonId && profile.rankHistory?.[profileCategory]?.[activeProfileSeasonId]
+                  ? profile.rankHistory[profileCategory][activeProfileSeasonId]
+                  : profile.ranks[profileCategory];
+              const categoryRecord =
+                recordScope === "ranked"
+                  ? getRecordStatsFromRank(rank)
+                  : selectedRecords?.categories[profileCategory] ?? getRecordStatsFromRank(rank);
               const categoryLabel = getCategoryLabel(profileCategory, locale);
               return (
                 <div
@@ -4692,6 +4787,11 @@ function LeaderboardPanel({
   cutlines,
   distribution,
   hasServerRanking,
+  seasons,
+  selectedSeasonId,
+  selectedSeason,
+  currentEntry,
+  onSeasonChange,
   onOpenProfile,
 }: {
   category: GameCategory;
@@ -4700,10 +4800,27 @@ function LeaderboardPanel({
   cutlines: Cutline[];
   distribution: DistributionRow[];
   hasServerRanking: boolean;
+  seasons: RankSeason[];
+  selectedSeasonId: string | null;
+  selectedSeason: RankSeason | null;
+  currentEntry: LeaderboardEntry;
+  onSeasonChange: (seasonId: string) => void;
   onOpenProfile: (profileId: string) => void;
 }) {
   const locale = useLocale();
   const text = useUiText();
+  const [now, setNow] = useState(() => Date.now());
+  const visibleLeaderboard = leaderboard.some((entry) => entry.id === currentEntry.id)
+    ? leaderboard
+    : currentEntry.id !== "guest"
+      ? [...leaderboard, currentEntry].sort((a, b) => a.rank - b.rank)
+      : leaderboard;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   return (
     <section className="leaderboard-panel">
       <div className="leaderboard-title">
@@ -4713,9 +4830,26 @@ function LeaderboardPanel({
         </div>
         <span className="live-pill" aria-label={text.leaderboard.liveLabel} title={text.leaderboard.liveLabel} />
       </div>
+      {seasons.length > 0 && (
+        <div className="season-toolbar">
+          <label>
+            <span>{text.leaderboard.season}</span>
+            <select value={selectedSeasonId ?? seasons[0]?.id ?? ""} onChange={(event) => onSeasonChange(event.target.value)}>
+              {seasons.map((season) => (
+                <option value={season.id} key={season.id}>
+                  {formatSeasonOption(season, locale)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {selectedSeason && (
+            <em>{formatSeasonRemaining(selectedSeason, now, locale)}</em>
+          )}
+        </div>
+      )}
       {hasServerRanking ? (
         <div className="leaderboard-list">
-          {leaderboard.slice(0, 100).map((entry) => (
+          {visibleLeaderboard.slice(0, 101).map((entry) => (
             <button
               className={`leaderboard-row ${entry.isCurrent ? "current" : ""}`}
               key={entry.id}

@@ -86,6 +86,18 @@ export type RankSeason = {
   seasonNumber?: number;
   label: string;
   nextResetAt: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  archivedAt?: string | null;
+  current?: boolean;
+};
+
+export type SeasonRankingSnapshot = {
+  season?: RankSeason;
+  leaderboard: ServerLeaderboardEntry[];
+  cutlines: Cutline[];
+  distribution: DistributionRow[];
+  pointLabel: string;
 };
 
 export type PlacementSummary = {
@@ -106,6 +118,9 @@ export type PlacementSummary = {
 
 export type RankingSnapshot = {
   season?: RankSeason;
+  seasons?: RankSeason[];
+  seasonRankings?: Record<string, SeasonRankingSnapshot>;
+  currentBySeason?: Record<string, ServerLeaderboardEntry>;
   leaderboard: ServerLeaderboardEntry[];
   current: ServerLeaderboardEntry;
   cutlines: Cutline[];
@@ -206,7 +221,9 @@ export type PublicProfile = {
   nickname: string;
   authProviders: AuthProviderId[];
   joinedAt: string;
+  rankSeasons?: RankSeason[];
   ranks: Record<GameCategory, PublicRank>;
+  rankHistory?: Record<GameCategory, Record<string, PublicRank>>;
   records?: Record<ProfileRecordScope, ProfileRecordSummary>;
   totals: {
     lp: number;

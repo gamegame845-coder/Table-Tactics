@@ -57,6 +57,7 @@ export async function createStore({ dataDir, rankingPath }) {
   }
 
   await rotateRankSeasonIfNeeded();
+  await ensureActiveUserRankRecords();
   scheduleRankSeasonRotation();
 
   async function persistJson() {
@@ -449,6 +450,31 @@ export async function createStore({ dataDir, rankingPath }) {
     for (const category of CATEGORIES) {
       await ensureRankRecord(userId, category, nickname);
     }
+  }
+
+  async function ensureActiveUserRankRecords() {
+    let changed = false;
+    for (const user of Object.values(data.users)) {
+      if (user?.status !== "active") {
+        continue;
+      }
+      for (const category of CATEGORIES) {
+        data.players[category] ??= {};
+        const before = data.players[category][user.id];
+        const previousSeasonId = before?.seasonId ?? null;
+        const previousName = before?.name ?? null;
+        const record = await ensureRankRecord(user.id, category, user.nickname);
+        const recordChanged = !before || previousSeasonId !== record.seasonId || previousName !== user.nickname;
+        changed = changed || recordChanged;
+        if (pool && recordChanged) {
+          await saveRankRecord(category, record);
+        }
+      }
+    }
+    if (!pool && changed) {
+      await persistJson();
+    }
+    return changed;
   }
 
   async function createInitialRankRecord(userId, category, nickname) {
@@ -1136,6 +1162,7 @@ export async function createStore({ dataDir, rankingPath }) {
     if (!data.rankSeason) {
       data.rankSeason = currentSeason;
       stampRankRecordsWithSeason(data.players, currentSeason);
+      await ensureActiveUserRankRecords();
       if (!pool) {
         await persistJson();
       }
@@ -1144,6 +1171,7 @@ export async function createStore({ dataDir, rankingPath }) {
 
     if (data.rankSeason === currentSeason) {
       stampRankRecordsWithSeason(data.players, currentSeason);
+      await ensureActiveUserRankRecords();
       return false;
     }
 
@@ -1157,6 +1185,7 @@ export async function createStore({ dataDir, rankingPath }) {
 
     data.players = createEmptyPlayers();
     data.rankSeason = currentSeason;
+    await ensureActiveUserRankRecords();
 
     if (!pool) {
       await persistJson();
@@ -1168,13 +1197,27 @@ export async function createStore({ dataDir, rankingPath }) {
   function getRankSeason() {
     const id = data.rankSeason ?? getCurrentRankSeasonId();
     const baseId = data.rankSeasonBase ?? id;
-    const seasonNumber = getRankSeasonNumber(baseId, id);
-    return {
-      id,
-      seasonNumber,
-      label: formatRankSeasonLabel(id, baseId),
+    return makeRankSeasonMeta(id, baseId, {
       nextResetAt: getNextRankSeasonStart().toISOString(),
-    };
+      current: true,
+    });
+  }
+
+  function getRankSeasons() {
+    const current = getRankSeason();
+    const archived = Object.values(data.rankSeasonArchive ?? {})
+      .filter((season) => season?.seasonId && season.seasonId !== current.id)
+      .map((season) => makeArchivedRankSeason(season, data.rankSeasonBase ?? current.id))
+      .sort((a, b) => String(b.id).localeCompare(String(a.id)));
+    return [current, ...archived];
+  }
+
+  function getRankSeasonPlayers(seasonId) {
+    const currentSeason = getRankSeason();
+    if (!seasonId || seasonId === currentSeason.id) {
+      return data.players;
+    }
+    return data.rankSeasonArchive?.[seasonId]?.players ?? createEmptyPlayers();
   }
 
   function scheduleRankSeasonRotation() {
@@ -1267,6 +1310,8 @@ export async function createStore({ dataDir, rankingPath }) {
     recordMatch,
     rotateRankSeasonIfNeeded,
     getRankSeason,
+    getRankSeasons,
+    getRankSeasonPlayers,
     createReport,
     getReports,
     getReportSummary,
@@ -1327,6 +1372,37 @@ function getRankSeasonNumber(baseSeasonId, seasonId) {
 
 function formatRankSeasonLabel(seasonId, baseSeasonId = seasonId) {
   return `Season ${getRankSeasonNumber(baseSeasonId, seasonId)}`;
+}
+
+function makeRankSeasonMeta(seasonId, baseSeasonId = seasonId, extras = {}) {
+  return {
+    id: seasonId,
+    seasonNumber: getRankSeasonNumber(baseSeasonId, seasonId),
+    label: formatRankSeasonLabel(seasonId, baseSeasonId),
+    startsAt: getRankSeasonStart(seasonId)?.toISOString?.() ?? null,
+    endsAt: getNextRankSeasonStart(getRankSeasonStart(seasonId) ?? new Date()).toISOString(),
+    nextResetAt: getNextRankSeasonStart().toISOString(),
+    current: seasonId === getCurrentRankSeasonId(),
+    ...extras,
+  };
+}
+
+function makeArchivedRankSeason(season, baseSeasonId) {
+  const meta = makeRankSeasonMeta(season.seasonId, baseSeasonId);
+  return makeRankSeasonMeta(season.seasonId, baseSeasonId, {
+    label: season.label ?? formatRankSeasonLabel(season.seasonId, baseSeasonId),
+    archivedAt: season.archivedAt ?? null,
+    nextResetAt: meta.endsAt,
+    current: false,
+  });
+}
+
+function getRankSeasonStart(seasonId) {
+  const parsed = parseRankSeasonId(seasonId);
+  if (!parsed) {
+    return null;
+  }
+  return new Date(Date.UTC(parsed.year, parsed.month - 1, 1, 0, 0, 0, 0) - KOREA_TIME_OFFSET_MS);
 }
 
 function getPlacementBaseLp(previousLp) {
@@ -1580,6 +1656,16 @@ async function initPostgres(pool) {
       losses integer not null default 0,
       win_streak integer not null default 0,
       loss_streak integer not null default 0,
+      placement_games integer not null default 0,
+      placement_wins integer not null default 0,
+      placement_draws integer not null default 0,
+      placement_losses integer not null default 0,
+      placement_move_score integer not null default 0,
+      placement_opponent_score integer not null default 0,
+      placement_total_moves integer not null default 0,
+      placement_complete boolean not null default false,
+      placement_base_lp integer not null default 0,
+      placement_previous_lp integer not null default 0,
       created_at timestamptz not null,
       updated_at timestamptz not null,
       archived_at timestamptz not null default now(),
@@ -1709,6 +1795,16 @@ async function initPostgres(pool) {
   await pool.query(`alter table rank_records add column if not exists placement_complete boolean not null default false`);
   await pool.query(`alter table rank_records add column if not exists placement_base_lp integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists placement_previous_lp integer not null default 0`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_games integer not null default 0`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_wins integer not null default 0`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_draws integer not null default 0`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_losses integer not null default 0`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_move_score integer not null default 0`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_opponent_score integer not null default 0`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_total_moves integer not null default 0`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_complete boolean not null default false`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_base_lp integer not null default 0`);
+  await pool.query(`alter table rank_record_snapshots add column if not exists placement_previous_lp integer not null default 0`);
   await migratePostgresRankPlacementRecords(pool);
   try {
     await pool.query(`
@@ -1852,8 +1948,14 @@ async function archivePostgresRankSeason(pool, previousSeason, currentSeason, ar
   try {
     await pool.query(
       `insert into rank_record_snapshots
-         (season_id, user_id, category, lp, wins, draws, losses, win_streak, loss_streak, created_at, updated_at, archived_at)
-       select coalesce(season_id, $1), user_id, category, lp, wins, draws, losses, win_streak, loss_streak, created_at, updated_at, $2::timestamptz
+         (season_id, user_id, category, lp, wins, draws, losses, win_streak, loss_streak,
+          placement_games, placement_wins, placement_draws, placement_losses, placement_move_score,
+          placement_opponent_score, placement_total_moves, placement_complete, placement_base_lp,
+          placement_previous_lp, created_at, updated_at, archived_at)
+       select coalesce(season_id, $1), user_id, category, lp, wins, draws, losses, win_streak, loss_streak,
+              placement_games, placement_wins, placement_draws, placement_losses, placement_move_score,
+              placement_opponent_score, placement_total_moves, placement_complete, placement_base_lp,
+              placement_previous_lp, created_at, updated_at, $2::timestamptz
        from rank_records
        on conflict (season_id, user_id, category) do update set
          lp = excluded.lp,
@@ -1862,6 +1964,16 @@ async function archivePostgresRankSeason(pool, previousSeason, currentSeason, ar
          losses = excluded.losses,
          win_streak = excluded.win_streak,
          loss_streak = excluded.loss_streak,
+         placement_games = excluded.placement_games,
+         placement_wins = excluded.placement_wins,
+         placement_draws = excluded.placement_draws,
+         placement_losses = excluded.placement_losses,
+         placement_move_score = excluded.placement_move_score,
+         placement_opponent_score = excluded.placement_opponent_score,
+         placement_total_moves = excluded.placement_total_moves,
+         placement_complete = excluded.placement_complete,
+         placement_base_lp = excluded.placement_base_lp,
+         placement_previous_lp = excluded.placement_previous_lp,
          updated_at = excluded.updated_at,
          archived_at = excluded.archived_at`,
       [previousSeason, archivedAt],
@@ -1958,6 +2070,47 @@ async function loadPostgresData(pool, data) {
     };
     normalizeRankPlacementFields(record);
     data.players[row.category][row.user_id] = record;
+  }
+
+  const snapshots = await pool.query(`select * from rank_record_snapshots order by season_id desc, category asc`);
+  for (const row of snapshots.rows) {
+    const user = data.users[row.user_id];
+    const seasonId = row.season_id;
+    if (!seasonId) {
+      continue;
+    }
+    data.rankSeasonArchive[seasonId] ??= {
+      seasonId,
+      label: formatRankSeasonLabel(seasonId, data.rankSeasonBase ?? seasonId),
+      archivedAt: row.archived_at?.toISOString?.() ?? row.archived_at ?? null,
+      players: createEmptyPlayers(),
+    };
+    const record = {
+      id: row.user_id,
+      name: user?.nickname ?? "Player",
+      lp: row.lp,
+      wins: row.wins,
+      draws: row.draws,
+      losses: row.losses,
+      winStreak: row.win_streak ?? 0,
+      lossStreak: row.loss_streak ?? 0,
+      placementGames: row.placement_games ?? 0,
+      placementWins: row.placement_wins ?? 0,
+      placementDraws: row.placement_draws ?? 0,
+      placementLosses: row.placement_losses ?? 0,
+      placementMoveScore: row.placement_move_score ?? 0,
+      placementOpponentScore: row.placement_opponent_score ?? 0,
+      placementTotalMoves: row.placement_total_moves ?? 0,
+      placementComplete: row.placement_complete ?? false,
+      placementBaseLp: row.placement_base_lp ?? 0,
+      placementPreviousLp: row.placement_previous_lp ?? 0,
+      seasonId,
+      createdAt: row.created_at?.toISOString?.() ?? row.created_at,
+      updatedAt: row.updated_at?.toISOString?.() ?? row.updated_at,
+    };
+    normalizeRankPlacementFields(record);
+    data.rankSeasonArchive[seasonId].players[row.category] ??= {};
+    data.rankSeasonArchive[seasonId].players[row.category][row.user_id] = record;
   }
 
   const matches = await pool.query(`select * from matches`);

@@ -110,6 +110,40 @@ test("admin nickname reset scrubs public nickname surfaces and requires setup", 
   });
 });
 
+test("rank season rotation archives old ladder and keeps active users listed", async () => {
+  await withStore(async (store) => {
+    const first = await store.upsertOAuthUser({
+      provider: "test",
+      providerUserId: "first",
+      nickname: "Seasonal",
+    });
+    const second = await store.upsertOAuthUser({
+      provider: "test",
+      providerUserId: "second",
+      nickname: "Listed",
+    });
+    const oldSeason = "2000-01";
+    store.data.rankSeasonBase = oldSeason;
+    store.data.rankSeason = oldSeason;
+    store.data.players.gomoku[first.id].seasonId = oldSeason;
+    store.data.players.gomoku[first.id].lp = 420;
+    store.data.players.gomoku[first.id].wins = 7;
+    store.data.players.gomoku[first.id].placementGames = 6;
+    store.data.players.gomoku[first.id].placementComplete = true;
+
+    const rotated = await store.rotateRankSeasonIfNeeded();
+
+    assert.equal(rotated, true);
+    assert.ok(store.data.rankSeasonArchive[oldSeason]);
+    assert.equal(store.getRankSeasonPlayers(oldSeason).gomoku[first.id].lp, 420);
+    assert.ok(store.data.players.gomoku[first.id]);
+    assert.ok(store.data.players.gomoku[second.id]);
+    assert.notEqual(store.data.players.gomoku[first.id].seasonId, oldSeason);
+    assert.equal(store.data.players.gomoku[first.id].placementComplete, false);
+    assert.ok(store.getRankSeasons().some((season) => season.id === oldSeason));
+  });
+});
+
 test("summarizes reports with nicknames and match context", async () => {
   await withStore(async (store) => {
     const reporter = await store.upsertOAuthUser({

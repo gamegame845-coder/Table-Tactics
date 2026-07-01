@@ -1560,7 +1560,14 @@ function getEquippedEmotes(equipped) {
 }
 
 function buildPublicProfile(user, { compact, viewerId = null }) {
+  const seasons = store.getRankSeasons();
   const ranks = Object.fromEntries(GAME_CATEGORIES.map((category) => [category, getPublicRank(category, user.id)]));
+  const rankHistory = Object.fromEntries(
+    GAME_CATEGORIES.map((category) => [
+      category,
+      Object.fromEntries(seasons.map((season) => [season.id, getPublicRank(category, user.id, season.id)])),
+    ]),
+  );
   const records = getProfileRecords(user.id, ranks);
   const economy = store.getEconomyState(user.id);
   const totals = {
@@ -1575,7 +1582,9 @@ function buildPublicProfile(user, { compact, viewerId = null }) {
     id: user.id,
     nickname: user.nickname,
     joinedAt: user.createdAt,
+    rankSeasons: seasons,
     ranks,
+    rankHistory,
     records,
     totals,
     primaryTier: getPrimaryTier(ranks),
@@ -1699,8 +1708,10 @@ function buildRelationship(viewerId, targetUserId) {
   };
 }
 
-function getPublicRank(category, userId) {
-  const entry = getLeaderboardEntryBase(category, userId);
+function getPublicRank(category, userId, seasonId = null) {
+  const entry = seasonId && seasonId !== store.getRankSeason().id
+    ? getSeasonLeaderboardEntry(category, userId, seasonId, EMPTY_ONLINE_USER_IDS)
+    : getLeaderboardEntryBase(category, userId);
   return {
     category,
     rank: entry.rank,
@@ -3597,16 +3608,40 @@ function createRankingSnapshotContext(onlineUserIds = getOnlineUserIds()) {
 function getRankingSnapshot(category, playerId, onlineUserIds = getOnlineUserIds(), sharedSnapshot = null) {
   const base = sharedSnapshot ?? getSharedRankingSnapshot(category, onlineUserIds);
   const current = getLeaderboardEntry(category, playerId, onlineUserIds);
+  const currentBySeason = Object.fromEntries(
+    (base.seasons ?? [store.getRankSeason()]).map((season) => [
+      season.id,
+      getSeasonLeaderboardEntry(category, playerId, season.id, onlineUserIds),
+    ]),
+  );
   return {
     ...base,
     current,
+    currentBySeason,
   };
 }
 
 function getSharedRankingSnapshot(category, onlineUserIds = getOnlineUserIds()) {
+  const seasons = store.getRankSeasons();
   const leaderboardData = getLeaderboardData(category);
+  const seasonRankings = Object.fromEntries(
+    seasons.map((season) => [season.id, getSharedSeasonRankingSnapshot(category, season, onlineUserIds)]),
+  );
   return {
     season: store.getRankSeason(),
+    seasons,
+    seasonRankings,
+    leaderboard: leaderboardData.top100.map((entry) => withOnlineStatus(entry, onlineUserIds)),
+    cutlines: leaderboardData.cutlines,
+    distribution: leaderboardData.distribution,
+    pointLabel: POINT_LABEL,
+  };
+}
+
+function getSharedSeasonRankingSnapshot(category, season, onlineUserIds = getOnlineUserIds()) {
+  const leaderboardData = getSeasonLeaderboardData(category, season.id);
+  return {
+    season,
     leaderboard: leaderboardData.top100.map((entry) => withOnlineStatus(entry, onlineUserIds)),
     cutlines: leaderboardData.cutlines,
     distribution: leaderboardData.distribution,
@@ -3979,7 +4014,23 @@ function getLeaderboardData(category) {
     return cached;
   }
 
-  const humans = Object.values(data.players[category] ?? {});
+  const leaderboardData = buildLeaderboardData(category, data.players[category] ?? {}, seasonId);
+  leaderboardData.version = leaderboardCacheVersion;
+  leaderboardCache.set(category, leaderboardData);
+  return leaderboardData;
+}
+
+function getSeasonLeaderboardData(category, seasonId) {
+  const currentSeasonId = store.getRankSeason().id;
+  if (!seasonId || seasonId === currentSeasonId) {
+    return getLeaderboardData(category);
+  }
+  const seasonPlayers = store.getRankSeasonPlayers(seasonId);
+  return buildLeaderboardData(category, seasonPlayers?.[category] ?? {}, seasonId);
+}
+
+function buildLeaderboardData(category, records, seasonId) {
+  const humans = Object.values(records ?? {}).filter((entry) => data.users[entry.id]?.status === "active");
   const rows = humans
     .map((entry) => ({
       id: entry.id,
@@ -4012,7 +4063,7 @@ function getLeaderboardData(category) {
     rank: index + 1,
     tier: getDisplayTier(entry, index + 1),
   }));
-  const leaderboardData = {
+  return {
     version: leaderboardCacheVersion,
     seasonId,
     rows: rankedRows,
@@ -4021,8 +4072,6 @@ function getLeaderboardData(category) {
     cutlines: getCutlines(rankedRows),
     distribution: getDistribution(rankedRows),
   };
-  leaderboardCache.set(category, leaderboardData);
-  return leaderboardData;
 }
 
 function getLeaderboardEntryBase(category, playerId) {
@@ -4032,6 +4081,12 @@ function getLeaderboardEntryBase(category, playerId) {
 
 function getLeaderboardEntry(category, playerId, onlineUserIds = getOnlineUserIds()) {
   const entry = getLeaderboardEntryBase(category, playerId);
+  return withOnlineStatus(entry, onlineUserIds);
+}
+
+function getSeasonLeaderboardEntry(category, playerId, seasonId, onlineUserIds = getOnlineUserIds()) {
+  const leaderboardData = getSeasonLeaderboardData(category, seasonId);
+  const entry = leaderboardData.byId.get(playerId) ?? makeUnrankedSeasonEntry(category, playerId, seasonId, onlineUserIds);
   return withOnlineStatus(entry, onlineUserIds);
 }
 
@@ -4048,8 +4103,13 @@ function withOnlineStatus(entry, onlineUserIds = getOnlineUserIds()) {
 }
 
 function makeUnrankedCurrent(category, playerId, onlineUserIds = getOnlineUserIds()) {
+  return makeUnrankedSeasonEntry(category, playerId, store.getRankSeason().id, onlineUserIds);
+}
+
+function makeUnrankedSeasonEntry(category, playerId, seasonId, onlineUserIds = getOnlineUserIds()) {
   const user = data.users[playerId];
-  const record = data.players[category]?.[playerId] ?? {
+  const seasonPlayers = store.getRankSeasonPlayers(seasonId);
+  const record = seasonPlayers?.[category]?.[playerId] ?? {
     id: playerId,
     name: user?.nickname ?? "You",
     lp: 0,
@@ -4060,7 +4120,7 @@ function makeUnrankedCurrent(category, playerId, onlineUserIds = getOnlineUserId
     lossStreak: 0,
   };
   const placement = getPlacementSummary(record);
-  const rank = getLeaderboardData(category).rows.length + 1;
+  const rank = getSeasonLeaderboardData(category, seasonId).rows.length + 1;
   return {
     ...record,
     rank,
