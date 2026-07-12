@@ -343,7 +343,9 @@ export type OnlineRoom = {
   yourColor: PlayerColor | null;
   turn: PlayerColor | null;
   turnExpiresAt?: string | null;
-  players: Record<PlayerColor, { id: string; name: string } | null>;
+  players: Record<PlayerColor, { id: string; name: string; cosmetics: EquippedCosmetics } | null>;
+  boardSkin?: string;
+  boardOwnerColor?: PlayerColor | null;
   board?: Stone[][];
   moves?: GomokuMove[];
   baduk?: BadukRoomState;

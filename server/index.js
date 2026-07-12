@@ -16,6 +16,7 @@ import {
   SHOP_ITEM_BY_ID,
   SHOP_ITEMS,
 } from "./shop-catalog.js";
+import { DEFAULT_EQUIPPED_COSMETICS } from "./store-defaults.js";
 import {
   CHALLENGER_LIMIT,
   GRANDMASTER_LIMIT,
@@ -2348,6 +2349,11 @@ function createRoom(category, mode, a, b) {
   const swap = randomInt(2) === 1;
   const first = swap ? b : a;
   const second = swap ? a : b;
+  const playerCosmetics = {
+    [firstColor]: getEquippedCosmeticsSnapshot(first.id),
+    [secondColor]: getEquippedCosmeticsSnapshot(second.id),
+  };
+  const boardOwnerColor = randomInt(2) === 0 ? firstColor : secondColor;
 
   const room = {
     id,
@@ -2361,6 +2367,9 @@ function createRoom(category, mode, a, b) {
       [first.id]: firstColor,
       [second.id]: secondColor,
     },
+    playerCosmetics,
+    boardSkin: playerCosmetics[boardOwnerColor].boardSkin,
+    boardOwnerColor,
     turn: firstColor,
     board: createEmptyBoard(category === "baduk" ? BADUK_BOARD_SIZE : BOARD_SIZE),
     moves: [],
@@ -2870,9 +2879,11 @@ function serializeRoom(room, yourColor, role = "player") {
     turn: room.turn,
     turnExpiresAt: room.turnExpiresAt,
     players: {
-      black: serializePlayer(room.players.black),
-      white: serializePlayer(room.players.white),
+      black: serializePlayer(room.players.black, room.playerCosmetics?.black),
+      white: serializePlayer(room.players.white, room.playerCosmetics?.white),
     },
+    boardSkin: room.boardSkin ?? DEFAULT_EQUIPPED_COSMETICS.boardSkin,
+    boardOwnerColor: room.boardOwnerColor ?? null,
     board: room.category === "gomoku" || room.category === "baduk" ? room.board : undefined,
     moves: room.category === "gomoku" || room.category === "baduk" ? room.moves : undefined,
     baduk: room.category === "baduk" ? serializeBadukState(room) : undefined,
@@ -2889,8 +2900,28 @@ function serializeRoom(room, yourColor, role = "player") {
   };
 }
 
-function serializePlayer(client) {
-  return client ? { id: client.id, name: client.name } : null;
+function serializePlayer(client, cosmetics) {
+  return client
+    ? {
+        id: client.id,
+        name: client.name,
+        cosmetics: normalizeEquippedCosmeticsSnapshot(cosmetics),
+      }
+    : null;
+}
+
+function getEquippedCosmeticsSnapshot(userId) {
+  return normalizeEquippedCosmeticsSnapshot(store.getEconomyState(userId)?.equipped);
+}
+
+function normalizeEquippedCosmeticsSnapshot(value = {}) {
+  return Object.fromEntries(
+    Object.entries(DEFAULT_EQUIPPED_COSMETICS).map(([slot, defaultItemId]) => {
+      const candidate = typeof value?.[slot] === "string" ? value[slot] : defaultItemId;
+      const catalogItem = SHOP_ITEM_BY_ID.get(candidate);
+      return [slot, catalogItem?.type === "cosmetic" && catalogItem.slot === slot ? candidate : defaultItemId];
+    }),
+  );
 }
 
 function getRoomSpectators(room) {

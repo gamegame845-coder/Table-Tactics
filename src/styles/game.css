@@ -233,7 +233,9 @@
 }
 
 .stone-skin-stone-obsidian .gomoku-cell.black .stone-piece,
-.stone-skin-stone-obsidian .baduk-cell.black .stone-piece {
+.stone-skin-stone-obsidian .baduk-cell.black .stone-piece,
+.gomoku-cell.black.stone-skin-stone-obsidian .stone-piece,
+.baduk-cell.black.stone-skin-stone-obsidian .stone-piece {
   background:
     radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.2), transparent 0.42rem),
     radial-gradient(circle at 64% 70%, #030303, #15110f 58%, #000);
@@ -244,21 +246,27 @@
 }
 
 .stone-skin-stone-obsidian .gomoku-cell.white .stone-piece,
-.stone-skin-stone-obsidian .baduk-cell.white .stone-piece {
+.stone-skin-stone-obsidian .baduk-cell.white .stone-piece,
+.gomoku-cell.white.stone-skin-stone-obsidian .stone-piece,
+.baduk-cell.white.stone-skin-stone-obsidian .stone-piece {
   background:
     radial-gradient(circle at 30% 22%, #fffef8, transparent 0.58rem),
     radial-gradient(circle at 65% 74%, #bcae96, #fff3dc 64%, #d7c4a6);
 }
 
 .stone-skin-stone-jade .gomoku-cell.black .stone-piece,
-.stone-skin-stone-jade .baduk-cell.black .stone-piece {
+.stone-skin-stone-jade .baduk-cell.black .stone-piece,
+.gomoku-cell.black.stone-skin-stone-jade .stone-piece,
+.baduk-cell.black.stone-skin-stone-jade .stone-piece {
   background:
     radial-gradient(circle at 30% 22%, rgba(186, 255, 222, 0.18), transparent 0.42rem),
     radial-gradient(circle at 63% 70%, #06120e, #17362b 58%, #020807);
 }
 
 .stone-skin-stone-jade .gomoku-cell.white .stone-piece,
-.stone-skin-stone-jade .baduk-cell.white .stone-piece {
+.stone-skin-stone-jade .baduk-cell.white .stone-piece,
+.gomoku-cell.white.stone-skin-stone-jade .stone-piece,
+.baduk-cell.white.stone-skin-stone-jade .stone-piece {
   background:
     radial-gradient(circle at 30% 22%, #fffef8, transparent 0.58rem),
     radial-gradient(circle at 65% 74%, #aebfaf, #edf8df 64%, #c7d4bd);
@@ -516,28 +524,32 @@
   filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.12));
 }
 
-.piece-skin-piece-marble .chess-piece.white {
+.piece-skin-piece-marble .chess-piece.white,
+.chess-piece.white.piece-skin-piece-marble {
   color: #fff9e9;
   text-shadow:
     0 1px 0 rgba(143, 120, 86, 0.48),
     0 9px 14px rgba(0, 0, 0, 0.3);
 }
 
-.piece-skin-piece-marble .chess-piece.black {
+.piece-skin-piece-marble .chess-piece.black,
+.chess-piece.black.piece-skin-piece-marble {
   color: #3a332a;
   text-shadow:
     0 1px 0 rgba(255, 245, 222, 0.16),
     0 9px 14px rgba(0, 0, 0, 0.26);
 }
 
-.piece-skin-piece-gilded .chess-piece.white {
+.piece-skin-piece-gilded .chess-piece.white,
+.chess-piece.white.piece-skin-piece-gilded {
   color: #fff0bf;
   text-shadow:
     0 0 10px rgba(215, 180, 106, 0.22),
     0 8px 14px rgba(0, 0, 0, 0.34);
 }
 
-.piece-skin-piece-gilded .chess-piece.black {
+.piece-skin-piece-gilded .chess-piece.black,
+.chess-piece.black.piece-skin-piece-gilded {
   color: #17110a;
   text-shadow:
     0 1px 0 rgba(255, 224, 148, 0.24),

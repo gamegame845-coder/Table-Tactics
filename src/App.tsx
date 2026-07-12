@@ -4672,7 +4672,10 @@ function MatchPlayersPanel({ room }: { room: OnlineRoom }) {
         const player = room.players[color];
         const label = room.category === "chess" ? translateKo(locale, color === "black" ? "블랙" : "화이트") : formatPlayerLabel(color, locale);
         return (
-          <div className={`side-player-row ${color}`} key={color}>
+          <div
+            className={["side-player-row", color, getProfileFrameClass(player?.cosmetics.profileFrame)].filter(Boolean).join(" ")}
+            key={color}
+          >
             <span className="side-stone" aria-hidden="true" />
             <div>
               <span>{label}</span>
@@ -5077,8 +5080,16 @@ function GomokuGame({
     isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
   );
   const lastGomokuMove = movesView.at(-1) ?? null;
-  const boardCosmeticClass = getBoardCosmeticClass(online.shop?.equipped.boardSkin);
-  const stoneCosmeticClass = getStoneCosmeticClass(online.shop?.equipped.stoneSkin);
+  const boardCosmeticClass = getBoardCosmeticClass(
+    isOnline ? onlineRoom.boardSkin : online.shop?.equipped.boardSkin,
+  );
+  const localStoneCosmeticClass = getStoneCosmeticClass(online.shop?.equipped.stoneSkin);
+  const blackStoneCosmeticClass = isOnline
+    ? getStoneCosmeticClass(onlineRoom.players.black?.cosmetics.stoneSkin)
+    : "";
+  const whiteStoneCosmeticClass = isOnline
+    ? getStoneCosmeticClass(onlineRoom.players.white?.cosmetics.stoneSkin)
+    : "";
   const previousOnlineMoveCountRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? aiMatch?.id ?? "local-gomoku");
 
@@ -5209,7 +5220,7 @@ function GomokuGame({
   return (
     <div className="game-layout">
       <section className="board-stage" aria-label={locale === "en" ? "Gomoku board" : "오목 보드"}>
-        <div className={["wood-frame", boardCosmeticClass, stoneCosmeticClass].filter(Boolean).join(" ")}>
+        <div className={["wood-frame", boardCosmeticClass, !isOnline ? localStoneCosmeticClass : ""].filter(Boolean).join(" ")}>
           <div className="gomoku-board">
             {boardView.map((rowCells, row) =>
               rowCells.map((stone, col) => {
@@ -5222,6 +5233,7 @@ function GomokuGame({
                       "gomoku-cell",
                       isStarPoint(row, col) ? "star" : "",
                       stone ? `occupied ${stone}` : "",
+                      stone === "black" ? blackStoneCosmeticClass : stone === "white" ? whiteStoneCosmeticClass : "",
                       isForbidden ? "forbidden" : "",
                       isLastMove ? "last-move" : "",
                     ]
@@ -5383,8 +5395,16 @@ function BadukGame({
     isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
   );
   const lastBoardMove = movesView.filter((move) => !move.pass).at(-1) ?? null;
-  const boardCosmeticClass = getBoardCosmeticClass(online.shop?.equipped.boardSkin);
-  const stoneCosmeticClass = getStoneCosmeticClass(online.shop?.equipped.stoneSkin);
+  const boardCosmeticClass = getBoardCosmeticClass(
+    isOnline ? onlineRoom.boardSkin : online.shop?.equipped.boardSkin,
+  );
+  const localStoneCosmeticClass = getStoneCosmeticClass(online.shop?.equipped.stoneSkin);
+  const blackStoneCosmeticClass = isOnline
+    ? getStoneCosmeticClass(onlineRoom.players.black?.cosmetics.stoneSkin)
+    : "";
+  const whiteStoneCosmeticClass = isOnline
+    ? getStoneCosmeticClass(onlineRoom.players.white?.cosmetics.stoneSkin)
+    : "";
   const previousOnlineMoveCountRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? aiMatch?.id ?? "local-baduk");
 
@@ -5504,7 +5524,7 @@ function BadukGame({
   return (
     <div className="game-layout baduk-layout">
       <section className="board-stage" aria-label={locale === "en" ? "Mini Go board" : "바둑 보드"}>
-        <div className={["wood-frame baduk-frame", boardCosmeticClass, stoneCosmeticClass].filter(Boolean).join(" ")}>
+        <div className={["wood-frame baduk-frame", boardCosmeticClass, !isOnline ? localStoneCosmeticClass : ""].filter(Boolean).join(" ")}>
           <div className="baduk-board">
             {boardView.map((rowCells, row) =>
               rowCells.map((stone, col) => {
@@ -5516,6 +5536,7 @@ function BadukGame({
                       "baduk-cell",
                       isBadukStarPoint(row, col) ? "star" : "",
                       stone ? `occupied ${stone}` : "",
+                      stone === "black" ? blackStoneCosmeticClass : stone === "white" ? whiteStoneCosmeticClass : "",
                       isLastMove ? "last-move" : "",
                     ]
                       .filter(Boolean)
@@ -5702,8 +5723,16 @@ function ChessGame({
   const isMyOnlineTurn = isOnline && Boolean(onlinePlayerColor) && onlineRoom.turn === onlinePlayerColor && !resultView;
   const boardPerspective: PlayerColor = isOnline ? onlinePlayerColor ?? "white" : playerSide;
   const isBoardFlipped = boardPerspective === "black";
-  const boardCosmeticClass = getBoardCosmeticClass(online.shop?.equipped.boardSkin);
-  const pieceCosmeticClass = getPieceCosmeticClass(online.shop?.equipped.pieceSkin);
+  const boardCosmeticClass = getBoardCosmeticClass(
+    isOnline ? onlineRoom.boardSkin : online.shop?.equipped.boardSkin,
+  );
+  const localPieceCosmeticClass = getPieceCosmeticClass(online.shop?.equipped.pieceSkin);
+  const blackPieceCosmeticClass = isOnline
+    ? getPieceCosmeticClass(onlineRoom.players.black?.cosmetics.pieceSkin)
+    : "";
+  const whitePieceCosmeticClass = isOnline
+    ? getPieceCosmeticClass(onlineRoom.players.white?.cosmetics.pieceSkin)
+    : "";
   const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
   const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
   const elapsedSeconds = useElapsedMatchSeconds(
@@ -5883,7 +5912,7 @@ function ChessGame({
   return (
     <div className="game-layout chess-layout">
       <section className="board-stage" aria-label={locale === "en" ? "Chess board" : "체스 보드"}>
-        <div className={["wood-frame chess-frame", boardCosmeticClass, pieceCosmeticClass].filter(Boolean).join(" ")}>
+        <div className={["wood-frame chess-frame", boardCosmeticClass, !isOnline ? localPieceCosmeticClass : ""].filter(Boolean).join(" ")}>
           <div className="chess-board">
             {boardMatrix.map((_, rowIndex) =>
               FILES.map((__, colIndex) => {
@@ -5917,7 +5946,15 @@ function ChessGame({
                     aria-label={locale === "en" ? `Chess ${square}` : `체스 ${square}`}
                   >
                     {piece && (
-                      <span className={`chess-piece ${piece.color === "w" ? "white" : "black"}`}>
+                      <span
+                        className={[
+                          "chess-piece",
+                          piece.color === "w" ? "white" : "black",
+                          piece.color === "w" ? whitePieceCosmeticClass : blackPieceCosmeticClass,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                      >
                         {CHESS_GLYPHS[piece.color][piece.type]}
                       </span>
                     )}
@@ -6536,6 +6573,12 @@ function useOnlineClient(locale: Locale): OnlineClient {
           role: message.room.role === "spectator" ? "spectator" : "player",
           createdAt: typeof message.room.createdAt === "string" ? message.room.createdAt : undefined,
           yourColor: message.room.yourColor === "black" || message.room.yourColor === "white" ? message.room.yourColor : null,
+          players: normalizeOnlineRoomPlayers(message.room.players),
+          boardSkin: typeof message.room.boardSkin === "string" ? message.room.boardSkin : DEFAULT_EQUIPPED_COSMETICS.boardSkin,
+          boardOwnerColor:
+            message.room.boardOwnerColor === "black" || message.room.boardOwnerColor === "white"
+              ? message.room.boardOwnerColor
+              : null,
           chat: normalizeChatMessages(message.room?.chat),
           drawOffer: normalizeDrawOffer(message.room?.drawOffer),
           spectators,
@@ -7110,6 +7153,29 @@ function normalizeDrawOffer(value: unknown): DrawOffer | null {
     fromUserId: offer.fromUserId,
     fromName: offer.fromName,
     createdAt: offer.createdAt,
+  };
+}
+
+function normalizeOnlineRoomPlayers(value: unknown): OnlineRoom["players"] {
+  const source = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  return {
+    black: normalizeOnlineRoomPlayer(source.black),
+    white: normalizeOnlineRoomPlayer(source.white),
+  };
+}
+
+function normalizeOnlineRoomPlayer(value: unknown): OnlineRoom["players"][PlayerColor] {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const player = value as { id?: unknown; name?: unknown; cosmetics?: unknown };
+  if (typeof player.id !== "string" || typeof player.name !== "string") {
+    return null;
+  }
+  return {
+    id: player.id,
+    name: player.name,
+    cosmetics: normalizeEquippedCosmetics(player.cosmetics),
   };
 }
 

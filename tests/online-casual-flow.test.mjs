@@ -19,6 +19,7 @@ test("online rooms accept the first legal move for every game category and match
       DATABASE_URL: "",
       REQUIRE_DATABASE: "false",
       DEV_LOAD_TEST_SECRET: SECRET,
+      STARTER_COINS: "5000",
       HOST: "127.0.0.1",
       NODE_ENV: "test",
       PORT: String(port),
@@ -110,6 +111,7 @@ async function playFirstOnlineMove(baseUrl, category, mode) {
         !message.room.result,
       `${category} right room`,
     );
+    assertRoomCosmetics(leftRoom.room, rightRoom.room, left, right);
 
     if (category === "chess") {
       const white = leftRoom.room.yourColor === "white" ? left : right;
@@ -148,8 +150,46 @@ async function playFirstOnlineMove(baseUrl, category, mode) {
   }
 }
 
+function assertRoomCosmetics(leftRoom, rightRoom, left, right) {
+  assert.deepEqual(leftRoom.players, rightRoom.players, "both players must receive the same cosmetic snapshot");
+  assert.equal(leftRoom.boardSkin, rightRoom.boardSkin, "both players must receive the same board skin");
+  assert.ok(leftRoom.boardOwnerColor === "black" || leftRoom.boardOwnerColor === "white");
+  assert.equal(leftRoom.boardOwnerColor, rightRoom.boardOwnerColor);
+  for (const color of ["black", "white"]) {
+    const cosmetics = leftRoom.players[color]?.cosmetics;
+    assert.equal(typeof cosmetics?.boardSkin, "string");
+    assert.equal(typeof cosmetics?.stoneSkin, "string");
+    assert.equal(typeof cosmetics?.pieceSkin, "string");
+    assert.equal(typeof cosmetics?.profileFrame, "string");
+  }
+  const leftPlayer = Object.values(leftRoom.players).find((player) => player?.id === left.user.id);
+  const rightPlayer = Object.values(leftRoom.players).find((player) => player?.id === right.user.id);
+  assert.deepEqual(leftPlayer?.cosmetics, left.expectedCosmetics);
+  assert.deepEqual(rightPlayer?.cosmetics, right.expectedCosmetics);
+  assert.notEqual(leftPlayer?.cosmetics.stoneSkin, rightPlayer?.cosmetics.stoneSkin);
+  assert.notEqual(leftPlayer?.cosmetics.pieceSkin, rightPlayer?.cosmetics.pieceSkin);
+  assert.notEqual(leftPlayer?.cosmetics.profileFrame, rightPlayer?.cosmetics.profileFrame);
+  assert.equal(leftRoom.boardSkin, leftRoom.players[leftRoom.boardOwnerColor].cosmetics.boardSkin);
+}
+
 async function connectClient(baseUrl, label) {
   const session = await createLoadTestSession(baseUrl, label);
+  const expectedCosmetics = label.endsWith("-left")
+    ? {
+        boardSkin: "board_ebony",
+        stoneSkin: "stone_obsidian",
+        pieceSkin: "piece_marble",
+        profileFrame: "frame_laurel",
+        emotePack: "emote_courtesy",
+      }
+    : {
+        boardSkin: "board_marble",
+        stoneSkin: "stone_jade",
+        pieceSkin: "piece_gilded",
+        profileFrame: "frame_midnight",
+        emotePack: "emote_courtesy",
+      };
+  await equipTestCosmetics(baseUrl, session.sessionCookie, expectedCosmetics);
   const ws = new WebSocket(baseUrl.replace("http://", "ws://") + "/ws", {
     headers: { cookie: session.sessionCookie },
   });
@@ -167,7 +207,27 @@ async function connectClient(baseUrl, label) {
     });
     ws.on("error", reject);
   });
-  return { ws, messages };
+  return { ws, messages, user: session.user, expectedCosmetics };
+}
+
+async function equipTestCosmetics(baseUrl, sessionCookie, cosmetics) {
+  for (const itemId of Object.values(cosmetics).filter((itemId) => itemId !== "emote_courtesy")) {
+    await postShopAction(baseUrl, sessionCookie, "/api/shop/purchase", itemId);
+    await postShopAction(baseUrl, sessionCookie, "/api/shop/equip", itemId);
+  }
+}
+
+async function postShopAction(baseUrl, sessionCookie, pathname, itemId) {
+  const response = await fetch(new URL(pathname, baseUrl), {
+    method: "POST",
+    headers: {
+      cookie: sessionCookie,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ itemId }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  assert.equal(response.status, 200, `${pathname} ${itemId}: ${JSON.stringify(payload)}`);
 }
 
 async function createLoadTestSession(baseUrl, label) {
