@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { createSupportStore, initSupportPostgres, loadSupportPostgres } from "./support-store.js";
 import {
   CATEGORIES,
   DEFAULT_DATA,
@@ -21,8 +22,6 @@ export async function createStore({ dataDir, rankingPath }) {
   const DIRECT_MESSAGE_CACHE_LIMIT = readPositiveIntegerEnv("DIRECT_MESSAGE_CACHE_LIMIT", 500);
   const LOBBY_CHAT_RETENTION_LIMIT = readPositiveIntegerEnv("LOBBY_CHAT_RETENTION_LIMIT", 80);
   const STARTER_COINS = readPositiveIntegerEnv("STARTER_COINS", 600);
-  const data = await loadJsonData(dataDir, rankingPath);
-  data.rankPlacementVersion ??= RANK_PLACEMENT_SCHEMA_VERSION;
   const databaseUrl = process.env.DATABASE_URL;
   const requireDatabase = shouldRequireDatabase();
   let pool = null;
@@ -31,6 +30,8 @@ export async function createStore({ dataDir, rankingPath }) {
   if (!databaseUrl && requireDatabase) {
     throw new Error("DATABASE_URL is required in production. Refusing to start with JSON storage.");
   }
+  const data = databaseUrl ? structuredClone(DEFAULT_DATA) : await loadJsonData(dataDir, rankingPath);
+  data.rankPlacementVersion ??= RANK_PLACEMENT_SCHEMA_VERSION;
 
   let rankSeasonTimer = null;
   let identityMutationTail = Promise.resolve();
@@ -76,6 +77,8 @@ export async function createStore({ dataDir, rankingPath }) {
       if (requireDatabase) {
         throw new Error(`Postgres unavailable in production: ${databaseError}`);
       }
+      Object.assign(data, await loadJsonData(dataDir, rankingPath));
+      data.rankPlacementVersion ??= RANK_PLACEMENT_SCHEMA_VERSION;
       console.warn(`Postgres unavailable, falling back to JSON storage: ${databaseError}`);
     }
   }
@@ -83,6 +86,7 @@ export async function createStore({ dataDir, rankingPath }) {
   await rotateRankSeasonIfNeeded();
   await ensureActiveUserRankRecords();
   scheduleRankSeasonRotation();
+  const support = createSupportStore({ data, pool, persistJson, requireActiveUsers });
 
   async function persistJson() {
     if (pool) {
@@ -408,6 +412,9 @@ export async function createStore({ dataDir, rankingPath }) {
         await client.query(`delete from friendships where requester_user_id = $1 or addressee_user_id = $1`, [userId]);
         await client.query(`delete from direct_messages where sender_user_id = $1 or receiver_user_id = $1`, [userId]);
         await client.query(`delete from chat_messages where user_id = $1`, [userId]);
+        await client.query(`delete from support_feedback where user_id = $1`, [userId]);
+        await client.query(`delete from system_notice_reads where user_id = $1`, [userId]);
+        await client.query(`delete from system_notices where target_user_id = $1`, [userId]);
         await client.query("commit");
       } catch (error) {
         await client.query("rollback").catch(() => {});
@@ -444,6 +451,9 @@ export async function createStore({ dataDir, rankingPath }) {
     removeEntries(data.blocks, (value) => value.blockerUserId === userId || value.blockedUserId === userId);
     removeEntries(data.friends, (value) => value.requesterUserId === userId || value.addresseeUserId === userId);
     removeEntries(data.reports, (value) => value.reporterUserId === userId || value.reportedUserId === userId);
+    removeEntries(data.feedback, (value) => value.userId === userId);
+    removeEntries(data.systemNotices, (value) => value.targetUserId === userId);
+    removeEntries(data.noticeReads, (value) => value.userId === userId);
     for (const [field, predicate] of [
       ["directMessages", (message) => message.senderUserId === userId || message.receiverUserId === userId],
       ["lobbyChat", (message) => message.userId === userId],
@@ -506,8 +516,10 @@ export async function createStore({ dataDir, rankingPath }) {
     return changed;
   }
 
-  async function createInitialRankRecord(userId, category, nickname) {
-    const previousRecord = await getPreviousRankRecord(userId, category);
+  async function createInitialRankRecord(userId, category, nickname, options = {}) {
+    const previousRecord = Object.hasOwn(options, "previousRecord")
+      ? options.previousRecord
+      : await getPreviousRankRecord(userId, category);
     const previousLp = clampPlacementNumber(previousRecord?.lp ?? 0, 0, Number.MAX_SAFE_INTEGER);
     const placementBaseLp = getPlacementBaseLp(previousLp);
     const now = new Date().toISOString();
@@ -520,7 +532,7 @@ export async function createStore({ dataDir, rankingPath }) {
       losses: 0,
       winStreak: 0,
       lossStreak: 0,
-      seasonId: data.rankSeason ?? getCurrentRankSeasonId(),
+      seasonId: options.seasonId ?? data.rankSeason ?? getCurrentRankSeasonId(),
       placementGames: 0,
       placementWins: 0,
       placementDraws: 0,
@@ -635,6 +647,17 @@ export async function createStore({ dataDir, rankingPath }) {
         throw error;
       }
     }
+  }
+
+  async function updateRankRecords(category, participants, update) {
+    requireActiveUsers(...participants.map((participant) => participant.id));
+    const records = [];
+    for (const participant of participants) {
+      records.push(await ensureRankRecord(participant.id, category, participant.name));
+    }
+    const nextRecords = update(records);
+    await saveRankRecords(category, nextRecords);
+    return nextRecords;
   }
 
   async function saveRankRecords(category, records) {
@@ -971,7 +994,8 @@ export async function createStore({ dataDir, rankingPath }) {
   }
 
   async function recordMatch(match) {
-    data.matches[match.id] = match;
+    requireActiveUsers(match.blackUserId, match.whiteUserId);
+    if (data.matches[match.id]) return data.matches[match.id];
     if (pool) {
       await pool.query(
         `insert into matches
@@ -990,13 +1014,17 @@ export async function createStore({ dataDir, rankingPath }) {
           match.finishedAt,
         ],
       );
-    } else {
-      await persistJson();
+    }
+    data.matches[match.id] = match;
+    if (!pool) {
+      try { await persistJson(); }
+      catch (error) { delete data.matches[match.id]; throw error; }
     }
     return match;
   }
 
   async function createReport({ reporterUserId, reportedUserId, matchId, reason, detail }) {
+    requireActiveUsers(reporterUserId, reportedUserId);
     if (reporterUserId === reportedUserId) {
       throw makeHttpError(400, "자기 자신은 신고할 수 없습니다.");
     }
@@ -1011,7 +1039,6 @@ export async function createStore({ dataDir, rankingPath }) {
       status: "open",
       createdAt: now,
     };
-    data.reports[report.id] = report;
     if (pool) {
       await pool.query(
         `insert into reports
@@ -1028,8 +1055,11 @@ export async function createStore({ dataDir, rankingPath }) {
           report.createdAt,
         ],
       );
-    } else {
-      await persistJson();
+    }
+    data.reports[report.id] = report;
+    if (!pool) {
+      try { await persistJson(); }
+      catch (error) { delete data.reports[report.id]; throw error; }
     }
     return report;
   }
@@ -1321,18 +1351,41 @@ export async function createStore({ dataDir, rankingPath }) {
 
     const previousSeason = data.rankSeason;
     const archivedAt = new Date().toISOString();
-
-    if (pool) {
-      await archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt);
+    const previousPlayers = data.players;
+    const previousArchive = data.rankSeasonArchive;
+    const nextState = { ...data, rankSeasonArchive: { ...previousArchive } };
+    archiveJsonRankSeason(nextState, previousSeason, archivedAt);
+    const nextPlayers = createEmptyPlayers();
+    for (const user of Object.values(data.users)) {
+      if (user?.status !== "active") continue;
+      for (const category of CATEGORIES) {
+        nextPlayers[category][user.id] = await createInitialRankRecord(user.id, category, user.nickname, {
+          previousRecord: previousPlayers[category]?.[user.id] ?? null,
+          seasonId: currentSeason,
+        });
+      }
     }
-    archiveJsonRankSeason(data, previousSeason, archivedAt);
-
-    data.players = createEmptyPlayers();
+    if (pool) {
+      await archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt, async (client) => {
+        for (const category of CATEGORIES) {
+          for (const record of Object.values(nextPlayers[category])) {
+            await saveRankRecord(category, record, client, { publish: false });
+          }
+        }
+      });
+    }
+    data.players = nextPlayers;
     data.rankSeason = currentSeason;
-    await ensureActiveUserRankRecords();
-
+    data.rankSeasonArchive = nextState.rankSeasonArchive;
     if (!pool) {
-      await persistJson();
+      try {
+        await persistJson();
+      } catch (error) {
+        data.players = previousPlayers;
+        data.rankSeason = previousSeason;
+        data.rankSeasonArchive = previousArchive;
+        throw error;
+      }
     }
 
     return true;
@@ -1364,16 +1417,18 @@ export async function createStore({ dataDir, rankingPath }) {
     return data.rankSeasonArchive?.[seasonId]?.players ?? createEmptyPlayers();
   }
 
-  function scheduleRankSeasonRotation() {
+  function scheduleRankSeasonRotation(retry = false) {
     clearTimeout(rankSeasonTimer);
-    const delay = Math.max(1_000, getNextRankSeasonStart().getTime() - Date.now() + 1_000);
+    const delay = retry ? 30_000 : Math.max(1_000, getNextRankSeasonStart().getTime() - Date.now() + 1_000);
     rankSeasonTimer = setTimeout(() => {
-      rotateRankSeasonIfNeeded()
+      let failed = false;
+      serializeIdentityMutation(rotateRankSeasonIfNeeded)
         .catch((error) => {
+          failed = true;
           const message = error instanceof Error ? error.message : "unknown error";
           console.warn(`Rank season rotation failed: ${message}`);
         })
-        .finally(scheduleRankSeasonRotation);
+        .finally(() => scheduleRankSeasonRotation(failed));
     }, Math.min(delay, MAX_TIMEOUT_MS));
   }
 
@@ -1386,6 +1441,7 @@ export async function createStore({ dataDir, rankingPath }) {
   }
 
   async function createLobbyChatMessage({ userId, nickname, body }) {
+    requireActiveUsers(userId);
     const message = {
       id: `chat-${randomUUID()}`,
       scope: "lobby",
@@ -1395,27 +1451,38 @@ export async function createStore({ dataDir, rankingPath }) {
       body,
       createdAt: new Date().toISOString(),
     };
-    data.lobbyChat.push(message);
-    data.lobbyChat = data.lobbyChat.slice(-LOBBY_CHAT_RETENTION_LIMIT);
-
     if (pool) {
-      await pool.query(
-        `insert into chat_messages (id, scope, room_id, user_id, nickname, body, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7)`,
-        [message.id, message.scope, message.roomId, message.userId, message.nickname, message.body, message.createdAt],
-      );
-      await pool.query(`
-        delete from chat_messages
-        where scope = 'lobby'
-          and id not in (
-            select id from chat_messages
-            where scope = 'lobby'
-            order by created_at desc
-            limit $1
-          )
-      `, [LOBBY_CHAT_RETENTION_LIMIT]);
-    } else {
-      await persistJson();
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query(
+          `insert into chat_messages (id, scope, room_id, user_id, nickname, body, created_at)
+           values ($1, $2, $3, $4, $5, $6, $7)`,
+          [message.id, message.scope, message.roomId, message.userId, message.nickname, message.body, message.createdAt],
+        );
+        await client.query(`
+          delete from chat_messages
+          where scope = 'lobby'
+            and id not in (
+              select id from chat_messages
+              where scope = 'lobby'
+              order by created_at desc
+              limit $1
+            )
+        `, [LOBBY_CHAT_RETENTION_LIMIT]);
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+    const previousMessages = data.lobbyChat;
+    data.lobbyChat = [...previousMessages, message].slice(-LOBBY_CHAT_RETENTION_LIMIT);
+    if (!pool) {
+      try { await persistJson(); }
+      catch (error) { data.lobbyChat = previousMessages; throw error; }
     }
 
     return message;
@@ -1446,10 +1513,11 @@ export async function createStore({ dataDir, rankingPath }) {
     createSession,
     deleteSession,
     getUserBySessionHash,
-    ensureAllRankRecords,
-    ensureRankRecord,
-    saveRankRecord,
+    ensureAllRankRecords: (...args) => serializeIdentityMutation(() => ensureAllRankRecords(...args)),
+    ensureRankRecord: (...args) => serializeIdentityMutation(() => ensureRankRecord(...args)),
+    saveRankRecord: (...args) => serializeIdentityMutation(() => saveRankRecord(...args)),
     saveRankRecords: (...args) => serializeIdentityMutation(() => saveRankRecords(...args)),
+    updateRankRecords: (...args) => serializeIdentityMutation(() => updateRankRecords(...args)),
     ensureEconomy: (userId) => serializeEconomyMutation(userId, () => ensureEconomy(userId)),
     getEconomyState,
     purchaseInventoryItem: (userId, ...args) => serializeEconomyMutation(userId, () => purchaseInventoryItem(userId, ...args)),
@@ -1458,14 +1526,22 @@ export async function createStore({ dataDir, rankingPath }) {
     consumeInventoryItem: (userId, ...args) => serializeEconomyMutation(userId, () => consumeInventoryItem(userId, ...args)),
     resetDisplayedRecords: (userId) => serializeEconomyMutation(userId, () => resetDisplayedRecords(userId)),
     getRecordResetAt,
-    recordMatch,
-    rotateRankSeasonIfNeeded,
+    recordMatch: (...args) => serializeIdentityMutation(() => recordMatch(...args)),
+    rotateRankSeasonIfNeeded: () => serializeIdentityMutation(rotateRankSeasonIfNeeded),
     getRankSeason,
     getRankSeasons,
     getRankSeasonPlayers,
-    createReport,
+    createReport: (...args) => serializeIdentityMutation(() => createReport(...args)),
     getReports,
     getReportSummary,
+    createFeedback: (...args) => serializeIdentityMutation(() => support.createFeedback(...args)),
+    getFeedback: support.getFeedback,
+    updateFeedbackStatus: (...args) => serializeIdentityMutation(() => support.updateFeedbackStatus(...args)),
+    createSystemNotice: (...args) => serializeIdentityMutation(() => support.createSystemNotice(...args)),
+    getSystemNotices: support.getSystemNotices,
+    getSystemNoticeForUser: support.getSystemNoticeForUser,
+    getAdminSystemNotices: support.getAdminSystemNotices,
+    markSystemNoticesRead: (...args) => serializeIdentityMutation(() => support.markSystemNoticesRead(...args)),
     createBlock: (...args) => serializeIdentityMutation(() => createBlock(...args)),
     deleteBlock: (...args) => serializeIdentityMutation(() => deleteBlock(...args)),
     requestFriend: (...args) => serializeIdentityMutation(() => requestFriend(...args)),
@@ -1474,7 +1550,7 @@ export async function createStore({ dataDir, rankingPath }) {
     getPendingFriendRequestsForUser,
     createDirectMessage: (...args) => serializeIdentityMutation(() => createDirectMessage(...args)),
     getDirectMessagesForUser,
-    createLobbyChatMessage,
+    createLobbyChatMessage: (...args) => serializeIdentityMutation(() => createLobbyChatMessage(...args)),
     hasBlockBetween,
     hasBlocked,
     persist: persistJson,
@@ -1733,6 +1809,9 @@ async function loadJsonData(dataDir, rankingPath) {
 
   try {
     const parsed = JSON.parse(await readFile(rankingPath, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Invalid account data root");
+    }
     data.rankSeason = parsed.rankSeason ?? null;
     data.rankSeasonBase = parsed.rankSeasonBase ?? data.rankSeason ?? null;
     data.rankSeasonArchive = parsed.rankSeasonArchive ?? {};
@@ -1745,13 +1824,12 @@ async function loadJsonData(dataDir, rankingPath) {
     }
     data.identities = parsed.identities ?? {};
     data.sessions = parsed.sessions ?? {};
-    data.players = {
-      gomoku: parsed.players?.gomoku ?? {},
-      chess: parsed.players?.chess ?? {},
-      baduk: parsed.players?.baduk ?? {},
-    };
+    data.players = Object.fromEntries(CATEGORIES.map((category) => [category, parsed.players?.[category] ?? {}]));
     data.matches = parsed.matches ?? {};
     data.reports = parsed.reports ?? {};
+    data.feedback = parsed.feedback ?? {};
+    data.systemNotices = parsed.systemNotices ?? {};
+    data.noticeReads = parsed.noticeReads ?? {};
     data.blocks = parsed.blocks ?? {};
     data.friends = parsed.friends ?? {};
     data.wallets = parsed.wallets ?? {};
@@ -1773,8 +1851,8 @@ async function loadJsonData(dataDir, rankingPath) {
     if (data.rankPlacementVersion !== RANK_PLACEMENT_SCHEMA_VERSION) {
       data.rankPlacementVersion = RANK_PLACEMENT_SCHEMA_VERSION;
     }
-  } catch {
-    return data;
+  } catch (error) {
+    throw new Error("Stored account data could not be loaded; refusing to overwrite it.", { cause: error });
   }
   return data;
 }
@@ -1965,6 +2043,7 @@ async function initPostgres(pool) {
     );
   `);
   await pool.query(`alter table users add column if not exists needs_nickname_setup boolean not null default false`);
+  await initSupportPostgres(pool);
   await pool.query(`alter table rank_records add column if not exists win_streak integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists loss_streak integer not null default 0`);
   await pool.query(`alter table rank_records add column if not exists season_id text`);
@@ -2135,7 +2214,7 @@ async function migratePostgresRankPlacementRecords(pool) {
   await upsertPostgresAppState(pool, RANK_PLACEMENT_SCHEMA_KEY, RANK_PLACEMENT_SCHEMA_VERSION);
 }
 
-async function archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt) {
+async function archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt, initializeRecords) {
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -2172,6 +2251,7 @@ async function archivePostgresRankSeason(pool, previousSeason, currentSeason, ar
       [previousSeason, archivedAt],
     );
     await client.query(`delete from rank_records`);
+    await initializeRecords?.(client);
     await upsertPostgresAppState(client, "rank_season", currentSeason);
     await client.query("commit");
   } catch (error) {
@@ -2183,6 +2263,7 @@ async function archivePostgresRankSeason(pool, previousSeason, currentSeason, ar
 }
 
 async function loadPostgresData(pool, data) {
+  await loadSupportPostgres(pool, data);
   data.users = {};
   data.identities = {};
   data.sessions = {};

@@ -2,11 +2,11 @@ import { timingSafeEqual } from "node:crypto";
 
 export function requireAdminRequest(req, adminToken) {
   if (adminToken.length < 32) {
-    throw Object.assign(new Error("Admin API is not configured."), { status: 404 });
+    throw Object.assign(new Error("관리자 인증이 설정되지 않았습니다. ADMIN_TOKEN을 확인해 주세요."), { status: 404 });
   }
   const providedToken = String(req.headers["x-admin-token"] ?? "");
   if (!safeTokenEqual(providedToken, adminToken)) {
-    throw Object.assign(new Error("Admin authorization failed."), { status: 403 });
+    throw Object.assign(new Error("관리자 인증에 실패했습니다. 토큰을 확인해 주세요."), { status: 403 });
   }
 }
 

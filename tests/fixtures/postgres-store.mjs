@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { mock } from "node:test";
@@ -43,10 +43,14 @@ process.env.NODE_ENV = "test";
 
 const { createStore } = await import("../../server/store.js");
 const root = await mkdtemp(path.join(os.tmpdir(), "table-tactics-pg-"));
+await writeFile(path.join(root, "rankings.json"), '{"corrupt":');
 const store = await createStore({ dataDir: root, rankingPath: path.join(root, "rankings.json") });
 try {
   assert.equal(store.mode, "postgres");
+  assert.ok(events.some((event) => /alter table system_notices add column if not exists delivery/i.test(event.sql)));
   const user = await store.upsertOAuthUser({ provider: "test", providerUserId: "buyer", nickname: "Buyer" });
+  assert.equal(store.data.players.go[user.id].placementComplete, false);
+  assert.ok(events.some((event) => /^insert into rank_records/i.test(event.sql) && event.values[1] === "go"));
   const profileBefore = structuredClone(user);
   const playersBefore = structuredClone(store.data.players);
   failPattern = /^update users/i;
@@ -65,6 +69,24 @@ try {
   await assert.rejects(() => store.deleteUserAccount(user.id), /Simulated/);
   assert.deepEqual(store.data, accountBefore, "failed deletion must leave the account usable");
   const peer = await store.upsertOAuthUser({ provider: "test", providerUserId: "peer", nickname: "Peer" });
+  failPattern = /^insert into support_feedback/i;
+  await assert.rejects(() => store.createFeedback({ userId: user.id, category: "bug", title: "Failed", body: "Uncommitted" }), /Simulated/);
+  assert.deepEqual(store.data.feedback, {});
+  const feedback = await store.createFeedback({ userId: user.id, category: "feedback", title: "Committed", body: "Saved" });
+  failPattern = /^update support_feedback/i;
+  await assert.rejects(() => store.updateFeedbackStatus(feedback.id, "closed"), /Simulated/);
+  assert.equal(store.data.feedback[feedback.id].status, "open");
+  failPattern = /^insert into system_notices/i;
+  await assert.rejects(() => store.createSystemNotice({ targetUserId: user.id, title: "Failed", body: "Uncommitted" }), /Simulated/);
+  assert.deepEqual(store.data.systemNotices, {});
+  const notice = await store.createSystemNotice({ targetUserId: user.id, title: "Committed", body: "Saved", delivery: "popup" });
+  assert.ok(events.some((event) => /^insert into system_notices/i.test(event.sql) && event.values[4] === "popup"));
+  assert.equal(store.getSystemNotices(user.id)[0].delivery, "popup");
+  failPattern = /^insert into system_notice_reads/i;
+  await assert.rejects(() => store.markSystemNoticesRead(user.id, [notice.id]), /Simulated/);
+  assert.deepEqual(store.data.noticeReads, {});
+  await store.markSystemNoticesRead(user.id, [notice.id]);
+  assert.ok(store.getSystemNotices(user.id)[0].readAt);
   const rankBeforeBatch = structuredClone(store.data.players.gomoku);
   const rankUpdates = [{ ...rankBeforeBatch[user.id], wins: 1 }, { ...rankBeforeBatch[peer.id], losses: 1 }];
   events.length = 0;
@@ -98,6 +120,21 @@ try {
   await store.createDirectMessage({ senderUserId: user.id, receiverUserId: peer.id, body: "Committed message" });
   assertTransaction("commit");
   assert.deepEqual(events.find((event) => /^delete from direct_messages/i.test(event.sql)).values, [500]);
+
+  events.length = 0;
+  failPattern = /^delete from chat_messages/i;
+  await assert.rejects(() => store.createLobbyChatMessage({ userId: user.id, nickname: user.nickname, body: "Uncommitted chat" }), /Simulated/);
+  assert.deepEqual(store.data.lobbyChat, []);
+  assertTransaction("rollback");
+  events.length = 0;
+  await store.createLobbyChatMessage({ userId: user.id, nickname: user.nickname, body: "Committed chat" });
+  assertTransaction("commit");
+  failPattern = /^insert into reports/i;
+  await assert.rejects(() => store.createReport({ reporterUserId: user.id, reportedUserId: peer.id, reason: "abuse" }), /Simulated/);
+  assert.deepEqual(store.data.reports, {});
+  failPattern = /^insert into matches/i;
+  await assert.rejects(() => store.recordMatch({ id: "failed-match", blackUserId: user.id, whiteUserId: peer.id }), /Simulated/);
+  assert.deepEqual(store.data.matches, {});
   const before = store.getEconomyState(user.id);
   const transactionIds = Object.keys(store.data.economyTransactions);
 
@@ -148,11 +185,20 @@ try {
   assertTransaction("rollback");
 
   events.length = 0;
+  failRankId = peer.id;
+  await assert.rejects(() => store.rotateRankSeasonIfNeeded(), /second rank write/);
+  assert.equal(store.data.rankSeason, "2000-01");
+  assert.deepEqual(store.data.players, rankBefore);
+  assert.deepEqual(store.data.rankSeasonArchive, archiveBefore);
+  assertTransaction("rollback");
+
+  events.length = 0;
   await store.rotateRankSeasonIfNeeded();
   const archiveEnd = events.findIndex((event) => event.sql === "commit");
   assert.ok(archiveEnd > 0);
   const archivedEvents = events.slice(0, archiveEnd + 2);
   assert.ok(archivedEvents.every((event) => event.scope === archivedEvents[0].scope));
+  assert.equal(archivedEvents.filter((event) => /^insert into rank_records /i.test(event.sql)).length, 8);
   console.log("postgres transaction fixture passed");
 } finally {
   await store.close();

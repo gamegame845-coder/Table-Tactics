@@ -1,5 +1,6 @@
 import type { Color, PieceSymbol } from "chess.js";
 
+export const GAME_CATEGORIES = ["gomoku", "chess", "baduk", "go"] as const;
 export const BOARD_SIZE = 15;
 export const BADUK_BOARD_SIZE = 9;
 export const BADUK_KOMI = 5.5;

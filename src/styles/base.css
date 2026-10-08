@@ -151,18 +151,19 @@ body {
   color: rgba(255, 244, 216, 0.9);
 }
 
-.site-footer a {
+.site-footer :is(a, .feedback-trigger) {
   padding: 0;
   border: 0;
   color: #d7b46a;
   background: transparent;
   cursor: pointer;
-  font-size: inherit;
+  font: inherit;
   font-weight: 600;
   text-decoration: none;
+  letter-spacing: 0;
 }
 
-.site-footer a:hover {
+.site-footer :is(a, .feedback-trigger):hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

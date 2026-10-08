@@ -15,7 +15,14 @@
 - URL: `https://tabletactics.kr/admin`
 - The page stores `ADMIN_TOKEN` only in the current browser session.
 - It shows live health, recent operational events, and submitted reports.
+- The Korean console has separate operations, user management, reports, feedback,
+  and administrator-notice tabs. Users can be selected by nickname or user ID.
+- Feedback can be marked completed or reopened, and its author can receive a
+  private administrator notice. Whole-community notices require confirmation.
 - Admin APIs require the `x-admin-token` header.
+
+See [Administrator Messages and Feedback](admin-support.md) for delivery,
+storage and verification details.
 
 ## Health Check
 

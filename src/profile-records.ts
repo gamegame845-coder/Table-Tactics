@@ -1,4 +1,6 @@
-export type GameCategory = "gomoku" | "chess" | "baduk";
+import { GAME_CATEGORIES } from "./game-constants";
+import type { GameCategory } from "./app-types";
+export type { GameCategory } from "./app-types";
 export type ProfileRecordScope = "total" | "casual" | "ranked";
 
 export type MatchRecordStats = {
@@ -24,8 +26,6 @@ export type PublicProfileLike = {
   records?: Record<ProfileRecordScope, ProfileRecordSummary>;
   totals: MatchRecordStats;
 };
-
-const GAME_CATEGORIES: GameCategory[] = ["gomoku", "chess", "baduk"];
 
 export function getProfileRecordSummary(profile: PublicProfileLike, scope: ProfileRecordScope) {
   return profile.records?.[scope] ?? getFallbackProfileRecords(profile)[scope];
@@ -68,7 +68,8 @@ export function mergeRecordStats(...records: MatchRecordStats[]): MatchRecordSta
   );
 }
 
-export function getRecordStatsFromRank(rank: PublicRankLike): MatchRecordStats {
+export function getRecordStatsFromRank(rank?: PublicRankLike): MatchRecordStats {
+  if (!rank) return createEmptyRecordStats();
   return {
     wins: rank.wins,
     draws: rank.draws,

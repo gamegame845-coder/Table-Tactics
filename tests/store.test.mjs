@@ -44,6 +44,7 @@ test("creates unique nicknames and marks duplicate OAuth nicknames for setup", a
     assert.ok(store.data.players.gomoku[first.id]);
     assert.ok(store.data.players.chess[first.id]);
     assert.ok(store.data.players.baduk[first.id]);
+    assert.ok(store.data.players.go[first.id]);
   });
 });
 
@@ -195,6 +196,105 @@ test("ranked opponents commit together and failed JSON writes restore both recor
   });
 });
 
+test("failed report, lobby chat and match writes do not publish uncommitted data", async () => {
+  await withStore(async (store, root) => {
+    const left = await store.upsertOAuthUser({ provider: "test", providerUserId: "atomic-left", nickname: "AtomicLeft" });
+    const right = await store.upsertOAuthUser({ provider: "test", providerUserId: "atomic-right", nickname: "AtomicRight" });
+    const before = structuredClone(store.data);
+    const rankingPath = path.join(root, "rankings.json");
+    await rm(rankingPath);
+    await mkdir(rankingPath);
+    await assert.rejects(() => store.createReport({ reporterUserId: left.id, reportedUserId: right.id, reason: "abuse" }));
+    assert.deepEqual(store.data.reports, before.reports);
+    await assert.rejects(() => store.createLobbyChatMessage({ userId: left.id, nickname: left.nickname, body: "Not committed" }));
+    assert.deepEqual(store.data.lobbyChat, before.lobbyChat);
+    await assert.rejects(() => store.recordMatch({ id: "uncommitted-match", category: "go", mode: "casual",
+      blackUserId: left.id, whiteUserId: right.id, winner: "black", endReason: "resign",
+      createdAt: new Date().toISOString(), finishedAt: new Date().toISOString() }));
+    assert.deepEqual(store.data.matches, before.matches);
+  });
+});
+
+test("failed season rotation preserves the previous ladder and can be retried", async () => {
+  await withStore(async (store, root) => {
+    const user = await store.upsertOAuthUser({ provider: "test", providerUserId: "season-rollback", nickname: "SeasonRollback" });
+    store.data.rankSeason = "2000-01";
+    for (const records of Object.values(store.data.players)) {
+      Object.assign(records[user.id], { seasonId: "2000-01", lp: 620, wins: 6, placementGames: 6, placementComplete: true });
+    }
+    const before = structuredClone(store.data);
+    const rankingPath = path.join(root, "rankings.json");
+    await rm(rankingPath);
+    await mkdir(rankingPath);
+    await assert.rejects(() => store.rotateRankSeasonIfNeeded());
+    assert.equal(store.data.rankSeason, before.rankSeason);
+    assert.deepEqual(store.data.players, before.players);
+    assert.deepEqual(store.data.rankSeasonArchive, before.rankSeasonArchive);
+    await rm(rankingPath, { recursive: true });
+    assert.equal(await store.rotateRankSeasonIfNeeded(), true);
+    const persisted = JSON.parse(await readFile(rankingPath, "utf8"));
+    assert.equal(persisted.rankSeasonArchive["2000-01"].players.go[user.id].lp, 620);
+    assert.equal(persisted.players.go[user.id].placementPreviousLp, 620);
+  });
+});
+
+test("rank result updates queued across season rotation use the new season atomically", async () => {
+  await withStore(async (store) => {
+    const left = await store.upsertOAuthUser({ provider: "test", providerUserId: "boundary-left", nickname: "BoundaryLeft" });
+    const right = await store.upsertOAuthUser({ provider: "test", providerUserId: "boundary-right", nickname: "BoundaryRight" });
+    store.data.rankSeason = "2000-01";
+    for (const record of Object.values(store.data.players.go)) {
+      Object.assign(record, { seasonId: "2000-01", lp: 620, wins: 6, placementGames: 6, placementComplete: true });
+    }
+    const participants = [left, right].map((user) => ({ id: user.id, name: user.nickname }));
+    const rotation = store.rotateRankSeasonIfNeeded();
+    const update = store.updateRankRecords("go", participants, (records) => {
+      assert.ok(records.every((record) => record.seasonId !== "2000-01" && record.wins === 0 && !record.placementComplete));
+      return records.map((record, index) => ({ ...record, wins: index === 0 ? 1 : 0, losses: index === 1 ? 1 : 0 }));
+    });
+    await Promise.all([rotation, update]);
+    assert.equal(store.getRankSeasonPlayers("2000-01").go[left.id].wins, 6);
+    assert.equal(store.data.players.go[left.id].wins, 1);
+    assert.equal(store.data.players.go[right.id].losses, 1);
+    assert.equal(store.data.players.go[left.id].placementPreviousLp, 620);
+    await Promise.all(Array.from({ length: 3 }, () => store.updateRankRecords("go", participants,
+      (records) => records.map((record) => ({ ...record, wins: record.wins + 1 })))));
+    assert.equal(store.data.players.go[left.id].wins, 4);
+    assert.equal(store.data.players.go[right.id].wins, 3);
+  });
+});
+
+test("reports and public chat cannot be written after account deletion", async () => {
+  await withStore(async (store) => {
+    const left = await store.upsertOAuthUser({ provider: "test", providerUserId: "removed-author", nickname: "RemovedAuthor" });
+    const right = await store.upsertOAuthUser({ provider: "test", providerUserId: "remaining-author", nickname: "RemainingAuthor" });
+    const deletion = store.deleteUserAccount(left.id);
+    const results = await Promise.allSettled([
+      store.createReport({ reporterUserId: left.id, reportedUserId: right.id, reason: "abuse" }),
+      store.createLobbyChatMessage({ userId: left.id, nickname: left.nickname, body: "Stale session" }),
+    ]);
+    await deletion;
+    assert.ok(results.every((result) => result.status === "rejected" && result.reason.status === 404));
+    assert.deepEqual(store.data.reports, {});
+    assert.deepEqual(store.data.lobbyChat, []);
+  });
+});
+
+test("corrupt persisted JSON fails closed without replacing account data", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "table-tactics-corrupt-store-"));
+  const rankingPath = path.join(root, "rankings.json");
+  const content = '{"users":{"existing-user":';
+  let store;
+  try {
+    await writeFile(rankingPath, content);
+    await assert.rejects(async () => { store = await createStore({ dataDir: root, rankingPath }); });
+    assert.equal(await readFile(rankingPath, "utf8"), content);
+  } finally {
+    await store?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("store limits use environment values loaded after module import", async () => {
   const keys = ["STARTER_COINS", "DIRECT_MESSAGE_CACHE_LIMIT", "LOBBY_CHAT_RETENTION_LIMIT"];
   const previous = keys.map((key) => process.env[key]);
@@ -279,6 +379,10 @@ test("rank season rotation archives old ladder and keeps active users listed", a
     store.data.players.gomoku[first.id].wins = 7;
     store.data.players.gomoku[first.id].placementGames = 6;
     store.data.players.gomoku[first.id].placementComplete = true;
+    store.data.players.go[first.id].seasonId = oldSeason;
+    store.data.players.go[first.id].lp = 620;
+    store.data.players.go[first.id].placementGames = 6;
+    store.data.players.go[first.id].placementComplete = true;
 
     const rotated = await store.rotateRankSeasonIfNeeded();
 
@@ -289,8 +393,43 @@ test("rank season rotation archives old ladder and keeps active users listed", a
     assert.ok(store.data.players.gomoku[second.id]);
     assert.notEqual(store.data.players.gomoku[first.id].seasonId, oldSeason);
     assert.equal(store.data.players.gomoku[first.id].placementComplete, false);
+    assert.equal(store.getRankSeasonPlayers(oldSeason).go[first.id].lp, 620);
+    assert.equal(store.data.players.go[first.id].placementComplete, false);
+    assert.equal(store.data.players.go[first.id].placementPreviousLp, 620);
+    assert.ok(store.data.players.go[second.id]);
     assert.ok(store.getRankSeasons().some((season) => season.id === oldSeason));
   });
+});
+
+test("adding standard Go preserves Mini Baduk records and reloads its own persisted records", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "table-tactics-go-store-"));
+  const rankingPath = path.join(root, "rankings.json");
+  const userId = "old-mini-player";
+  await writeFile(rankingPath, JSON.stringify({
+    users: { [userId]: { id: userId, nickname: "MiniPlayer", status: "active", createdAt: new Date().toISOString() } },
+    players: { gomoku: {}, chess: {}, baduk: {
+      [userId]: { id: userId, name: "MiniPlayer", lp: 420, wins: 7, losses: 2, draws: 1,
+        placementGames: 6, placementWins: 4, placementLosses: 2, placementComplete: true },
+    } },
+  }));
+  let store;
+  try {
+    store = await createStore({ dataDir: root, rankingPath });
+    assert.equal(store.data.players.baduk[userId].lp, 420);
+    assert.equal(store.data.players.baduk[userId].wins, 7);
+    assert.equal(store.data.players.go[userId].lp, 0);
+    assert.equal(store.data.players.go[userId].placementGames, 0);
+    assert.equal(store.data.players.go[userId].placementComplete, false);
+    await store.saveRankRecord("go", { ...store.data.players.go[userId], wins: 1, placementGames: 1, placementWins: 1 });
+    await store.close();
+    store = await createStore({ dataDir: root, rankingPath });
+    assert.equal(store.data.players.go[userId].wins, 1);
+    assert.equal(store.data.players.baduk[userId].wins, 7);
+    assert.equal(store.data.players.baduk[userId].lp, 420);
+  } finally {
+    await store?.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("legacy archived ladder records keep their completed season tier state", async () => {

@@ -47,6 +47,9 @@ import {
   X,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { FeedbackDialog, SystemNoticeList, SystemNoticePopupQueue, applyNoticeReadReceipts, mergeSystemNotices, normalizeSystemNotices } from "./support";
+import { applyGoMove, createGoBoard, createGoState, evaluateGoResult, passGoTurn, updateGoScoring } from "../shared/go-rules.js";
+import type { GoState } from "../shared/go-rules.js";
 import {
   CHALLENGER_LIMIT,
   GRANDMASTER_LIMIT,
@@ -89,6 +92,7 @@ import {
   DIRECTIONS,
   FILES,
   ORTHOGONAL_DIRECTIONS,
+  GAME_CATEGORIES,
 } from "./game-constants";
 import {
   formatChatTime,
@@ -140,6 +144,7 @@ import type {
   ChessHistoryMove,
   Cutline,
   DirectMessage,
+  SystemNotice,
   DistributionRow,
   DrawOffer,
   FriendshipStatus,
@@ -189,7 +194,6 @@ if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
   window.history.scrollRestoration = "manual";
 }
 
-const GAME_CATEGORIES: GameCategory[] = ["gomoku", "chess", "baduk"];
 const EMPTY_SHOP_STATE: ShopState = {
   items: [],
   wallet: { coins: 0, credits: 0 },
@@ -232,11 +236,13 @@ const UI_TEXT = {
       gomoku: "오목",
       chess: "체스",
       baduk: "미니 바둑",
+      go: "바둑",
     },
     categoryDescriptions: {
       gomoku: "15x15 렌주",
       chess: "FIDE 규정",
       baduk: "9x9 빠른 승부",
+      go: "19x19 정식 대국",
     },
     modes: {
       casual: "일반",
@@ -392,6 +398,7 @@ const UI_TEXT = {
       gomoku: ["15x15 렌주 보드, 흑 선공", "흑: 3-3, 4-4, 장목 금수", "흑은 정확한 5목, 백은 5목 이상 승리"],
       chess: ["표준 8x8 체스, 백 선공", "캐슬링, 앙파상, 프로모션 처리", "체크메이트, 스테일메이트, 무승부 판정"],
       baduk: ["9x9 미니 바둑판, 흑 선공, 백 5.5집 덤", "포획, 자살수 금지, 단순 패 금지 적용", "양측 연속 패스 시 영역 집계로 승패 판정"],
+      go: ["19x19 바둑판, 흑 선공, 백 7.5집 덤", "중국식 면적 계가, 자살수·동일 판 반복 금지", "양측 연속 패스 후 사석 확인, 양측 동의로 종국", "계가 중 대국 재개 가능, 착수·계가 확인 각 40초"],
     },
     shopCategories: {
       board: "보드 스킨",
@@ -418,11 +425,13 @@ const UI_TEXT = {
       gomoku: "Gomoku",
       chess: "Chess",
       baduk: "Mini Baduk",
+      go: "Go",
     },
     categoryDescriptions: {
       gomoku: "15x15 Renju",
       chess: "FIDE rules",
       baduk: "Fast 9x9 game",
+      go: "Standard 19x19 game",
     },
     modes: {
       casual: "Casual",
@@ -578,6 +587,7 @@ const UI_TEXT = {
       gomoku: ["15x15 Renju board, black moves first", "Black: 3-3, 4-4, and overlines are forbidden", "Black wins with exactly five; white wins with five or more"],
       chess: ["Standard 8x8 chess, white moves first", "Castling, en passant, and promotion are handled", "Checkmate, stalemate, and draw results are judged"],
       baduk: ["9x9 mini Baduk, black moves first, white receives 5.5 komi", "Captures, suicide prevention, and simple ko are applied", "Two consecutive passes trigger territory scoring"],
+      go: ["19x19 board, black moves first, white receives 7.5 komi", "Chinese area scoring, no suicide or repeated positions", "Two consecutive passes open dead-stone review; both players confirm the score", "Play can resume during review; moves and score confirmation have a 40-second limit"],
     },
     shopCategories: {
       board: "Board Skins",
@@ -593,6 +603,10 @@ const UI_TEXT = {
 type RecordText = Record<keyof typeof UI_TEXT.ko.records, string>;
 const KO_TEXT: Record<string, string> = {
   "개인정보처리방침": "Privacy Policy",
+  "버그 및 피드백 제보": "Report a Bug or Send Feedback",
+  "운영자 안내": "Notices",
+  "안내": "Notices",
+  "읽지 않은 안내": "Unread Notices",
   "개인정보처리방침 닫기": "Close privacy policy",
   "닫기": "Close",
   "확인": "Confirm",
@@ -779,17 +793,27 @@ const KO_TEXT: Record<string, string> = {
   "프로필을 불러오지 못했습니다.": "Could not load profile.",
   "진행 중인 대국에서만 채팅할 수 있습니다.": "Chat is available only during an active match.",
   "관전 중에는 1대1 채팅을 사용할 수 없습니다.": "1:1 chat is not available while spectating.",
+  "계가 중에는 착수할 수 없습니다.": "Moves are paused during score review.",
+  "동일한 판 모양을 반복하는 수는 둘 수 없습니다.": "A move cannot repeat a previous board position (superko).",
+  "지금은 패스할 수 없습니다.": "You cannot pass at this stage.",
+  "계가 확인 단계가 아닙니다.": "The game is not in score review.",
+  "계가 내용이 변경되었습니다. 다시 확인해 주세요.": "The score review has changed. Please check it again.",
+  "사석으로 표시할 돌을 선택하세요.": "Select a stone to mark its group as dead.",
+  "대국 참가자만 계가를 확인할 수 있습니다.": "Only players in this match can confirm the score.",
+  "양쪽 모두 한 수 이상 두기 전의 계가는 전적, 배치 평가, LP 및 코인에 반영되지 않습니다.": "Scoring before both players have placed a stone does not affect records, placement, LP, or coins.",
 };
 
 const EMPTY_CASUAL_ROOMS: CasualRooms = {
   gomoku: [],
   chess: [],
   baduk: [],
+  go: [],
 };
 const EMPTY_RANKED_ACTIVITY: RankedActivity = {
   gomoku: { rooms: 0, players: 0, waiting: 0 },
   chess: { rooms: 0, players: 0, waiting: 0 },
   baduk: { rooms: 0, players: 0, waiting: 0 },
+  go: { rooms: 0, players: 0, waiting: 0 },
 };
 const PRIVACY_POLICY_PATH = "/privacy";
 const PROFILE_RECORD_SCOPE_OPTIONS: Array<{ id: ProfileRecordScope; label: string }> = [
@@ -1026,6 +1050,7 @@ function App() {
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [accountDeleteOpen, setAccountDeleteOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(() => isPrivacyPolicyPath());
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [activeAiMatch, setActiveAiMatch] = useState<AiMatchConfig | null>(null);
   const online = useOnlineClient(locale);
   useSiteAudioUnlock();
@@ -1237,6 +1262,7 @@ function App() {
               { value: "gomoku", label: text.categories.gomoku, description: text.categoryDescriptions.gomoku, icon: <Swords size={18} /> },
               { value: "chess", label: text.categories.chess, description: text.categoryDescriptions.chess, icon: <Crown size={18} /> },
               { value: "baduk", label: text.categories.baduk, description: text.categoryDescriptions.baduk, icon: <Circle size={18} /> },
+              { value: "go", label: text.categories.go, description: text.categoryDescriptions.go, icon: <LayoutGrid size={18} /> },
             ]}
             onChange={(nextValue) => setCategory(nextValue as GameCategory)}
           />
@@ -1601,8 +1627,10 @@ function App() {
           onClose={() => setAccountDeleteOpen(false)}
         />
       )}
-      <SiteFooter onOpenPrivacy={openPrivacyPolicy} />
+      <SiteFooter onOpenPrivacy={openPrivacyPolicy} onOpenFeedback={() => setFeedbackOpen(true)} />
+      {feedbackOpen && <FeedbackDialog locale={locale} authenticated={online.authenticated} onClose={() => setFeedbackOpen(false)} onLogin={() => { setFeedbackOpen(false); setAuthDialogOpen(true); }} />}
       {privacyOpen && <PrivacyPolicyDialog onClose={closePrivacyPolicy} />}
+      {online.authenticated && <SystemNoticePopupQueue notices={online.systemNotices} locale={locale} onRead={online.markNoticesRead} />}
     </div>
     </LocaleContext.Provider>
   );
@@ -1871,7 +1899,7 @@ function localeCountLabel(count: number, label: string) {
   return label.startsWith("개") ? `${count}${label}` : `${count} ${label}`;
 }
 
-function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
+function SiteFooter({ onOpenPrivacy, onOpenFeedback }: { onOpenPrivacy: () => void; onOpenFeedback: () => void }) {
   const t = useKoText();
   return (
     <footer className="site-footer">
@@ -1890,6 +1918,7 @@ function SiteFooter({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
         >
           {t("개인정보처리방침")}
         </a>
+        <button className="feedback-trigger" type="button" onClick={onOpenFeedback}>{t("버그 및 피드백 제보")}</button>
       </div>
     </footer>
   );
@@ -1934,7 +1963,8 @@ function PrivacyPolicyDialog({ onClose }: { onClose: () => void }) {
                 <p>
                   Table Tactics processes OAuth provider identifiers, nicknames, internal member IDs,
                   session cookies, rank/LP/win-draw-loss/streak records, match records, reports, blocks,
-                  friend requests, lobby chat, match chat, and direct messages to provide login and online play.
+                  friend requests, lobby chat, match chat, direct messages, bug/feedback submissions and
+                  administrator notices with read status to provide login, online play and support.
                 </p>
                 <p>
                   For service security and abuse prevention, IP address, access time, browser information,
@@ -1955,6 +1985,7 @@ function PrivacyPolicyDialog({ onClose }: { onClose: () => void }) {
                   Member and rank records are retained while the service is used. Lobby chat keeps recent
                   messages, direct messages are retained within operational limits, and reports, blocks, and
                   match records may be kept as needed for dispute response and service stability.
+                  Account-linked feedback, individual notices and notice read receipts are removed on account deletion.
                 </p>
               </section>
               <section>
@@ -1996,7 +2027,7 @@ function PrivacyPolicyDialog({ onClose }: { onClose: () => void }) {
                 <p>
                   Table Tactics는 로그인과 온라인 대국 제공을 위해 OAuth 제공자 식별자, 닉네임,
                   서비스 내부 회원 ID, 세션 쿠키, 랭크/LP/승무패/연승 기록, 대국 기록, 신고/차단/친구요청,
-                  로비 채팅, 대국 채팅, 쪽지 내용을 처리합니다.
+                  로비 채팅, 대국 채팅, 쪽지, 버그·피드백 제보, 운영자 안내와 읽음 상태를 처리합니다.
                 </p>
                 <p>
                   서비스 보안과 오남용 방지를 위해 접속 IP, 접속 시각, 브라우저 정보, 요청 기록이 일시적으로
@@ -2016,6 +2047,7 @@ function PrivacyPolicyDialog({ onClose }: { onClose: () => void }) {
                   회원 정보와 랭크 기록은 서비스 이용 기간 동안 보관합니다. 로비 채팅은 최근 80건, 쪽지는 최근
                   500건 범위로 보관되며, 신고/차단/대국 기록은 분쟁 대응과 서비스 안정성 유지를 위해 필요한
                   기간 동안 보관할 수 있습니다.
+                  계정에 연결된 제보, 개별 안내와 안내 읽음 기록은 탈퇴 시 삭제합니다.
                 </p>
               </section>
               <section>
@@ -2212,8 +2244,8 @@ function getAiPracticeProfile(category: GameCategory, locale: Locale = DEFAULT_L
     }
 
     return {
-      title: "Mini Baduk AI Opponent",
-      note: "9x9 Mini Baduk practice covers captures, passing, and territory scoring.",
+      title: category === "go" ? "Go AI Opponent" : "Mini Baduk AI Opponent",
+      note: category === "go" ? "19x19 Go with captures, superko, and agreed area scoring." : "9x9 Mini Baduk practice covers captures, passing, and territory scoring.",
       levels: [
         { id: "beginner" as const, name: "Beginner", title: "Legal Moves", detail: "Learns playable points and basic capture flow" },
         { id: "normal" as const, name: "Normal", title: "Territory Sense", detail: "Balances territory and capture chances" },
@@ -2247,8 +2279,8 @@ function getAiPracticeProfile(category: GameCategory, locale: Locale = DEFAULT_L
   }
 
   return {
-    title: "미니 바둑 AI 상대",
-    note: "9x9 미니 바둑은 포획, 패스, 계가 흐름을 연습하는 대국으로 운영됩니다.",
+    title: category === "go" ? "바둑 AI 상대" : "미니 바둑 AI 상대",
+    note: category === "go" ? "19x19 바둑에서 포획, 반복 금지, 사석 확인과 면적 계가를 적용합니다." : "9x9 미니 바둑은 포획, 패스, 계가 흐름을 연습하는 대국으로 운영됩니다.",
     levels: [
       { id: "beginner" as const, name: "입문", title: "합법수 중심", detail: "둘 수 있는 자리와 포획 흐름을 익히는 상대" },
       { id: "normal" as const, name: "보통", title: "영역 감각", detail: "집과 포획 가능성을 함께 보는 상대" },
@@ -2418,7 +2450,7 @@ function CasualRoomBrowser({
                   <strong>{participantNames || room.hostName}</strong>
                   <span className="room-subtitle">
                     {room.status === "playing"
-                      ? `${text.rooms.playing} · ${formatRoomElapsed(elapsedSeconds)}`
+                      ? `${text.rooms.playing} · ${formatRoomElapsed(elapsedSeconds, locale)}`
                       : isOwnWaitingRoom
                         ? `${text.rooms.ownRoom} · ${formatWaitingRoomAge(elapsedSeconds)}`
                         : formatWaitingRoomAge(elapsedSeconds)}
@@ -3279,7 +3311,7 @@ function ProfileSearchPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [online.authenticated, query]);
+  }, [online.authenticated, online.socialRevision, query]);
 
   function updateFriendship(profileId: string, friendship: FriendshipStatus) {
     setResults((current) =>
@@ -3400,12 +3432,15 @@ function ProfileDetailPage({
   const activeProfileSeasonId = getSelectedSeasonId(profileSeasons, selectedProfileSeasonId);
 
   useEffect(() => {
+    setRecordScope("total");
+    setSelectedProfileSeasonId(null);
+    setActionMessage(null);
+  }, [profileId]);
+
+  useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    setActionMessage(null);
-    setRecordScope("total");
-    setSelectedProfileSeasonId(null);
     online
       .loadProfile(profileId)
       .then((nextProfile) => {
@@ -3428,7 +3463,7 @@ function ProfileDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [profileId, text.profile.loadFailed]);
+  }, [profileId, online.socialRevision, text.profile.loadFailed]);
 
   return (
     <section className="profile-detail-page">
@@ -3675,7 +3710,9 @@ function FriendListDialog({
           throw new Error(payload.message ?? t("친구 목록을 불러오지 못했습니다."));
         }
         if (!cancelled) {
-          setFriends(normalizePublicProfiles(payload.friends));
+          const nextFriends = normalizePublicProfiles(payload.friends);
+          setFriends(nextFriends);
+          setRemoveTarget((current) => current && nextFriends.some((friend) => friend.id === current.id) ? current : null);
         }
       })
       .catch((err) => {
@@ -3692,7 +3729,7 @@ function FriendListDialog({
     return () => {
       cancelled = true;
     };
-  }, [t]);
+  }, [online.socialRevision, t]);
 
   async function removeFriend(profile: PublicProfile) {
     setRemovingId(profile.id);
@@ -3831,6 +3868,18 @@ function FriendActionButton({
   useEffect(() => {
     setStatus(friendship);
   }, [friendship]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/profiles/${encodeURIComponent(target.id)}`, { credentials: "include", signal: controller.signal })
+      .then(async (response) => response.ok ? response.json() : null)
+      .then((payload) => {
+        const profile = normalizePublicProfile(payload?.profile);
+        if (!controller.signal.aborted && profile?.relationship) setStatus(profile.relationship.friendship);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [target.id, online.socialRevision]);
 
   if (status === "self") {
     return null;
@@ -4276,11 +4325,13 @@ function ActivityCenterButton({
   onOpenMailbox: () => void;
 }) {
   const t = useKoText();
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<ActivityTab>("overview");
   const { markSeen, unreadCount } = useDirectMessageUnreadState(online);
   const friendRequestCount = online.friendRequests.length;
-  const activityCount = friendRequestCount + unreadCount;
+  const unreadNoticeCount = online.systemNotices.filter((notice) => !notice.readAt).length;
+  const activityCount = friendRequestCount + unreadCount + unreadNoticeCount;
   const recentMessages = online.directMessages.slice().reverse().slice(0, 4);
 
   function toggleOpen() {
@@ -4326,6 +4377,9 @@ function ActivityCenterButton({
           </div>
 
           <div className="activity-tabs" role="tablist" aria-label={t("활동 종류")}>
+            <button type="button" aria-label={t("운영자 안내")} className={activeTab === "notices" ? "active" : ""} onClick={() => selectTab("notices")}>
+              {t("안내")}{unreadNoticeCount > 0 && <span>{unreadNoticeCount > 9 ? "9+" : unreadNoticeCount}</span>}
+            </button>
             <button
               type="button"
               className={activeTab === "overview" ? "active" : ""}
@@ -4345,8 +4399,9 @@ function ActivityCenterButton({
               type="button"
               className={activeTab === "friends" ? "active" : ""}
               onClick={() => selectTab("friends")}
+              aria-label={t("친구 요청")}
             >
-              {t("친구 요청")}
+              {t("친구")}
               {friendRequestCount > 0 && <span>{friendRequestCount > 9 ? "9+" : friendRequestCount}</span>}
             </button>
           </div>
@@ -4354,6 +4409,9 @@ function ActivityCenterButton({
           {activeTab === "overview" && (
             <div className="notification-section">
               <div className="activity-summary-grid">
+                <button type="button" onClick={() => selectTab("notices")}>
+                  <Bell size={16} /><strong>{unreadNoticeCount}</strong><span>{t("읽지 않은 안내")}</span>
+                </button>
                 <button type="button" onClick={() => selectTab("messages")}>
                   <Mail size={16} />
                   <strong>{unreadCount}</strong>
@@ -4396,6 +4454,8 @@ function ActivityCenterButton({
               </button>
             </div>
           )}
+
+          {activeTab === "notices" && <div className="notification-section"><SystemNoticeList notices={online.systemNotices} locale={locale} onRead={online.markNoticesRead} /></div>}
 
           {activeTab === "friends" && (
             <div className="notification-section">
@@ -5380,23 +5440,30 @@ function BadukGame({
 }) {
   const locale = useLocale();
   const t = useKoText();
-  const [board, setBoard] = useState<Stone[][]>(() => createEmptyBadukBoard());
+  const gameCategory = onlineRoom?.category ?? aiMatch?.category ?? "baduk";
+  const isFullGo = gameCategory === "go";
+  const [board, setBoard] = useState<Stone[][]>(() => isFullGo ? createGoBoard() : createEmptyBadukBoard());
   const [turn, setTurn] = useState<PlayerColor>("black");
   const [moves, setMoves] = useState<GomokuMove[]>([]);
   const [localBadukState, setLocalBadukState] = useState<BadukRoomState>(() => createLocalBadukState());
+  const [localGoState, setLocalGoState] = useState<GoState>(() => createGoState());
+  const [pendingGoMove, setPendingGoMove] = useState<BoardPoint | null>(null);
   const [result, setResult] = useState<MatchResult | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [rankCommitted, setRankCommitted] = useState(false);
-  const isOnline = onlineRoom?.category === "baduk";
-  const boardView = isOnline ? onlineRoom.board ?? createEmptyBadukBoard() : board;
+  const isOnline = onlineRoom?.category === "baduk" || onlineRoom?.category === "go";
+  const boardView = isOnline ? onlineRoom.board ?? (isFullGo ? createGoBoard() : createEmptyBadukBoard()) : board;
   const turnView = isOnline ? onlineRoom.turn ?? "black" : turn;
   const movesView = isOnline ? onlineRoom.moves ?? [] : moves;
   const resultView = isOnline ? onlineRoom.result ?? null : result;
   const localizedResultView = resultView ? localizeMatchResult(resultView, locale) : null;
-  const badukState = isOnline ? onlineRoom?.baduk ?? createLocalBadukState() : localBadukState;
+  const goState = isOnline ? onlineRoom.go ?? localGoState : localGoState;
+  const badukState = isFullGo ? goState : isOnline ? onlineRoom?.baduk ?? createLocalBadukState() : localBadukState;
+  const scoring = isFullGo ? goState.scoring : null;
+  const isScoring = isFullGo && goState.phase === "scoring" && !resultView;
   const isAiMatch = !isOnline && mode === "ai" && Boolean(aiMatch);
   const aiSide = isAiMatch ? getOppositeColor(playerSide) : null;
-  const isAiTurn = Boolean(aiSide && turnView === aiSide && !resultView);
+  const isAiTurn = Boolean(aiSide && turnView === aiSide && !resultView && !isScoring);
   const isSpectator = isOnline && onlineRoom.role === "spectator";
   const onlinePlayerColor = getOnlinePlayerColor(onlineRoom, online.playerId);
   const isMyOnlineTurn = isOnline && Boolean(onlinePlayerColor) && onlineRoom.turn === onlinePlayerColor && !resultView;
@@ -5424,6 +5491,10 @@ function BadukGame({
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? aiMatch?.id ?? "local-baduk");
 
   useEffect(() => {
+    setPendingGoMove(null);
+  }, [movesView.length, turnView, isScoring, resultView]);
+
+  useEffect(() => {
     if (!isOnline && mode === "ranked" && resultView && !rankCommitted) {
       onRankedResult(resultView.winner);
       setRankCommitted(true);
@@ -5431,21 +5502,57 @@ function BadukGame({
   }, [isOnline, mode, onRankedResult, rankCommitted, resultView]);
 
   useEffect(() => {
-    if (!isAiMatch || !aiMatch || !aiSide || result || turn !== aiSide) {
+    if (!isAiMatch || !aiMatch || !aiSide || result || turn !== aiSide || isScoring) {
       return;
     }
 
+    let worker: Worker | null = null;
+    let cancelled = false;
+    let completed = false;
+    let watchdog: number | undefined;
+    function commitAiMove(move: BoardPoint | { pass: true } | null) {
+      if (cancelled || completed || !aiSide) return;
+      completed = true;
+      window.clearTimeout(watchdog);
+      worker?.terminate();
+      if (!move || "pass" in move) commitLocalBadukPass(aiSide);
+      else commitLocalBadukMove(move.row, move.col, aiSide);
+    }
+    function recoverWorker() {
+      if (cancelled || completed || !aiSide) return;
+      for (let row = 0; row < board.length; row += 1) {
+        for (let col = 0; col < board.length; col += 1) {
+          if (applyGoMove(board, localGoState, aiSide, row, col).ok) {
+            commitAiMove({ row, col });
+            return;
+          }
+        }
+      }
+      commitAiMove({ pass: true });
+    }
     const timer = window.setTimeout(() => {
-      const aiMove = chooseBadukAiMove(board, localBadukState, aiSide, aiMatch.difficulty, moves.length);
-      if (!aiMove || "pass" in aiMove) {
-        commitLocalBadukPass(aiSide);
+      if (isFullGo) {
+        try {
+          worker = new Worker(new URL("./go-ai.worker.ts", import.meta.url), { type: "module" });
+          worker.onmessage = (event: MessageEvent<BoardPoint | { pass: true }>) => commitAiMove(event.data);
+          worker.onerror = recoverWorker;
+          watchdog = window.setTimeout(recoverWorker, 8000);
+          worker.postMessage({ board, state: localGoState, color: aiSide, difficulty: aiMatch.difficulty, moveCount: moves.length });
+        } catch {
+          recoverWorker();
+        }
       } else {
-        commitLocalBadukMove(aiMove.row, aiMove.col, aiSide);
+        commitAiMove(chooseBadukAiMove(board, localBadukState, aiSide, aiMatch.difficulty, moves.length));
       }
     }, getAiMoveDelay(aiMatch.difficulty));
 
-    return () => window.clearTimeout(timer);
-  }, [aiMatch, aiSide, board, isAiMatch, localBadukState, moves.length, result, turn]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.clearTimeout(watchdog);
+      worker?.terminate();
+    };
+  }, [aiMatch, aiSide, board, isAiMatch, isFullGo, isScoring, localGoState, localBadukState, moves.length, result, turn]);
 
   useEffect(() => {
     if (!isOnline) {
@@ -5460,6 +5567,22 @@ function BadukGame({
   }, [isOnline, movesView.length]);
 
   function playMove(row: number, col: number) {
+    if (isScoring) {
+      if (!isSpectator && boardView[row][col]) handleScoreAction("toggleDead", row, col);
+      return;
+    }
+    if (isFullGo && (window.innerWidth <= 700 || window.matchMedia("(pointer: coarse)").matches)) {
+      if (!resultView && !isAiTurn && !isSpectator && (!isOnline || isMyOnlineTurn) && !boardView[row][col]) {
+        setPendingGoMove({ row, col });
+      }
+      return;
+    }
+    placeMove(row, col);
+  }
+
+  function placeMove(row: number, col: number) {
+    if (isScoring || isSpectator) return;
+    setPendingGoMove(null);
     if (isOnline) {
       if (!isMyOnlineTurn || resultView || boardView[row][col]) {
         return;
@@ -5475,6 +5598,8 @@ function BadukGame({
   }
 
   function passTurn() {
+    if (isScoring) return;
+    setPendingGoMove(null);
     if (isOnline) {
       if (!isMyOnlineTurn || resultView) {
         return;
@@ -5494,6 +5619,20 @@ function BadukGame({
       return;
     }
 
+    if (isFullGo) {
+      const applied = applyGoMove(board, localGoState, color, row, col);
+      if (!applied.ok) {
+        setWarning(t(applied.message));
+        return;
+      }
+      setBoard(applied.board);
+      setMoves([...moves, { row, col, color, number: moves.length + 1, captures: applied.captures }]);
+      setLocalGoState(applied.state);
+      setWarning(null);
+      setTurn(getOppositeColor(color));
+      playTableMoveSound();
+      return;
+    }
     const applied = applyBadukMoveToBoard(board, localBadukState, color, row, col);
     if (!applied.ok) {
       setWarning(applied.message);
@@ -5523,6 +5662,18 @@ function BadukGame({
       return;
     }
 
+    if (isFullGo) {
+      const applied = passGoTurn(board, localGoState, color);
+      if (!applied.ok) return;
+      const next = applied.state;
+      if (next.scoring && aiSide) next.scoring.accepted[aiSide] = true;
+      setLocalGoState(next);
+      setMoves([...moves, { color, number: moves.length + 1, pass: true }]);
+      setTurn(getOppositeColor(color));
+      setWarning(null);
+      playTableMoveSound();
+      return;
+    }
     const nextPassCount = localBadukState.passCount + 1;
     setMoves([...moves, { color, number: moves.length + 1, pass: true }]);
     setLocalBadukState({ ...localBadukState, passCount: nextPassCount, previousBoardKey: null });
@@ -5536,21 +5687,50 @@ function BadukGame({
     setTurn(getOppositeColor(color));
   }
 
+  function handleScoreAction(action: "toggleDead" | "accept" | "resume", row?: number, col?: number) {
+    if (!isScoring || !scoring || isSpectator) return;
+    if (isOnline) {
+      online.updateGoScoring(action, scoring.revision, row, col);
+      return;
+    }
+    const applied = updateGoScoring(board, localGoState, playerSide, action, scoring.revision, row, col);
+    if (!applied.ok) {
+      setWarning(t(applied.message));
+      return;
+    }
+    const next = applied.state;
+    if (next.scoring && aiSide) next.scoring.accepted[aiSide] = true;
+    setLocalGoState(next);
+    setWarning(null);
+    if (action === "resume") setTurn(next.resumeColor);
+    else if (next.scoring?.accepted.black && next.scoring.accepted.white) {
+      setResult(evaluateGoResult(board, next.scoring.deadStones));
+    }
+  }
+
   return (
-    <div className="game-layout baduk-layout">
-      <section className="board-stage" aria-label={locale === "en" ? "Mini Go board" : "바둑 보드"}>
+    <div className={`game-layout baduk-layout${isFullGo ? " standard-go-layout" : ""}`}>
+      <section className="board-stage" aria-label={locale === "en" ? isFullGo ? "Go board" : "Mini Go board" : isFullGo ? "바둑 보드" : "미니 바둑 보드"}>
         <div className={["wood-frame baduk-frame", boardCosmeticClass, !isOnline ? localStoneCosmeticClass : ""].filter(Boolean).join(" ")}>
-          <div className="baduk-board">
+          <div className={`baduk-board${isFullGo ? " standard-go-board" : ""}`}>
             {boardView.map((rowCells, row) =>
               rowCells.map((stone, col) => {
                 const isLastMove = Boolean(stone && lastBoardMove?.row === row && lastBoardMove?.col === col
                   && lastBoardMove.color === stone);
+                const star = isFullGo ? [3, 9, 15].includes(row) && [3, 9, 15].includes(col) : isBadukStarPoint(row, col);
+                const dead = Boolean(scoring?.deadStones.some((point) => point.row === row && point.col === col));
+                const territory = isScoring && scoring ? scoring.score.ownership[row]?.[col] : null;
+                const pending = pendingGoMove?.row === row && pendingGoMove?.col === col;
                 return (
                   <button
                     className={[
                       "baduk-cell",
-                      isBadukStarPoint(row, col) ? "star" : "",
+                      star ? "star" : "",
+                      row === 0 ? "edge-top" : row === boardView.length - 1 ? "edge-bottom" : "",
+                      col === 0 ? "edge-left" : col === boardView.length - 1 ? "edge-right" : "",
                       stone ? `occupied ${stone}` : "",
+                      dead ? "dead-stone" : "",
+                      pending ? `pending-stone ${turnView}` : "",
                       stone === "black" ? blackStoneCosmeticClass : stone === "white" ? whiteStoneCosmeticClass : "",
                       isLastMove ? "last-move" : "",
                     ]
@@ -5559,17 +5739,32 @@ function BadukGame({
                     key={`${row}-${col}`}
                     onClick={() => playMove(row, col)}
                     title={`${row + 1}, ${col + 1}`}
-                    aria-label={locale === "en" ? `Mini Go row ${row + 1}, column ${col + 1}` : `바둑 ${row + 1}행 ${col + 1}열`}
+                    aria-label={locale === "en" ? `${isFullGo ? "Go" : "Mini Go"} row ${row + 1}, column ${col + 1}${dead ? ", dead group" : ""}` : `${isFullGo ? "바둑" : "미니 바둑"} ${row + 1}행 ${col + 1}열${dead ? ", 사석" : ""}`}
+                    aria-pressed={isScoring && stone ? dead : undefined}
+                    aria-disabled={Boolean(resultView || isSpectator || (!isScoring && (isOnline ? !isMyOnlineTurn : isAiTurn)))}
                   >
-                    {stone && <span className="stone-piece" />}
-                    {isLastMove && <span className="last-move-dot" aria-hidden="true" />}
-                    {!stone && isBadukStarPoint(row, col) && <span className="star-dot" />}
+                    {(stone || pending) && <span className="stone-piece" />}
+                    {isLastMove && !isScoring && <span className="last-move-dot" aria-hidden="true" />}
+                    {!stone && !pending && star && <span className="star-dot" />}
+                    {isScoring && territory && (!stone || dead) && <span className={`territory-marker ${territory}`} aria-hidden="true" />}
+                    {dead && <X className="dead-stone-mark" aria-hidden="true" />}
                   </button>
                 );
               }),
             )}
           </div>
         </div>
+        {pendingGoMove && !isScoring && !resultView && (
+          <div className="go-move-confirm" role="group" aria-label={locale === "en" ? "Confirm move" : "착수 확정"}>
+            <strong>{formatBoardMovePoint({ ...pendingGoMove, color: turnView, number: movesView.length + 1 })}</strong>
+            <button type="button" onClick={() => placeMove(pendingGoMove.row, pendingGoMove.col)}>
+              <Check size={17} />{locale === "en" ? "Place Stone" : "착수"}
+            </button>
+            <button type="button" onClick={() => setPendingGoMove(null)} aria-label={locale === "en" ? "Cancel move" : "착수 취소"} title={locale === "en" ? "Cancel move" : "착수 취소"}>
+              <X size={17} />
+            </button>
+          </div>
+        )}
         {warning && (
           <div className="toast-alert" role="status">
             <Info size={18} />
@@ -5578,12 +5773,14 @@ function BadukGame({
         )}
       </section>
 
-      <aside className="match-console" aria-label={locale === "en" ? "Mini Go match information" : "바둑 대국 정보"}>
+      <aside className="match-console" aria-label={locale === "en" ? isFullGo ? "Go match information" : "Mini Go match information" : "바둑 대국 정보"}>
         <StatusBlock
-          title={localizedResultView ? localizedResultView.title : formatPlayerTurnTitle(turnView, locale)}
+          title={localizedResultView ? localizedResultView.title : isScoring ? locale === "en" ? "Score Review" : "계가 확인" : formatPlayerTurnTitle(turnView, locale)}
           detail={
             localizedResultView
               ? localizedResultView.detail
+              : isScoring
+                ? locale === "en" ? "Chinese area scoring · White +7.5" : "중국식 면적 계가 · 백 덤 7.5집"
               : isSpectator
                 ? t("관전 중 · 착수와 1대1 채팅은 제한됩니다.")
               : isAiMatch && aiMatch
@@ -5615,7 +5812,13 @@ function BadukGame({
           <div>
             <span>{t("포획")}</span>
             <strong>
-              {locale === "en"
+              {isFullGo ? (
+                <>
+                  <span className="go-capture-count">{formatPlayerLabel("black", locale)} {badukState.captures.black}</span>
+                  {" · "}
+                  <span className="go-capture-count">{formatPlayerLabel("white", locale)} {badukState.captures.white}</span>
+                </>
+              ) : locale === "en"
                 ? `Black ${badukState.captures.black} · White ${badukState.captures.white}`
                 : `흑 ${badukState.captures.black} · 백 ${badukState.captures.white}`}
             </strong>
@@ -5629,6 +5832,33 @@ function BadukGame({
             <strong>{badukState.passCount}/2</strong>
           </div>
         </div>
+        {isScoring && scoring && (
+          <section className="go-scoring-panel" aria-label={locale === "en" ? "Score agreement" : "계가 동의"}>
+            <div className="go-score-total">
+              <span>{formatPlayerLabel("black", locale)} <strong>{scoring.score.black.toFixed(1)}</strong></span>
+              <span>{formatPlayerLabel("white", locale)} <strong>{scoring.score.white.toFixed(1)}</strong></span>
+            </div>
+            <div className="go-score-confirmations" role="status">
+              {(["black", "white"] as const).map((color) => (
+                <span key={color} className={scoring.accepted[color] ? "accepted" : ""}>
+                  {scoring.accepted[color] ? <Check size={15} /> : <Clock size={15} />}
+                  {formatPlayerLabel(color, locale)} {scoring.accepted[color] ? locale === "en" ? "confirmed" : "동의" : locale === "en" ? "pending" : "확인 중"}
+                </span>
+              ))}
+            </div>
+            {isOnline && <span className="go-review-clock-owner">{locale === "en" ? `${formatPlayerLabel(turnView, locale)} confirmation clock` : `${formatPlayerLabel(turnView, locale)} 계가 확인 시간`}</span>}
+            {!isSpectator && (
+              <div className="console-actions">
+                <button type="button" onClick={() => handleScoreAction("accept")} disabled={scoring.accepted[onlinePlayerColor ?? playerSide]}>
+                  <Check size={17} />{locale === "en" ? "Confirm Score" : "계가 동의"}
+                </button>
+                <button type="button" onClick={() => handleScoreAction("resume")}>
+                  <Swords size={17} />{locale === "en" ? "Resume Play" : "대국 재개"}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
         <div className="console-actions">
           {resultView ? (
             <button onClick={isOnline ? online.leaveRoom : onReturnToLobby ?? (() => setResult(null))}>
@@ -5642,8 +5872,8 @@ function BadukGame({
             </button>
           ) : (
             <>
-              {isOnline && onlineRoom && !isSpectator && <DrawOfferControls room={onlineRoom} online={online} />}
-              <button onClick={passTurn} disabled={isOnline ? !isMyOnlineTurn : isAiTurn}>
+              {isOnline && onlineRoom && !isSpectator && !isScoring && <DrawOfferControls room={onlineRoom} online={online} />}
+              <button onClick={passTurn} disabled={isScoring || (isOnline ? !isMyOnlineTurn : isAiTurn)}>
                 <Check size={18} />
                 {t("패스")}
               </button>
@@ -6226,6 +6456,9 @@ function getPlayerOutcome(result: MatchResult, playerSide: PlayerColor): RankRes
 }
 
 function getMatchPointText(mode: MatchMode, rankResult?: RankResultNotice | null, locale: Locale = DEFAULT_LOCALE) {
+  if (mode === "ai") {
+    return locale === "en" ? "Practice does not affect records, LP, or coins." : "연습 대국은 전적, LP, 코인에 반영되지 않습니다.";
+  }
   if (mode !== "ranked") {
     return translateKo(locale, "일반전은 LP 변동이 없습니다.");
   }
@@ -6270,12 +6503,13 @@ function TurnTimerBadge({
 }
 
 function MatchElapsedBadge({ seconds }: { seconds: number | null }) {
+  const locale = useLocale();
   const t = useKoText();
   return (
     <div className="match-elapsed">
       <Clock size={17} />
       <span>{t("대국 진행 시간")}</span>
-      <strong>{formatRoomElapsed(seconds ?? 0)}</strong>
+      <strong>{formatRoomElapsed(seconds ?? 0, locale)}</strong>
     </div>
   );
 }
@@ -6359,7 +6593,9 @@ function useOnlineClient(locale: Locale): OnlineClient {
   const [shop, setShop] = useState<ShopState | null>(null);
   const [lobbyChat, setLobbyChat] = useState<ChatMessage[]>([]);
   const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
+  const [systemNotices, setSystemNotices] = useState<SystemNotice[]>([]);
   const [friendRequests, setFriendRequests] = useState<PublicProfile[]>([]);
+  const [socialRevision, setSocialRevision] = useState(0);
   const [promotionNotice, setPromotionNotice] = useState<RankPromotionNotice | null>(null);
   const [placementNotice, setPlacementNotice] = useState<PlacementNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -6434,6 +6670,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
       }
       setShop(normalizeShopState(payload.shop));
       setFriendRequests(normalizePublicProfiles(payload.friendRequests));
+      setSystemNotices((current) => nextUser ? mergeSystemNotices(current, normalizeSystemNotices(payload.systemNotices)) : []);
     } catch {
       setAuthenticated(false);
       setUser(null);
@@ -6441,6 +6678,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
       setRankings(null);
       setShop(null);
       setFriendRequests([]);
+      setSystemNotices([]);
       setPromotionNotice(null);
       setPlacementNotice(null);
     } finally {
@@ -6491,6 +6729,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
           setShop(null);
           setLobbyChat([]);
           setDirectMessages([]);
+          setSystemNotices([]);
           setFriendRequests([]);
           setPromotionNotice(null);
           setPlacementNotice(null);
@@ -6520,6 +6759,9 @@ function useOnlineClient(locale: Locale): OnlineClient {
       if (Array.isArray(message.friendRequests)) {
         setFriendRequests(normalizePublicProfiles(message.friendRequests));
       }
+      if (Array.isArray(message.systemNotices)) {
+        setSystemNotices((current) => mergeSystemNotices(current, normalizeSystemNotices(message.systemNotices)));
+      }
       if (Array.isArray(message.lobbyChat)) {
         setLobbyChat(normalizeChatMessages(message.lobbyChat));
       }
@@ -6534,6 +6776,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
       }
 
       if (message.type === "hello") {
+        setSocialRevision((current) => current + 1);
         setConnected(true);
         setAuthLoading(false);
         setError(null);
@@ -6622,7 +6865,16 @@ function useOnlineClient(locale: Locale): OnlineClient {
         return;
       }
 
+      if (message.type === "userRemoved" && typeof message.userId === "string") {
+        setSocialRevision((current) => current + 1);
+        setFriendRequests((current) => current.filter((profile) => profile.id !== message.userId));
+        setDirectMessages((current) => current.filter((item) => item.senderUserId !== message.userId && item.receiverUserId !== message.userId));
+        setLobbyChat((current) => current.filter((item) => item.userId !== message.userId));
+        return;
+      }
+
       if (message.type === "friendship") {
+        setSocialRevision((current) => current + 1);
         const profile = normalizePublicProfile(message.profile);
         if (profile) {
           setFriendRequests((current) => updateFriendRequestList(current, profile));
@@ -6637,6 +6889,15 @@ function useOnlineClient(locale: Locale): OnlineClient {
           setDirectMessages((current) => appendUniqueDirectMessage(current, nextMessage));
           setError(localeRef.current === "en" ? `New message from ${nextMessage.senderNickname}.` : `${nextMessage.senderNickname}님에게 쪽지가 도착했습니다.`);
         }
+        return;
+      }
+
+      if (message.type === "systemNotice") {
+        setSystemNotices((current) => mergeSystemNotices(current, normalizeSystemNotices([message.notice])));
+        return;
+      }
+      if (message.type === "noticesRead") {
+        setSystemNotices((current) => applyNoticeReadReceipts(current, message.receipts));
         return;
       }
 
@@ -6797,7 +7058,13 @@ function useOnlineClient(locale: Locale): OnlineClient {
     shop,
     lobbyChat,
     directMessages,
+    systemNotices,
+    markNoticesRead: async (ids) => {
+      const payload = await postJson("/api/notices/read", { ids });
+      setSystemNotices((current) => applyNoticeReadReceipts(current, payload.receipts));
+    },
     friendRequests,
+    socialRevision,
     promotionNotice,
     placementNotice,
     error,
@@ -7119,6 +7386,9 @@ function useOnlineClient(locale: Locale): OnlineClient {
     passBadukTurn: () => {
       sendJson({ type: "move", pass: true });
     },
+    updateGoScoring: (action, revision, row, col) => {
+      sendJson({ type: "goScoring", action, revision, row, col });
+    },
     sendChessMove: (from, to, promotion) => {
       sendJson({ type: "move", from, to, promotion });
     },
@@ -7148,6 +7418,7 @@ function normalizeCasualRooms(value: unknown): CasualRooms {
     gomoku: normalizeCasualRoomList(source?.gomoku, "gomoku"),
     chess: normalizeCasualRoomList(source?.chess, "chess"),
     baduk: normalizeCasualRoomList(source?.baduk, "baduk"),
+    go: normalizeCasualRoomList(source?.go, "go"),
   };
 }
 
@@ -7157,6 +7428,7 @@ function normalizeRankedActivity(value: unknown): RankedActivity {
     gomoku: normalizeRankedActivitySummary(source?.gomoku),
     chess: normalizeRankedActivitySummary(source?.chess),
     baduk: normalizeRankedActivitySummary(source?.baduk),
+    go: normalizeRankedActivitySummary(source?.go),
   };
 }
 
@@ -7551,7 +7823,7 @@ function isTier(value: unknown): value is Tier {
 }
 
 function isCategory(value: unknown): value is GameCategory {
-  return value === "gomoku" || value === "chess" || value === "baduk";
+  return isGameCategory(value);
 }
 
 let siteAudioContext: AudioContext | null = null;

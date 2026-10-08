@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import ts from "typescript";
+import { Chess } from "chess.js";
 import { applyBadukMove, createBadukState, createEmptyBoard, getForbiddenReason } from "../server/game-rules.js";
 
 const require = createRequire(import.meta.url);
@@ -43,12 +44,50 @@ test("AI difficulty levels produce legal moves without mutating a tactical renju
   for (const [row, col] of [[7, 6], [7, 8], [6, 7], [8, 7], [6, 6], [8, 8]]) board[row][col] = "black";
   for (const [row, col] of [[5, 7], [9, 7], [7, 5], [7, 9]]) board[row][col] = "white";
   const before = structuredClone(board);
-  for (const difficulty of ["easy", "normal", "hard"]) {
+  for (const difficulty of ["beginner", "normal", "hard"]) {
     const move = local.chooseGomokuAiMove(board, "black", difficulty);
     assert.ok(move);
     assert.equal(board[move.row][move.col], null);
     assert.equal(getForbiddenReason(board, move.row, move.col), null);
     assert.deepEqual(board, before);
+  }
+});
+
+test("every AI difficulty sustains legal alternating games without corrupting its input", () => {
+  for (const difficulty of ["beginner", "normal", "hard"]) {
+    const chess = new Chess();
+    let gomoku = createEmptyBoard(15);
+    let baduk = createEmptyBoard(9);
+    let badukState = local.createLocalBadukState();
+    for (let ply = 0; ply < 16; ply += 1) {
+      const color = ply % 2 ? "white" : "black";
+      if (!chess.isGameOver()) {
+        const fen = chess.fen();
+        const history = chess.history();
+        const move = local.chooseChessAiMove(chess, chess.turn(), difficulty);
+        assert.ok(move);
+        assert.equal(chess.fen(), fen);
+        assert.deepEqual(chess.history(), history);
+        assert.ok(chess.move(move));
+      }
+      const beforeGomoku = structuredClone(gomoku);
+      const stone = local.chooseGomokuAiMove(gomoku, color, difficulty);
+      assert.ok(stone);
+      assert.equal(gomoku[stone.row][stone.col], null);
+      if (color === "black") assert.equal(getForbiddenReason(gomoku, stone.row, stone.col), null);
+      assert.deepEqual(gomoku, beforeGomoku);
+      gomoku[stone.row][stone.col] = color;
+      if (local.evaluateGomokuResult(gomoku, stone.row, stone.col, color)) gomoku = createEmptyBoard(15);
+      const beforeBaduk = structuredClone({ baduk, badukState });
+      const point = local.chooseBadukAiMove(baduk, badukState, color, difficulty);
+      assert.deepEqual({ baduk, badukState }, beforeBaduk);
+      if (point) {
+        const moved = local.applyBadukMoveToBoard(baduk, badukState, color, point.row, point.col);
+        assert.equal(moved.ok, true);
+        baduk = moved.board;
+        badukState = { ...badukState, previousBoardKey: moved.previousBoardKey, passCount: 0 };
+      }
+    }
   }
 });
 

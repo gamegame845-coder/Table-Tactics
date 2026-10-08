@@ -11,7 +11,7 @@ export function getHttpRateScope(pathname) {
   if (pathname.startsWith("/auth/")) return "auth";
   if (/^\/api\/shop\/(purchase|equip|use)$/.test(pathname)) return pathname;
   if (pathname === "/api/dev/load-test/session") return pathname;
-  const section = pathname.match(/^\/api\/(me|health|rankings|profile|profiles|shop|account|reports|blocks|friends|messages|admin|dev)(?:\/|$)/)?.[1];
+  const section = pathname.match(/^\/api\/(me|health|rankings|profile|profiles|shop|account|reports|feedback|notices|blocks|friends|messages|admin|dev)(?:\/|$)/)?.[1];
   return section ? `api:${section}` : "api:other";
 }
 

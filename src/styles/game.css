@@ -181,19 +181,19 @@
   bottom: 50%;
 }
 
-.baduk-cell:nth-child(9n + 1)::before {
+.baduk-cell.edge-left::before {
   left: 50%;
 }
 
-.baduk-cell:nth-child(9n)::before {
+.baduk-cell.edge-right::before {
   right: 50%;
 }
 
-.baduk-cell:nth-child(-n + 9)::after {
+.baduk-cell.edge-top::after {
   top: 50%;
 }
 
-.baduk-cell:nth-last-child(-n + 9)::after {
+.baduk-cell.edge-bottom::after {
   bottom: 50%;
 }
 
@@ -297,6 +297,143 @@
 .baduk-cell .stone-piece {
   width: clamp(18px, 6vw, 43px);
   max-width: 86%;
+}
+
+.standard-go-board {
+  grid-template-columns: repeat(19, minmax(0, 1fr));
+  grid-template-rows: repeat(19, minmax(0, 1fr));
+  padding: 3.8%;
+}
+
+.standard-go-board .stone-piece {
+  width: 90%;
+  max-width: 90%;
+}
+
+.standard-go-board .last-move-dot {
+  width: 25%;
+  max-width: 7px;
+  border-width: 1px;
+  box-shadow: 0 0 0 1px rgba(66, 12, 9, 0.22);
+}
+
+.baduk-cell.pending-stone .stone-piece {
+  opacity: 0.58;
+  animation: none;
+  outline: 1px solid var(--gold);
+}
+
+.baduk-cell.dead-stone .stone-piece {
+  opacity: 0.35;
+  animation: none;
+}
+
+.dead-stone-mark {
+  position: absolute;
+  inset: 20%;
+  z-index: 5;
+  width: 60%;
+  height: 60%;
+  color: #bd3b34;
+  pointer-events: none;
+}
+
+.territory-marker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 4;
+  width: 28%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.territory-marker.black {
+  background: #171411;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.territory-marker.white {
+  background: #fff8e8;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+.go-move-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 0 0;
+}
+
+.go-move-confirm strong {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.go-move-confirm button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text-primary);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.go-scoring-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+}
+
+.go-score-total,
+.go-score-confirmations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.go-score-total span {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.go-score-total strong {
+  margin-left: 6px;
+  color: var(--text-primary);
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.go-score-confirmations span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.go-score-confirmations .accepted {
+  color: #91cfb5;
+}
+
+.go-review-clock-owner {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.go-scoring-panel .console-actions {
+  margin: 0;
 }
 
 .last-move-dot {
@@ -1027,6 +1164,22 @@
 
 .baduk-score-panel {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.standard-go-layout .baduk-score-panel {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.7fr);
+}
+
+.standard-go-layout .baduk-score-panel strong {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.standard-go-layout .go-capture-count {
+  display: inline-block;
+  color: inherit;
+  font-size: inherit;
+  white-space: nowrap;
 }
 
 .captured-panel div {

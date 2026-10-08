@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeAdminReportsPayload, requireAdminRequest } from "../server/admin.js";
-import { getAdminPageScript } from "../server/admin-page.js";
+import { getAdminPageHtml, getAdminPageScript } from "../server/admin-page.js";
 
 const ADMIN_TOKEN = "abcdefghijklmnopqrstuvwxyz123456";
 
@@ -50,4 +50,16 @@ test("admin report payload applies status and limit parameters", () => {
 
 test("admin page script stays syntactically valid", () => {
   assert.doesNotThrow(() => new Function(getAdminPageScript()));
+});
+
+test("admin page exposes Korean categories and protected support controls", () => {
+  const html = getAdminPageHtml();
+  for (const label of ["운영 현황", "유저 관리", "신고", "제보", "안내 발송", "닉네임 재설정", "강제 탈퇴", "인증 해제"]) assert.ok(html.includes(label));
+  assert.match(html, /noindex,nofollow/);
+  assert.match(html, /type="password"/);
+  assert.match(html, /id="notice-delivery"/);
+  assert.match(html, /value="notification">알림/);
+  assert.match(html, /value="popup">팝업 메시지/);
+  assert.ok(!html.includes(ADMIN_TOKEN));
+  assert.match(getAdminPageScript(), /timeZone:"Asia\/Seoul"/);
 });

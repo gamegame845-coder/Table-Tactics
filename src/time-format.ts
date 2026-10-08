@@ -5,11 +5,11 @@ export function formatQueueElapsed(seconds: number) {
   return `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
 }
 
-export function formatRoomElapsed(seconds: number) {
+export function formatRoomElapsed(seconds: number, locale: "ko" | "en" = "ko") {
   const safeSeconds = Math.max(0, Math.floor(seconds));
   const minutes = Math.floor(safeSeconds / 60);
   const remainingSeconds = safeSeconds % 60;
-  return `${minutes}분 ${remainingSeconds}초`;
+  return locale === "en" ? `${minutes}m ${remainingSeconds}s` : `${minutes}분 ${remainingSeconds}초`;
 }
 
 export function formatWaitingRoomAge(seconds: number) {

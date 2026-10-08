@@ -8,6 +8,7 @@ import { Chess } from "chess.js";
 import { WebSocketServer, WebSocket } from "ws";
 import { makeAdminReportsPayload, requireAdminRequest } from "./admin.js";
 import { getAdminPageHtml, getAdminPageScript } from "./admin-page.js";
+import { handleSupportRequest } from "./support-routes.js";
 import { createOpsMonitor, makeAdminEventsPayload } from "./ops.js";
 import { consumeWindow, getClientAddress, getHttpRateScope } from "./request-guards.js";
 import {
@@ -17,7 +18,8 @@ import {
   SHOP_ITEM_BY_ID,
   SHOP_ITEMS,
 } from "./shop-catalog.js";
-import { DEFAULT_EQUIPPED_COSMETICS } from "./store-defaults.js";
+import { CATEGORIES, DEFAULT_EQUIPPED_COSMETICS } from "./store-defaults.js";
+import { GO_BOARD_SIZE, applyGoMove, createGoState, evaluateGoResult, passGoTurn, updateGoScoring } from "../shared/go-rules.js";
 import {
   CHALLENGER_LIMIT,
   GRANDMASTER_LIMIT,
@@ -66,6 +68,7 @@ const sessionMaxAgeSeconds = 30 * 24 * 60 * 60;
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 const gomokuTurnTimeoutMs = readPositiveMs(process.env.GOMOKU_TURN_TIMEOUT_MS, 30_000);
 const badukTurnTimeoutMs = readPositiveMs(process.env.BADUK_TURN_TIMEOUT_MS, 40_000);
+const goTurnTimeoutMs = readPositiveMs(process.env.GO_TURN_TIMEOUT_MS, badukTurnTimeoutMs);
 const chessTurnTimeoutMs = readPositiveMs(process.env.CHESS_TURN_TIMEOUT_MS, 50_000);
 const reconnectGraceMs = readPositiveMs(process.env.RECONNECT_GRACE_MS, 15_000);
 const devLoadTestSecret = process.env.DEV_LOAD_TEST_SECRET ?? "";
@@ -76,6 +79,8 @@ const PROFILE_SEARCH_LIMIT = 12;
 const MAX_WS_CONNECTIONS_PER_IP = readPositiveMs(process.env.MAX_WS_CONNECTIONS_PER_IP, 24);
 const MAX_WS_CONNECTIONS_PER_USER = readPositiveMs(process.env.MAX_WS_CONNECTIONS_PER_USER, 4);
 const MAX_WS_BUFFERED_AMOUNT = readPositiveMs(process.env.MAX_WS_BUFFERED_AMOUNT, 2_000_000);
+const LOBBY_BROADCAST_INTERVAL_MS = 100;
+const MAX_LOBBY_BUFFERED_AMOUNT = Math.floor(MAX_WS_BUFFERED_AMOUNT / 4);
 const RUNTIME_CLEANUP_INTERVAL_MS = readPositiveMs(process.env.RUNTIME_CLEANUP_INTERVAL_MS, 60_000);
 const OPS_EVENT_LIMIT = readPositiveMs(process.env.OPS_EVENT_LIMIT, 500);
 const HTTP_RATE_WINDOW_MS = readPositiveMs(process.env.HTTP_RATE_WINDOW_MS, 60_000);
@@ -139,7 +144,7 @@ const oauthProviders = {
   },
 };
 
-const GAME_CATEGORIES = ["gomoku", "chess", "baduk"];
+const GAME_CATEGORIES = CATEGORIES;
 const POINT_LABEL = "LP";
 const RANK_WIN_LP = 17;
 const RANK_DRAW_LP = 0;
@@ -189,7 +194,7 @@ const data = store.data;
 const leaderboardCache = new Map();
 const EMPTY_ONLINE_USER_IDS = new Set();
 let leaderboardCacheVersion = 0;
-let lobbyBroadcastScheduled = false;
+let lobbyBroadcastTimer = null;
 
 function invalidateRankingCache(category = null) {
   leaderboardCacheVersion += 1;
@@ -318,6 +323,11 @@ async function handleHttpRequest(req, res) {
     return;
   }
 
+  if (await handleSupportRequest(req, res, url, {
+    store, adminToken, readAuthenticatedJsonBody, readJsonBody, requireRequestUser,
+    sendJsonResponse, notifySystemNotice, notifyNoticeReads, ops,
+  })) return;
+
   if (url.pathname === "/api/dev/load-test/session" && req.method === "POST") {
     await createDevLoadTestSession(req, res);
     return;
@@ -369,6 +379,7 @@ async function handleHttpRequest(req, res) {
     await endActiveRoomsForModeration(targetUserId, "운영자 조치로 계정이 탈퇴 처리되었습니다.");
     removeUserFromWaitingStates(targetUserId);
     const deleted = await store.deleteUserAccount(targetUserId);
+    notifyUserRemoved(targetUserId);
     invalidateRankingCache();
     closeUserSockets(targetUserId, "Account removed by admin");
     broadcastLobby();
@@ -401,6 +412,7 @@ async function handleHttpRequest(req, res) {
       user: user ? serializeUser(user) : null,
       rankings: user ? getRankingsFor(user.id) : null,
       friendRequests: user ? getFriendRequestProfiles(user.id) : [],
+      systemNotices: user ? store.getSystemNotices(user.id) : [],
       authProviders: getAuthProviderStatus(),
       shop,
     });
@@ -446,6 +458,7 @@ async function handleHttpRequest(req, res) {
     }
     removeUserFromWaitingStates(user.id);
     await store.deleteUserAccount(user.id);
+    notifyUserRemoved(user.id);
     invalidateRankingCache();
     clearCookie(res, sessionCookieName);
     closeUserSockets(user.id);
@@ -1021,6 +1034,8 @@ async function shutdown(signal) {
   clearInterval(heartbeatInterval);
   clearInterval(runtimeCleanupInterval);
   clearInterval(rankedMatchInterval);
+  clearTimeout(lobbyBroadcastTimer);
+  lobbyBroadcastTimer = null;
   for (const client of clients.values()) {
     client.ws.close(1012, "Server restarting");
   }
@@ -1447,7 +1462,11 @@ async function readJsonBody(req) {
   }
 
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Expected an object");
+    }
+    return parsed;
   } catch {
     throw Object.assign(new Error("잘못된 JSON 요청입니다."), { status: 400 });
   }
@@ -1805,6 +1824,7 @@ async function handleMessage(client, message) {
       user: client.user ? serializeUser(client.user) : null,
       rankings: client.user ? getRankingsFor(client.id) : null,
       friendRequests: client.user ? getFriendRequestProfiles(client.id) : [],
+      systemNotices: client.user ? store.getSystemNotices(client.id) : [],
       authProviders: getAuthProviderStatus(),
       shop: client.user ? await getShopState(client.id) : null,
       lobbyChat: client.user ? getLobbyChatSnapshot(client.id) : [],
@@ -1898,6 +1918,11 @@ async function handleMessage(client, message) {
 
   if (message.type === "move") {
     await handleMove(client, message);
+    return;
+  }
+
+  if (message.type === "goScoring") {
+    await handleGoScoring(client, message);
     return;
   }
 
@@ -2330,11 +2355,6 @@ function joinCasualRoom(client, roomId) {
     send(client.ws, { type: "error", message: "이미 온라인 대국 중입니다." });
     return;
   }
-  if (!prepareSingleActiveClient(client)) {
-    return;
-  }
-
-  leaveSpectatorRoom(client);
   const waitingRoom = casualRooms.get(roomId);
   if (!waitingRoom) {
     send(client.ws, { type: "error", message: "이미 사라진 방입니다." });
@@ -2360,6 +2380,8 @@ function joinCasualRoom(client, roomId) {
     return;
   }
 
+  if (!prepareSingleActiveClient(client)) return;
+  leaveSpectatorRoom(client);
   leaveQueue(client);
   leaveCasualRoom(client);
   casualRooms.delete(roomId);
@@ -2382,10 +2404,6 @@ function joinSpectatorRoom(client, roomId) {
     send(client.ws, { type: "error", message: "대국 중에는 관전할 수 없습니다." });
     return;
   }
-  if (!prepareSingleActiveClient(client)) {
-    return;
-  }
-
   const room = rooms.get(roomId);
   if (!room || room.finished || room.mode !== "casual") {
     send(client.ws, { type: "error", message: "관전할 수 있는 일반전 방이 없습니다." });
@@ -2401,6 +2419,7 @@ function joinSpectatorRoom(client, roomId) {
     return;
   }
 
+  if (!prepareSingleActiveClient(client)) return;
   leaveQueue(client);
   leaveCasualRoom(client);
   leaveSpectatorRoom(client);
@@ -2461,10 +2480,11 @@ function createRoom(category, mode, a, b) {
     boardSkin: playerCosmetics[boardOwnerColor].boardSkin,
     boardOwnerColor,
     turn: firstColor,
-    board: createEmptyBoard(category === "baduk" ? BADUK_BOARD_SIZE : BOARD_SIZE),
+    board: createEmptyBoard(category === "go" ? GO_BOARD_SIZE : category === "baduk" ? BADUK_BOARD_SIZE : BOARD_SIZE),
     moves: [],
     chess: category === "chess" ? new Chess() : null,
     baduk: category === "baduk" ? createBadukState() : null,
+    go: category === "go" ? createGoState() : null,
     chat: [],
     drawOffer: null,
     result: null,
@@ -2538,6 +2558,9 @@ function getTurnTimeoutMs(category) {
   if (category === "baduk") {
     return badukTurnTimeoutMs;
   }
+  if (category === "go") {
+    return goTurnTimeoutMs;
+  }
   return gomokuTurnTimeoutMs;
 }
 
@@ -2557,7 +2580,7 @@ async function handleMove(client, message) {
   }
 
   const color = room.colorsById[client.id];
-  if (room.turn !== color) {
+  if (!color || room.turn !== color) {
     send(client.ws, { type: "error", message: "상대 차례입니다." });
     return;
   }
@@ -2629,6 +2652,29 @@ async function handleMove(client, message) {
     return;
   }
 
+  if (room.category === "go") {
+    const applied = message.pass === true
+      ? passGoTurn(room.board, room.go, color)
+      : applyGoMove(room.board, room.go, color, message.row, message.col);
+    if (!applied.ok) {
+      send(client.ws, { type: "error", message: applied.message });
+      return;
+    }
+    room.go = applied.state;
+    if (message.pass === true) {
+      room.moves.push({ color, number: room.moves.length + 1, pass: true });
+    } else {
+      room.board = applied.board;
+      room.moves.push({ row: message.row, col: message.col, color, number: room.moves.length + 1, captures: applied.captures });
+    }
+    clearOpponentDrawOffer(room, client);
+    if (room.go.phase === "scoring") room.drawOffer = null;
+    room.turn = color === "black" ? "white" : "black";
+    scheduleTurnTimeout(room);
+    sendRoom(room);
+    return;
+  }
+
   const from = typeof message.from === "string" ? message.from : "";
   const to = typeof message.to === "string" ? message.to : "";
   const promotion = typeof message.promotion === "string" ? message.promotion : undefined;
@@ -2661,6 +2707,40 @@ async function handleMove(client, message) {
 
   room.turn = room.chess.turn() === "w" ? "white" : "black";
   scheduleTurnTimeout(room);
+  sendRoom(room);
+}
+
+async function handleGoScoring(client, message) {
+  const room = rooms.get(client.roomId);
+  const color = room?.colorsById[client.id];
+  if (!room || room.finished || room.category !== "go" || !color) {
+    send(client.ws, { type: "error", message: "대국 참가자만 계가를 확인할 수 있습니다." });
+    return;
+  }
+  if (isTurnExpired(room)) {
+    await finishTurnTimeout(room);
+    return;
+  }
+  const applied = updateGoScoring(room.board, room.go, color, message.action, message.revision, message.row, message.col);
+  if (!applied.ok) {
+    send(client.ws, { type: "error", message: applied.message });
+    sendRoom(room);
+    return;
+  }
+  const wasAccepted = room.go.scoring?.accepted[color];
+  room.go = applied.state;
+  if (applied.complete) {
+    await finishRoom(room, { ...evaluateGoResult(room.board, room.go.scoring.deadStones), endReason: "normal" });
+    return;
+  }
+  if (message.action === "resume") {
+    room.turn = room.go.resumeColor;
+    scheduleTurnTimeout(room);
+  } else if (message.action === "accept" && !wasAccepted && room.turn === color) {
+    room.turn = color === "black" ? "white" : "black";
+    scheduleTurnTimeout(room);
+  }
+  // Marking stones never extends the review clock; the pending player must respond.
   sendRoom(room);
 }
 
@@ -2914,10 +2994,13 @@ async function finalizeRoom(room, result) {
   clearTurnTimeout(room);
   clearReconnectTimers(room);
   const hasPlay = hasBothPlayersMoved(room);
-  const progressionEligible = result.winner !== "draw" || hasPlay;
+  const unplayedGoScore = room.category === "go" && result.endReason === "normal" && !hasPlay;
+  const progressionEligible = (result.winner !== "draw" || hasPlay) && !unplayedGoScore;
   room.result = progressionEligible ? result : {
     ...result,
-    detail: "양쪽 모두 한 수 이상 두기 전의 무승부는 전적, 배치 평가, LP 및 코인에 반영되지 않습니다.",
+    detail: unplayedGoScore
+      ? "양쪽 모두 한 수 이상 두기 전의 계가는 전적, 배치 평가, LP 및 코인에 반영되지 않습니다."
+      : "양쪽 모두 한 수 이상 두기 전의 무승부는 전적, 배치 평가, LP 및 코인에 반영되지 않습니다.",
   };
   room.finished = true;
   room.turn = null;
@@ -3019,9 +3102,10 @@ function serializeRoom(room, yourColor, role = "player") {
     },
     boardSkin: room.boardSkin ?? DEFAULT_EQUIPPED_COSMETICS.boardSkin,
     boardOwnerColor: room.boardOwnerColor ?? null,
-    board: room.category === "gomoku" || room.category === "baduk" ? room.board : undefined,
-    moves: room.category === "gomoku" || room.category === "baduk" ? room.moves : undefined,
+    board: room.category !== "chess" ? room.board : undefined,
+    moves: room.category !== "chess" ? room.moves : undefined,
     baduk: room.category === "baduk" ? serializeBadukState(room) : undefined,
+    go: room.category === "go" ? serializeGoState(room) : undefined,
     fen: room.category === "chess" ? room.chess.fen() : undefined,
     history: room.category === "chess" ? room.chess.history({ verbose: true }) : undefined,
     chat: room.chat,
@@ -3075,6 +3159,11 @@ function serializeBadukState(room) {
   };
 }
 
+function serializeGoState(room) {
+  const { positionHistory: _history, ...state } = room.go;
+  return state;
+}
+
 function serializeDrawOffer(room) {
   if (!room.drawOffer) {
     return null;
@@ -3088,36 +3177,30 @@ function serializeDrawOffer(room) {
 }
 
 async function applyRankedResult(room, result) {
-  const participants = [];
+  const participants = Object.entries(room.players).map(([color, client]) => ({ color, client }));
   const moveCount = getRankedMoveCount(room);
-  for (const [color, client] of Object.entries(room.players)) {
-    const record = await store.ensureRankRecord(client.id, room.category, client.name);
-    participants.push({ color, client, record });
-  }
-  invalidateRankingCache(room.category);
-
-  const beforeEntries = new Map(
-    participants.map(({ client }) => [
-      client.id,
-      getLeaderboardEntryBase(room.category, client.id),
-    ]),
-  );
-
-  const nextRecords = participants.map(({ color, client, record }) => {
-    const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
-    const playerEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id, EMPTY_ONLINE_USER_IDS);
-    const opponent = participants.find((participant) => participant.client.id !== client.id);
-    const opponentEntry = opponent
-      ? beforeEntries.get(opponent.client.id) ?? makeUnrankedCurrent(room.category, opponent.client.id, EMPTY_ONLINE_USER_IDS)
-      : null;
-    return getNextRankRecord(record, {
-      outcome,
-      moveCount,
-      endReason: result.endReason ?? "normal",
-      opponentScore: getPlacementOpponentScore({ outcome, record, playerEntry, opponentEntry }),
+  let beforeEntries;
+  // Read, score and save both players under the same season/mutation boundary.
+  await store.updateRankRecords(room.category, participants.map(({ client }) => ({ id: client.id, name: client.name })), (records) => {
+    invalidateRankingCache(room.category);
+    beforeEntries = new Map(participants.map(({ client }) => [client.id, getLeaderboardEntryBase(room.category, client.id)]));
+    return participants.map(({ color, client }, index) => {
+      const record = records[index];
+      const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
+      const playerEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id, EMPTY_ONLINE_USER_IDS);
+      const opponent = participants.find((participant) => participant.client.id !== client.id);
+      const opponentEntry = opponent
+        ? beforeEntries.get(opponent.client.id) ?? makeUnrankedCurrent(room.category, opponent.client.id, EMPTY_ONLINE_USER_IDS)
+        : null;
+      return getNextRankRecord(record, {
+        category: room.category,
+        outcome,
+        moveCount,
+        endReason: result.endReason ?? "normal",
+        opponentScore: getPlacementOpponentScore({ outcome, record, playerEntry, opponentEntry }),
+      });
     });
   });
-  await store.saveRankRecords(room.category, nextRecords);
   invalidateRankingCache(room.category);
 
   const promotions = {};
@@ -3155,7 +3238,7 @@ async function applyRankedResult(room, result) {
   return { promotions, rankResults };
 }
 
-function getNextRankRecord(record, { outcome, moveCount, endReason, opponentScore = 0 }) {
+function getNextRankRecord(record, { category, outcome, moveCount, endReason, opponentScore = 0 }) {
   const previousLossStreak = record.lossStreak ?? 0;
   const nextWinStreak = outcome === "win" ? (record.winStreak ?? 0) + 1 : 0;
   const nextLossStreak = outcome === "loss" ? previousLossStreak + 1 : 0;
@@ -3179,7 +3262,8 @@ function getNextRankRecord(record, { outcome, moveCount, endReason, opponentScor
       placementDraws: (record.placementDraws ?? 0) + (outcome === "draw" ? 1 : 0),
       placementLosses: (record.placementLosses ?? 0) + (outcome === "loss" ? 1 : 0),
       placementMoveScore:
-        (record.placementMoveScore ?? 0) + getPlacementMoveScore({ outcome, moveCount, endReason }),
+        (record.placementMoveScore ?? 0) + getPlacementMoveScore({ outcome,
+          moveCount: category === "go" ? Math.ceil(moveCount * 81 / 361) : moveCount, endReason }),
       placementOpponentScore: Math.min(
         PLACEMENT_OPPONENT_SCORE_CAP,
         (record.placementOpponentScore ?? 0) + Math.max(0, opponentScore),
@@ -3358,6 +3442,7 @@ function getPlacementOpponentTierIndex(entry) {
 }
 
 function getRankedMoveCount(room) {
+  if (room.category === "go") return room.moves.filter((move) => !move.pass).length;
   if (room.category === "gomoku" || room.category === "baduk") {
     return room.moves.length;
   }
@@ -3426,14 +3511,14 @@ async function sendShopUpdate(userId) {
 }
 
 function broadcastLobby() {
-  if (lobbyBroadcastScheduled) {
+  if (shuttingDown || lobbyBroadcastTimer) {
     return;
   }
-  lobbyBroadcastScheduled = true;
-  setImmediate(() => {
-    lobbyBroadcastScheduled = false;
+  lobbyBroadcastTimer = setTimeout(() => {
+    lobbyBroadcastTimer = null;
     flushLobbyBroadcast();
-  });
+  }, LOBBY_BROADCAST_INTERVAL_MS);
+  lobbyBroadcastTimer.unref?.();
 }
 
 function flushLobbyBroadcast() {
@@ -3447,6 +3532,10 @@ function flushLobbyBroadcast() {
 
   for (const client of clients.values()) {
     if (client.id && client.ws.readyState === WebSocket.OPEN) {
+      if (client.ws.bufferedAmount > MAX_LOBBY_BUFFERED_AMOUNT) {
+        broadcastLobby();
+        continue;
+      }
       if (!rankingsByUserId.has(client.id)) {
         rankingsByUserId.set(client.id, getRankingsFor(client.id, onlineUserIds, rankingContext));
       }
@@ -3477,6 +3566,26 @@ function broadcastLobbyChat(chatMessage) {
       type: "lobbyChat",
       message: chatMessage,
     });
+  }
+}
+
+function notifyUserRemoved(userId) {
+  for (const client of clients.values()) {
+    if (client.user && client.id !== userId) send(client.ws, { type: "userRemoved", userId });
+  }
+}
+
+function notifySystemNotice(notice) {
+  for (const client of clients.values()) {
+    if (!client.user) continue;
+    const serialized = store.getSystemNoticeForUser(notice.id, client.id);
+    if (serialized) send(client.ws, { type: "systemNotice", notice: serialized });
+  }
+}
+
+function notifyNoticeReads(userId, receipts) {
+  for (const client of clients.values()) {
+    if (client.id === userId) send(client.ws, { type: "noticesRead", receipts });
   }
 }
 
@@ -3585,10 +3694,12 @@ function getOperationalHealth() {
       turnTimeoutsMs: {
         gomoku: gomokuTurnTimeoutMs,
         baduk: badukTurnTimeoutMs,
+        go: goTurnTimeoutMs,
         chess: chessTurnTimeoutMs,
       },
       gomokuTurnTimeoutMs,
       badukTurnTimeoutMs,
+      goTurnTimeoutMs,
       chessTurnTimeoutMs,
       reconnectGraceMs,
       maxWsConnectionsPerIp: MAX_WS_CONNECTIONS_PER_IP,
@@ -3732,6 +3843,10 @@ function send(ws, payload) {
   }
   const body = JSON.stringify(payload);
   if (ws.bufferedAmount + Buffer.byteLength(body) > MAX_WS_BUFFERED_AMOUNT) {
+    if (payload.type === "lobby") {
+      broadcastLobby();
+      return false;
+    }
     ws.close(1013, "Connection too slow");
     return false;
   }

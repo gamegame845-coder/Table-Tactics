@@ -6,9 +6,12 @@ export const DEFAULT_DATA = {
   rankSeasonBase: null,
   rankSeasonArchive: {},
   rankPlacementVersion: null,
-  players: { gomoku: {}, chess: {}, baduk: {} },
+  players: { gomoku: {}, chess: {}, baduk: {}, go: {} },
   matches: {},
   reports: {},
+  feedback: {},
+  systemNotices: {},
+  noticeReads: {},
   blocks: {},
   friends: {},
   wallets: {},
@@ -20,7 +23,7 @@ export const DEFAULT_DATA = {
   lobbyChat: [],
 };
 
-export const CATEGORIES = ["gomoku", "chess", "baduk"];
+export const CATEGORIES = ["gomoku", "chess", "baduk", "go"];
 export const NICKNAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 export const KOREA_TIME_OFFSET_MS = 9 * 60 * 60 * 1000;
 export const MAX_TIMEOUT_MS = 2_147_483_647;

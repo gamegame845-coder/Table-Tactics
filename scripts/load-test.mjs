@@ -275,7 +275,7 @@ function readNonNegativeInteger(value, fallback) {
 }
 
 function readCategory(value) {
-  return ["gomoku", "chess", "baduk"].includes(value) ? value : "gomoku";
+  return ["gomoku", "chess", "baduk", "go"].includes(value) ? value : "gomoku";
 }
 
 function sleep(ms) {

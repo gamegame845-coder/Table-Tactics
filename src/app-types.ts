@@ -2,8 +2,9 @@ import type { Color, PieceSymbol, Square } from "chess.js";
 import type { CosmeticSlot, EquippedCosmetics } from "./cosmetics";
 import type { Tier } from "./rank-system";
 import type { ServerClock } from "./match-clock";
+import type { GoState } from "../shared/go-rules.js";
 
-export type GameCategory = "gomoku" | "chess" | "baduk";
+export type GameCategory = (typeof import("./game-constants").GAME_CATEGORIES)[number];
 export type MatchMode = "casual" | "ranked" | "ai";
 export type ProfileRecordScope = "total" | "casual" | "ranked";
 export type PlayerColor = "black" | "white";
@@ -11,7 +12,9 @@ export type MatchWinner = PlayerColor | "draw";
 export type Stone = PlayerColor | null;
 export type AiDifficultyId = "beginner" | "normal" | "hard";
 export type AuthProviderId = "kakao" | "discord" | "google";
-export type ActivityTab = "overview" | "messages" | "friends";
+export type ActivityTab = "overview" | "messages" | "friends" | "notices";
+
+export type SystemNotice = { id: string; title: string; body: string; delivery: "notification" | "popup"; createdAt: string; readAt: string | null };
 export type ShopItemType = "cosmetic" | "consumable";
 export type AuthProvider = {
   id: AuthProviderId;
@@ -351,6 +354,7 @@ export type OnlineRoom = {
   board?: Stone[][];
   moves?: GomokuMove[];
   baduk?: BadukRoomState;
+  go?: Omit<GoState, "positionHistory">;
   fen?: string;
   history?: ChessHistoryMove[];
   chat?: ChatMessage[];
@@ -384,7 +388,10 @@ export type OnlineClient = {
   shop: ShopState | null;
   lobbyChat: ChatMessage[];
   directMessages: DirectMessage[];
+  systemNotices: SystemNotice[];
+  markNoticesRead: (ids: string[]) => Promise<void>;
   friendRequests: PublicProfile[];
+  socialRevision: number;
   promotionNotice: RankPromotionNotice | null;
   placementNotice: PlacementNotice | null;
   error: string | null;
@@ -417,6 +424,7 @@ export type OnlineClient = {
   sendGomokuMove: (row: number, col: number) => void;
   sendBadukMove: (row: number, col: number) => void;
   passBadukTurn: () => void;
+  updateGoScoring: (action: "toggleDead" | "accept" | "resume", revision: number, row?: number, col?: number) => void;
   sendChessMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
   offerDraw: () => void;
   respondDrawOffer: (accept: boolean) => void;
