@@ -317,15 +317,15 @@ const UI_TEXT = {
       loginRequiredTitle: "로그인이 필요합니다",
       loginRequiredCopy: "일반전, 랭크전, AI 연습 모두 로그인 후 이용할 수 있습니다.",
       loginRequiredHelp: "우측 상단의 로그인 버튼으로 입장하세요.",
-      aiTitle: "AI 연습 모드",
+      aiTitle: "연습 대국",
       aiCopy: "사람과의 일반/랭크 대국에서 분리된 개인 연습 공간입니다.",
       aiHelp: "전적, LP, 랭킹에는 반영되지 않습니다.",
       rankedTitle: "랭크 매칭",
-      rankedCopy: "상대평가 티어와 LP 기준으로 상대를 찾습니다.",
+      rankedCopy: "시즌 랭크 · 흑/백 무작위 배정",
       cancelQueue: "대기 취소",
-      startRanked: "랭크 매칭 시작",
+      startRanked: "매칭 시작",
       publicRooms: "개 공개 방",
-      casualCopy: "열린 방을 골라 입장하거나 직접 방을 만들어 상대를 기다릴 수 있습니다. 흑/백은 서버가 랜덤 배정합니다.",
+      casualCopy: "2인 대국 · 흑/백 무작위 배정",
       cancelRoomWait: "방 대기 취소",
       createRoom: "방 만들기",
     },
@@ -503,15 +503,15 @@ const UI_TEXT = {
       loginRequiredTitle: "Login required",
       loginRequiredCopy: "Casual, ranked, and AI practice all require login.",
       loginRequiredHelp: "Use the login button in the top right to enter.",
-      aiTitle: "AI Practice Mode",
+      aiTitle: "Practice Match",
       aiCopy: "A private practice space separated from human casual and ranked matches.",
       aiHelp: "Records, LP, and rankings are not affected.",
       rankedTitle: "Ranked Matchmaking",
-      rankedCopy: "Opponents are found by tier evaluation and LP.",
+      rankedCopy: "Seasonal rank · Random sides",
       cancelQueue: "Cancel queue",
-      startRanked: "Start ranked queue",
+      startRanked: "Find Match",
       publicRooms: "public rooms",
-      casualCopy: "Choose an open room or create one and wait for an opponent. Sides are randomly assigned by the server.",
+      casualCopy: "2 players · Random sides",
       cancelRoomWait: "Cancel room wait",
       createRoom: "Create room",
     },
@@ -1222,7 +1222,6 @@ function App() {
   return (
     <LocaleContext.Provider value={locale}>
     <div className="app-shell lobby-shell">
-      <div className="grain" />
       <header className="top-nav" aria-label={text.nav.mainMenu}>
         <button type="button" className="brand-lockup" onClick={goHome} aria-label={text.nav.homeLabel}>
           <img className="brand-mark" src="/table-tactics-mark.png" alt="" aria-hidden="true" />
@@ -1278,9 +1277,14 @@ function App() {
                   <span><InlineTierName name={getRankTierLabel(currentEntry)} /> · {currentEntry.rp} {POINT_LABEL}</span>
                 </div>
               </button>
-              <button className="auth-button secondary" onClick={online.logout}>
+              <button
+                className="auth-button secondary logout-button"
+                onClick={online.logout}
+                aria-label={text.nav.logout}
+                title={text.nav.logout}
+              >
                 <LogOut size={16} />
-                {text.nav.logout}
+                <span>{text.nav.logout}</span>
               </button>
             </>
           ) : (
@@ -1447,21 +1451,10 @@ function App() {
               />
             )}
             <section className="lobby-hero">
-              <div>
-                <h1>
-                  {mode === "casual"
-                    ? text.hero.casual.title
-                    : mode === "ranked"
-                      ? text.hero.ranked.title
-                      : text.hero.ai.title}
-                </h1>
-                <p>
-                  {mode === "casual"
-                    ? text.hero.casual.description
-                    : mode === "ranked"
-                      ? text.hero.ranked.description
-                      : text.hero.ai.description}
-                </p>
+              <div className="lobby-title">
+                <span className="lobby-mode-label">{text.modes[mode]}</span>
+                <h1>{getCategoryLabel(category, locale)}</h1>
+                <p>{text.categoryDescriptions[category]}</p>
               </div>
               <LobbyActions
                 category={category}
@@ -2082,7 +2075,6 @@ function LobbyActions({
       <div className="lobby-action-card">
         <strong>{text.lobbyAction.loginRequiredTitle}</strong>
         <span>{text.lobbyAction.loginRequiredCopy}</span>
-        <p>{text.lobbyAction.loginRequiredHelp}</p>
       </div>
     );
   }
@@ -2091,7 +2083,6 @@ function LobbyActions({
     return (
       <div className="lobby-action-card">
         <strong>{text.lobbyAction.aiTitle}</strong>
-        <span>{text.lobbyAction.aiCopy}</span>
         <p>{text.lobbyAction.aiHelp}</p>
       </div>
     );
@@ -2731,8 +2722,10 @@ function ProfilePanel({
   return (
     <section
       className={["profile-panel rank-panel", profileFrameClass].filter(Boolean).join(" ")}
+      data-tier={online.authenticated ? currentTier.name : "Unranked"}
       style={{ "--tier": currentTier.accent } as React.CSSProperties}
     >
+      <span className="profile-tier-sheen" aria-hidden="true" />
       <div className="rank-heading">
         <div>
           <span>{text.profile.section}</span>
@@ -2964,7 +2957,12 @@ function ShopPanel({ online }: { online: OnlineClient }) {
                   const affordable = shop.wallet.coins >= item.price.coins && shop.wallet.credits >= item.price.credits;
                   const disabled = busyItemId === item.id || equipped || (!owned && !affordable);
                   return (
-                    <article className={`shop-item ${equipped ? "equipped" : ""}`} key={item.id}>
+                    <article
+                      className={`shop-item ${equipped ? "equipped" : ""}`}
+                      key={item.id}
+                      tabIndex={0}
+                      aria-label={locale === "en" ? `${item.name} preview` : `${item.name} 미리보기`}
+                    >
                       <div className="shop-item-copy">
                         <strong>{item.name}</strong>
                         <span>{item.description}</span>
@@ -3445,8 +3443,10 @@ function ProfileDetailPage({
       ) : (
         <div
           className={["profile-detail-card", getProfileFrameClass(profile.cosmetics?.profileFrame)].filter(Boolean).join(" ")}
+          data-tier={profile.primaryTier.name}
           style={{ "--tier": profile.primaryTier.accent } as React.CSSProperties}
         >
+          <span className="profile-tier-sheen" aria-hidden="true" />
           <div className="profile-detail-hero">
             <div className="profile-avatar">
               <UserRound size={36} />
@@ -3455,8 +3455,9 @@ function ProfileDetailPage({
               <span>{text.profile.playerProfile}</span>
               <h1>{profile.nickname}</h1>
               <p>
-                {text.profile.joinedAt} {profile.joinedAt ? new Date(profile.joinedAt).toLocaleDateString(getDateLocale(locale)) : "-"} ·
-                {selectedRecordLabel} {selectedRecords ? getRecordTotal(selectedRecords) : 0}{text.records.games} ·
+                {text.profile.joinedAt} {profile.joinedAt ? new Date(profile.joinedAt).toLocaleDateString(getDateLocale(locale)) : "-"}
+                {" · "}{selectedRecordLabel} {selectedRecords ? getRecordTotal(selectedRecords) : 0}{text.records.games}
+                {" · "}
                 {text.profile.currentBestStreak} {selectedRecords?.winStreak ?? 0}{text.records.winStreak}
               </p>
               <AuthProviderBadgeList providers={profile.authProviders ?? []} />
@@ -4982,38 +4983,42 @@ function RankSystemPanel({
   const text = useUiText();
   return (
     <div className="rank-system-panel">
-      <div className="mini-title">{text.leaderboard.cutline}</div>
-      <div className="cutline-grid">
-        {cutlines.map((cutline) => (
-          <div
-            className={`cutline-row ${cutline.name === currentTier.name ? "current" : ""}`}
-            key={cutline.name}
-            style={{ "--tier": cutline.accent } as React.CSSProperties}
-          >
-            <InlineTierName name={cutline.name} />
-            <strong>{cutline.lp} {POINT_LABEL}</strong>
-          </div>
-        ))}
-      </div>
-      <div className="mini-title">{text.leaderboard.distribution}</div>
-      <div className="distribution-list">
-        {distribution.map((row) => {
-          const maxCount = Math.max(...distribution.map((item) => item.count), 1);
-          return (
+      <section className="rank-system-section">
+        <div className="mini-title">{text.leaderboard.cutline}</div>
+        <div className="cutline-grid">
+          {cutlines.map((cutline) => (
             <div
-              className="distribution-row"
-              key={row.name}
-              style={{ "--tier": row.accent } as React.CSSProperties}
+              className={`cutline-row ${cutline.name === currentTier.name ? "current" : ""}`}
+              key={cutline.name}
+              style={{ "--tier": cutline.accent } as React.CSSProperties}
             >
-              <InlineTierName name={row.name} />
-              <div className="distribution-track">
-                <div style={{ width: `${Math.max(5, (row.count / maxCount) * 100)}%` }} />
-              </div>
-              <strong>{row.count}</strong>
+              <InlineTierName name={cutline.name} />
+              <strong>{cutline.lp} {POINT_LABEL}</strong>
             </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      </section>
+      <section className="rank-system-section">
+        <div className="mini-title">{text.leaderboard.distribution}</div>
+        <div className="distribution-list">
+          {distribution.map((row) => {
+            const maxCount = Math.max(...distribution.map((item) => item.count), 1);
+            return (
+              <div
+                className="distribution-row"
+                key={row.name}
+                style={{ "--tier": row.accent } as React.CSSProperties}
+              >
+                <InlineTierName name={row.name} />
+                <div className="distribution-track">
+                  <div style={{ width: `${row.count > 0 ? Math.max(5, (row.count / maxCount) * 100) : 0}%` }} />
+                </div>
+                <strong>{row.count}</strong>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }
@@ -5029,7 +5034,6 @@ function RulePanel({ category }: { category: GameCategory }) {
           <span className="section-label">{text.rules.section}</span>
           <strong>{getCategoryRuleLabel(category, locale)}</strong>
         </div>
-        <ChevronRight size={18} />
       </div>
       <ul>
         {rules.map((rule) => (

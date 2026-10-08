@@ -6,28 +6,31 @@
   --notice-copy-font: "Noto Serif KR", var(--brand-serif);
   --profile-tier-font: Cambria, Georgia, "Times New Roman", serif;
   font-family: var(--ui-font);
-  background: #11100d;
-  color: #f4efe4;
+  background: #17130f;
+  color: #eee8dc;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   --ink: #171411;
-  --panel: rgba(28, 25, 21, 0.82);
-  --line: rgba(244, 239, 228, 0.14);
-  --line-strong: rgba(244, 239, 228, 0.28);
-  --gold: #d7b46a;
+  --panel: #211c17;
+  --surface-raised: #2a241e;
+  --surface-input: #17130f;
+  --text-primary: #eee8dc;
+  --text-secondary: #cdc4b8;
+  --text-muted: #afa598;
+  --line: rgba(238, 232, 220, 0.12);
+  --line-strong: rgba(238, 232, 220, 0.24);
+  --gold: #c9ad76;
   --green: #79b681;
   --red: #cc6a5f;
   --walnut: #6d4526;
   --paper: #efe2c4;
-  --panel-deep: rgba(19, 16, 13, 0.9);
-  --panel-quiet: rgba(255, 255, 255, 0.035);
-  --button-gold:
-    linear-gradient(180deg, #ead292 0%, #cba258 52%, #987340 100%);
-  --button-gold-border: rgba(232, 198, 124, 0.5);
-  --button-muted:
-    linear-gradient(180deg, rgba(255, 244, 216, 0.085), rgba(255, 244, 216, 0.035));
-  --button-muted-border: rgba(244, 239, 228, 0.14);
+  --panel-deep: #1b1713;
+  --panel-quiet: rgba(238, 232, 220, 0.035);
+  --button-gold: #c9ad76;
+  --button-gold-border: #d5bb88;
+  --button-muted: #2a241e;
+  --button-muted-border: rgba(238, 232, 220, 0.14);
   --motion-ease: cubic-bezier(0.2, 0.78, 0.24, 1);
   --motion-fast: 160ms;
   --motion-base: 280ms;
@@ -53,14 +56,37 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
+input,
+textarea,
+select {
+  font: inherit;
+  letter-spacing: 0;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+::selection {
+  color: var(--text-primary);
+  background: #5c4b33;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #554a3c transparent;
+}
+
 body {
   min-width: 320px;
   min-height: 100vh;
   overflow-x: hidden;
-  background:
-    radial-gradient(circle at 26% 10%, rgba(215, 180, 106, 0.1), transparent 24rem),
-    radial-gradient(circle at 82% 78%, rgba(121, 182, 129, 0.08), transparent 26rem),
-    linear-gradient(135deg, #110f0c 0%, #1d160f 46%, #0d0c0a 100%);
+  background: linear-gradient(135deg, #110f0c 0%, #1d160f 46%, #0d0c0a 100%);
 }
 
 .app-shell {
@@ -69,19 +95,6 @@ body {
   grid-template-columns: minmax(270px, 318px) minmax(0, 1fr);
   min-height: 100vh;
   isolation: isolate;
-}
-
-.grain {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: -1;
-  opacity: 0.3;
-  background-image:
-    repeating-linear-gradient(92deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 7px),
-    repeating-linear-gradient(8deg, rgba(0, 0, 0, 0.24) 0 1px, transparent 1px 9px);
-  mix-blend-mode: soft-light;
-  animation: roomGrain 18s linear infinite;
 }
 
 .control-rail {
@@ -113,7 +126,7 @@ body {
   padding: 18px clamp(14px, 3vw, 32px) 26px;
   color: rgba(244, 239, 228, 0.58);
   font-size: 0.78rem;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .site-footer::before {
@@ -123,7 +136,7 @@ body {
   right: clamp(14px, 3vw, 32px);
   left: clamp(14px, 3vw, 32px);
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(215, 180, 106, 0.24), transparent);
+  background: var(--line);
 }
 
 .site-footer div,
@@ -145,7 +158,7 @@ body {
   background: transparent;
   cursor: pointer;
   font-size: inherit;
-  font-weight: 900;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -159,18 +172,14 @@ body {
   top: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(200px, 288px) minmax(420px, 1fr) max-content;
+  grid-template-columns: minmax(240px, 1fr) minmax(340px, 464px) max-content;
   align-items: center;
-  gap: 18px;
-  min-height: 82px;
-  padding: 14px clamp(16px, 3vw, 34px);
+  gap: 24px;
+  min-height: 80px;
+  padding: 12px clamp(16px, 3vw, 34px);
   border-bottom: 1px solid var(--line);
-  background:
-    linear-gradient(180deg, rgba(30, 23, 17, 0.98), rgba(15, 13, 11, 0.96)),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 18px);
-  box-shadow:
-    inset 0 -1px 0 rgba(255, 244, 216, 0.04),
-    0 18px 46px rgba(0, 0, 0, 0.36);
+  background: rgba(25, 21, 16, 0.98);
+  box-shadow: none;
   backdrop-filter: blur(18px);
   animation: navSettle var(--motion-slow) var(--motion-ease) both;
 }
@@ -184,12 +193,15 @@ body {
 }
 
 .top-controls {
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
 }
 
 .top-auth {
   justify-content: flex-end;
   flex-wrap: nowrap;
+  gap: 8px;
 }
 
 .language-menu {
@@ -204,15 +216,13 @@ body {
   gap: 6px;
   min-height: 34px;
   padding: 0 9px;
-  border: 1px solid rgba(215, 180, 106, 0.28);
-  border-radius: 999px;
-  color: #fff4d8;
-  background:
-    linear-gradient(180deg, rgba(255, 244, 216, 0.06), rgba(0, 0, 0, 0.08)),
-    rgba(255, 255, 255, 0.035);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  background: transparent;
   cursor: pointer;
   font-size: 0.7rem;
-  font-weight: 900;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   transition:
@@ -224,10 +234,7 @@ body {
 .language-trigger:hover,
 .language-menu.open .language-trigger {
   border-color: rgba(215, 180, 106, 0.5);
-  background:
-    linear-gradient(180deg, rgba(255, 244, 216, 0.1), rgba(0, 0, 0, 0.1)),
-    rgba(255, 255, 255, 0.045);
-  transform: translateY(-1px);
+  background: var(--surface-raised);
 }
 
 .language-trigger svg {
@@ -245,9 +252,7 @@ body {
   padding: 7px;
   border: 1px solid rgba(215, 180, 106, 0.24);
   border-radius: 8px;
-  background:
-    linear-gradient(180deg, rgba(42, 34, 25, 0.98), rgba(21, 18, 15, 0.98)),
-    rgba(20, 16, 12, 0.98);
+  background: var(--surface-raised);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
 }
 
@@ -264,7 +269,7 @@ body {
   background: transparent;
   cursor: pointer;
   font-size: 0.78rem;
-  font-weight: 900;
+  font-weight: 600;
   text-align: left;
   white-space: nowrap;
 }
@@ -278,8 +283,7 @@ body {
 
 .top-select {
   position: relative;
-  flex: 0 0 232px;
-  width: 232px;
+  width: 100%;
   min-width: 0;
 }
 
@@ -293,13 +297,11 @@ body {
   min-height: 50px;
   padding: 7px 11px;
   overflow: hidden;
-  border: 1px solid rgba(215, 180, 106, 0.24);
-  border-radius: 8px;
-  color: #fff4d8;
-  background:
-    linear-gradient(180deg, rgba(255, 244, 216, 0.07), rgba(0, 0, 0, 0.12)),
-    rgba(255, 255, 255, 0.035);
-  box-shadow: inset 0 1px 0 rgba(255, 244, 216, 0.06);
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--text-primary);
+  background: transparent;
   cursor: pointer;
   text-align: left;
   transition:
@@ -312,13 +314,7 @@ body {
 .top-select-trigger:hover,
 .top-select.open .top-select-trigger {
   border-color: rgba(215, 180, 106, 0.48);
-  background:
-    linear-gradient(180deg, rgba(215, 180, 106, 0.14), rgba(0, 0, 0, 0.12)),
-    rgba(255, 255, 255, 0.04);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 244, 216, 0.1),
-    0 12px 26px rgba(0, 0, 0, 0.22);
-  transform: translateY(-1px);
+  background: var(--surface-raised);
 }
 
 .top-select-trigger:disabled {
@@ -333,10 +329,14 @@ body {
   width: 34px;
   height: 34px;
   place-items: center;
-  border: 1px solid rgba(215, 180, 106, 0.22);
-  border-radius: 8px;
+  border: 0;
+  border-radius: 6px;
   color: var(--gold);
-  background: rgba(215, 180, 106, 0.09);
+  background: transparent;
+}
+
+.top-select-icon {
+  background: var(--panel-quiet);
 }
 
 .top-select-copy,
@@ -348,10 +348,10 @@ body {
 
 .top-select-copy span {
   overflow: hidden;
-  color: rgba(244, 239, 228, 0.52);
+  color: var(--text-muted);
   font-family: var(--notice-copy-font);
-  font-size: 0.65rem;
-  font-weight: 850;
+  font-size: 0.7rem;
+  font-weight: 500;
   letter-spacing: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -359,9 +359,9 @@ body {
 
 .top-select-copy strong {
   overflow: hidden;
-  color: #fff4d8;
+  color: var(--text-primary);
   font-size: 0.96rem;
-  font-weight: 950;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -386,12 +386,8 @@ body {
   padding: 7px;
   border: 1px solid rgba(215, 180, 106, 0.28);
   border-radius: 8px;
-  background:
-    linear-gradient(180deg, rgba(40, 31, 23, 0.99), rgba(17, 14, 12, 0.99)),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 16px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 244, 216, 0.06),
-    0 22px 58px rgba(0, 0, 0, 0.46);
+  background: var(--surface-raised);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.32);
   animation: noticePop 170ms ease both;
 }
 
@@ -407,7 +403,7 @@ body {
   border: 1px solid transparent;
   border-radius: 8px;
   color: #fff4d8;
-  background: rgba(255, 255, 255, 0.025);
+  background: transparent;
   cursor: pointer;
   text-align: left;
   transition:
@@ -420,23 +416,22 @@ body {
 .top-select-menu button.active {
   border-color: rgba(215, 180, 106, 0.34);
   background: rgba(215, 180, 106, 0.1);
-  transform: translateY(-1px);
 }
 
 .top-select-option-copy strong {
   overflow: hidden;
   font-size: 0.82rem;
-  font-weight: 950;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .top-select-option-copy small {
   overflow: hidden;
-  color: rgba(244, 239, 228, 0.5);
+  color: var(--text-secondary);
   font-family: var(--notice-copy-font);
   font-size: 0.67rem;
-  font-weight: 800;
+  font-weight: 500;
   letter-spacing: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -484,12 +479,13 @@ body {
   align-items: center;
   gap: 8px;
   min-height: 42px;
-  max-width: 238px;
+  min-width: 118px;
+  max-width: 210px;
   padding: 7px 10px;
-  border: 1px solid color-mix(in srgb, var(--tier) 36%, transparent);
-  border-radius: 8px;
-  color: #fff4d8;
-  background: color-mix(in srgb, var(--tier) 10%, rgba(255, 255, 255, 0.035));
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: transparent;
   cursor: pointer;
   text-align: left;
   transition:
@@ -499,7 +495,7 @@ body {
 
 .nav-profile:hover {
   border-color: color-mix(in srgb, var(--tier) 58%, transparent);
-  transform: translateY(-1px);
+  background: var(--surface-raised);
 }
 
 .nav-profile svg {
@@ -520,10 +516,10 @@ body {
 
 .nav-profile > div > span {
   margin-top: 2px;
-  color: rgba(244, 239, 228, 0.58);
+  color: var(--text-secondary);
   font-family: var(--profile-tier-font);
   font-size: 0.68rem;
-  font-weight: 900;
+  font-weight: 600;
   letter-spacing: 0;
 }
 
@@ -540,10 +536,10 @@ body {
   height: 42px;
   place-items: center;
   padding: 0;
-  border: 1px solid rgba(215, 180, 106, 0.22);
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   color: #fff4d8;
-  background: rgba(255, 255, 255, 0.045);
+  background: transparent;
   cursor: pointer;
   transition:
     border-color 180ms ease,
@@ -555,23 +551,14 @@ body {
 .notification-trigger.has-items {
   border-color: rgba(215, 180, 106, 0.52);
   background: rgba(215, 180, 106, 0.1);
-  transform: translateY(-1px);
 }
 
 .notification-trigger.has-items {
-  animation: notificationAttention 1.8s ease-in-out infinite;
+  animation: notificationAttention 1.8s ease-in-out 3;
 }
 
 .notification-trigger.has-items::after {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #f4dca2;
-  box-shadow: 0 0 12px rgba(244, 220, 162, 0.86);
-  content: "";
+  content: none;
 }
 
 .notification-trigger svg {
@@ -590,9 +577,9 @@ body {
   border: 1px solid rgba(20, 15, 12, 0.85);
   border-radius: 999px;
   color: #171411;
-  background: linear-gradient(180deg, #ffe9ad, #cda65b);
+  background: var(--gold);
   font-size: 0.64rem;
-  font-weight: 1000;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -607,9 +594,7 @@ body {
   padding: 14px;
   border: 1px solid rgba(215, 180, 106, 0.28);
   border-radius: 8px;
-  background:
-    linear-gradient(180deg, rgba(41, 31, 22, 0.98), rgba(20, 15, 12, 0.98)),
-    var(--panel);
+  background: var(--surface-raised);
   box-shadow: 0 24px 72px rgba(0, 0, 0, 0.48);
   animation: noticePop 180ms ease both;
 }
@@ -634,7 +619,7 @@ body {
 .notification-section-title {
   color: var(--gold);
   font-size: 0.7rem;
-  font-weight: 900;
+  font-weight: 600;
   text-transform: uppercase;
 }
 
@@ -662,7 +647,7 @@ body {
   background: rgba(255, 255, 255, 0.055);
   cursor: pointer;
   font-size: 0.72rem;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .notification-section {
@@ -703,7 +688,7 @@ body {
   min-height: 30px;
   padding: 0 8px;
   font-size: 0.7rem;
-  font-weight: 900;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -726,7 +711,7 @@ body {
   color: #171411;
   background: linear-gradient(180deg, #f2d78e, #caa154);
   font-size: 0.6rem;
-  font-weight: 1000;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -758,7 +743,7 @@ body {
 .activity-summary-grid span {
   color: rgba(244, 239, 228, 0.58);
   font-size: 0.7rem;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .activity-message-row {
@@ -780,7 +765,7 @@ body {
 .activity-message-row span {
   color: rgba(244, 239, 228, 0.48);
   font-size: 0.68rem;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .activity-message-row strong {
@@ -794,7 +779,7 @@ body {
 .activity-message-row p {
   color: rgba(244, 239, 228, 0.66);
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .activity-panel-action {
@@ -806,7 +791,7 @@ body {
   color: #171411;
   background: linear-gradient(180deg, #f0d99d, #cda65b);
   font-size: 0.74rem;
-  font-weight: 1000;
+  font-weight: 600;
 }
 
 .notification-row {
@@ -849,7 +834,7 @@ body {
 .notification-main span {
   color: rgba(244, 239, 228, 0.56);
   font-size: 0.7rem;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .notification-action {
@@ -870,7 +855,7 @@ body {
   border-radius: 8px;
   color: rgba(244, 239, 228, 0.48);
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .notification-heading span,
@@ -921,15 +906,13 @@ body {
   min-height: 38px;
   padding: 0 13px;
   border: 1px solid var(--button-gold-border);
-  border-radius: 8px;
+  border-radius: 4px;
   color: #171411;
   background: var(--button-gold);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 10px 22px rgba(0, 0, 0, 0.2);
+  box-shadow: none;
   cursor: pointer;
   font-size: 0.82rem;
-  font-weight: 900;
+  font-weight: 600;
   white-space: nowrap;
   transition:
     transform 180ms ease,
@@ -941,11 +924,8 @@ body {
 
 .auth-button:hover,
 .lobby-action-card button:hover {
-  transform: translateY(-1px);
   filter: brightness(1.04);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 12px 26px rgba(0, 0, 0, 0.24);
+  box-shadow: none;
 }
 
 .auth-button:disabled,
@@ -965,6 +945,21 @@ body {
 
 .login-entry-button {
   min-width: 92px;
+}
+
+.logout-button {
+  flex: 0 0 auto;
+}
+
+.top-auth .logout-button {
+  color: var(--text-secondary);
+  border-color: transparent;
+  background: transparent;
+}
+
+.top-auth .logout-button:hover {
+  color: var(--text-primary);
+  background: var(--surface-raised);
 }
 
 :is(
@@ -1001,51 +996,4 @@ body {
 ) {
   position: relative;
   overflow: hidden;
-}
-
-:is(
-  .auth-button,
-  .lobby-action-card button,
-  .online-actions button,
-  .profile-actions button,
-  .moderation-actions button,
-  .profile-detail-actions button,
-  .match-end-actions button,
-  .segmented button,
-  .side-pick button,
-  .console-actions button,
-  .account-modal-actions button,
-  .shop-open-button,
-  .shop-item-action button,
-  .friend-list-actions button
-):not(:disabled)::after {
-  content: "";
-  position: absolute;
-  inset: -45% auto -45% -62%;
-  width: 42%;
-  transform: skewX(-18deg) translateX(0);
-  background: linear-gradient(90deg, transparent, rgba(255, 244, 216, 0.34), transparent);
-  opacity: 0;
-  pointer-events: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  :is(
-    .auth-button,
-    .lobby-action-card button,
-    .online-actions button,
-    .profile-actions button,
-    .moderation-actions button,
-    .profile-detail-actions button,
-    .match-end-actions button,
-    .segmented button,
-    .side-pick button,
-    .console-actions button,
-    .account-modal-actions button,
-    .shop-open-button,
-    .shop-item-action button,
-    .friend-list-actions button
-  ):not(:disabled):hover::after {
-    animation: buttonSheen 780ms ease both;
-  }
 }

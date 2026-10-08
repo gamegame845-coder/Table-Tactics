@@ -13,15 +13,13 @@
   justify-content: center;
   gap: 8px;
   min-height: 40px;
-  border: 1px solid rgba(215, 180, 106, 0.32);
-  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
   color: #fff4d8;
-  background:
-    linear-gradient(135deg, rgba(215, 180, 106, 0.18), rgba(122, 222, 199, 0.07)),
-    rgba(255, 255, 255, 0.045);
+  background: var(--button-muted);
   cursor: pointer;
   font-size: 0.82rem;
-  font-weight: 950;
+  font-weight: 600;
   transition:
     border-color 180ms ease,
     background 180ms ease,
@@ -35,10 +33,7 @@
 
 .shop-open-button:hover {
   border-color: rgba(215, 180, 106, 0.52);
-  background:
-    linear-gradient(135deg, rgba(215, 180, 106, 0.24), rgba(122, 222, 199, 0.1)),
-    rgba(255, 255, 255, 0.065);
-  transform: translateY(-1px);
+  background: var(--surface-raised);
 }
 
 .shop-modal-backdrop {
@@ -50,15 +45,12 @@
   max-height: min(86vh, 860px);
   overflow: hidden;
   padding: clamp(18px, 2.4vw, 28px);
-  border: 1px solid rgba(215, 180, 106, 0.26);
-  border-radius: 10px;
-  background:
-    linear-gradient(145deg, rgba(46, 39, 31, 0.98), rgba(18, 16, 13, 0.97)),
-    repeating-linear-gradient(96deg, rgba(255, 255, 255, 0.026) 0 1px, transparent 1px 13px);
-  box-shadow:
-    0 32px 90px rgba(0, 0, 0, 0.54),
-    inset 0 0 0 1px rgba(255, 244, 216, 0.04);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.48);
   animation: noticePop 220ms ease both;
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
 .shop-dialog > .panel-heading {
@@ -71,10 +63,10 @@
   width: 36px;
   height: 36px;
   place-items: center;
-  border: 1px solid rgba(255, 244, 216, 0.14);
+  border: 1px solid transparent;
   border-radius: 8px;
   color: rgba(255, 244, 216, 0.78);
-  background: rgba(255, 255, 255, 0.045);
+  background: transparent;
   cursor: pointer;
 }
 
@@ -86,10 +78,10 @@
 .shop-wallet {
   display: grid;
   gap: 7px;
-  padding: 10px;
-  border: 1px solid rgba(215, 180, 106, 0.18);
-  border-radius: 8px;
-  background: rgba(215, 180, 106, 0.06);
+  padding: 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--panel-quiet);
 }
 
 .shop-wallet div {
@@ -97,7 +89,12 @@
   align-items: center;
   gap: 7px;
   color: #fff4d8;
-  font-weight: 950;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-wallet div > span {
+  font-size: 1.08rem;
 }
 
 .shop-wallet svg {
@@ -107,10 +104,11 @@
 .shop-wallet em,
 .shop-wallet p {
   margin: 0;
-  color: rgba(255, 244, 216, 0.62);
+  color: var(--text-secondary);
   font-size: 0.74rem;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 500;
+  line-height: 1.6;
 }
 
 .shop-groups {
@@ -123,11 +121,12 @@
 }
 
 .shop-dialog .shop-groups {
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   align-items: start;
   gap: 14px;
   max-height: min(62vh, 620px);
   padding: 2px 4px 210px 0;
+  min-height: 0;
 }
 
 .shop-group {
@@ -137,19 +136,20 @@
 }
 
 .shop-dialog .shop-group {
-  padding: 12px;
-  border: 1px solid rgba(255, 244, 216, 0.08);
+  padding: 8px 0;
+  border: 0;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.028);
+  background: transparent;
 }
 
 .shop-group-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: rgba(255, 244, 216, 0.72);
-  font-size: 0.74rem;
-  font-weight: 950;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0 2px 8px;
 }
 
 .shop-group-title svg {
@@ -171,8 +171,8 @@
   min-height: 64px;
   padding: 10px;
   border: 1px solid rgba(255, 244, 216, 0.1);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.035);
+  border-radius: 4px;
+  background: var(--panel-deep);
   transition:
     border-color var(--motion-base) ease,
     background var(--motion-base) ease,
@@ -181,6 +181,11 @@
 
 .shop-item-copy {
   min-width: 0;
+}
+
+.shop-item:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
 }
 
 .shop-item.equipped {
@@ -194,16 +199,16 @@
   display: block;
   color: #fff4d8;
   font-size: 0.84rem;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .shop-item-copy > span {
   display: block;
   margin-top: 3px;
-  color: rgba(255, 244, 216, 0.58);
+  color: var(--text-secondary);
   font-size: 0.72rem;
-  font-weight: 750;
-  line-height: 1.35;
+  font-weight: 500;
+  line-height: 1.55;
 }
 
 .shop-item-action {
@@ -248,9 +253,7 @@
   padding: 11px;
   border: 1px solid rgba(215, 180, 106, 0.26);
   border-radius: 8px;
-  background:
-    linear-gradient(145deg, rgba(44, 35, 26, 0.98), rgba(16, 14, 12, 0.96)),
-    repeating-linear-gradient(96deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 10px);
+  background: var(--surface-raised);
   box-shadow:
     inset 0 1px 0 rgba(255, 244, 216, 0.06),
     0 18px 42px rgba(0, 0, 0, 0.46);
@@ -260,7 +263,7 @@
   overflow: hidden;
   color: rgba(255, 244, 216, 0.9);
   font-size: 0.74rem;
-  font-weight: 950;
+  font-weight: 600;
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -577,7 +580,7 @@
   background: rgba(122, 222, 199, 0.08);
   font-family: var(--profile-tier-font);
   font-size: 0.7rem;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .shop-preview-profile-strip {
@@ -728,7 +731,7 @@
   color: rgba(255, 244, 216, 0.66);
   font-size: 0.72rem;
   font-style: normal;
-  font-weight: 900;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -741,7 +744,7 @@
   background: rgba(215, 180, 106, 0.12);
   cursor: pointer;
   font-size: 0.74rem;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .shop-item-action button:disabled {
@@ -760,7 +763,7 @@
   color: rgba(255, 244, 216, 0.72);
   background: rgba(215, 180, 106, 0.06);
   font-size: 0.78rem;
-  font-weight: 800;
+  font-weight: 500;
   line-height: 1.42;
 }
 
@@ -782,7 +785,7 @@
   background: color-mix(in srgb, var(--tier) 12%, transparent);
   font-family: var(--profile-tier-font);
   font-size: 0.82rem;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .tier-emblem {

@@ -617,11 +617,9 @@
 .captured-panel,
 .match-side-panel {
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background:
-    linear-gradient(180deg, rgba(35, 30, 25, 0.92), rgba(22, 20, 17, 0.9)),
-    repeating-linear-gradient(96deg, rgba(255, 255, 255, 0.026) 0 1px, transparent 1px 13px);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.2);
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: none;
 }
 
 .status-block {
@@ -646,16 +644,17 @@
 
 .status-block strong {
   display: block;
-  color: #fff4d8;
+  color: var(--text-primary);
   font-size: 1.08rem;
+  font-weight: 600;
 }
 
 .status-block span {
   display: block;
   margin-top: 6px;
-  color: rgba(244, 239, 228, 0.63);
+  color: var(--text-secondary);
   font-size: 0.87rem;
-  line-height: 1.42;
+  line-height: 1.6;
 }
 
 .status-block.finished {
@@ -676,12 +675,8 @@
   border: 1px solid rgba(215, 180, 106, 0.34);
   border-radius: 8px;
   color: #f4efe4;
-  background:
-    linear-gradient(135deg, rgba(215, 180, 106, 0.2), rgba(31, 27, 23, 0.9) 44%),
-    radial-gradient(circle at 88% 18%, rgba(255, 244, 216, 0.13), transparent 32%);
-  box-shadow:
-    0 30px 90px rgba(0, 0, 0, 0.48),
-    inset 0 0 28px rgba(215, 180, 106, 0.06);
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.48);
   animation: modalRise 420ms cubic-bezier(0.2, 0.78, 0.24, 1) both;
 }
 
@@ -701,16 +696,12 @@
 
 .match-end-notice.loss {
   border-color: rgba(204, 106, 95, 0.5);
-  background:
-    linear-gradient(135deg, rgba(204, 106, 95, 0.16), rgba(31, 27, 23, 0.9) 46%),
-    radial-gradient(circle at 88% 18%, rgba(204, 106, 95, 0.12), transparent 32%);
+  background: #251d1c;
 }
 
 .match-end-notice.draw {
   border-color: rgba(166, 184, 170, 0.46);
-  background:
-    linear-gradient(135deg, rgba(166, 184, 170, 0.17), rgba(31, 27, 23, 0.9) 46%),
-    radial-gradient(circle at 88% 18%, rgba(244, 239, 228, 0.12), transparent 32%);
+  background: var(--panel);
 }
 
 .match-end-icon {
@@ -851,8 +842,8 @@
   background: var(--button-gold);
   cursor: pointer;
   font-size: 0.76rem;
-  font-weight: 900;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  font-weight: 600;
+  box-shadow: none;
 }
 
 .match-end-actions button.secondary {
@@ -870,11 +861,11 @@
   gap: 8px;
   min-height: 42px;
   padding: 9px 11px;
-  border: 1px solid rgba(215, 180, 106, 0.24);
+  border: 1px solid var(--line);
   border-radius: 8px;
   color: #f7df9e;
-  background: rgba(215, 180, 106, 0.08);
-  box-shadow: inset 0 0 20px rgba(215, 180, 106, 0.04);
+  background: var(--panel-deep);
+  box-shadow: none;
 }
 
 .turn-timer svg,
@@ -885,9 +876,9 @@
 .turn-timer span,
 .match-elapsed span {
   overflow: hidden;
-  color: rgba(244, 239, 228, 0.62);
+  color: var(--text-secondary);
   font-size: 0.76rem;
-  font-weight: 900;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -897,6 +888,7 @@
   color: #fff4d8;
   font-size: 0.92rem;
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .turn-timer.urgent {
@@ -941,12 +933,10 @@
   border: 1px solid rgba(123, 205, 186, 0.24);
   border-radius: 8px;
   color: #beefe3;
-  background:
-    linear-gradient(135deg, rgba(123, 205, 186, 0.11), rgba(255, 255, 255, 0.025)),
-    rgba(12, 14, 12, 0.42);
+  background: rgba(123, 205, 186, 0.06);
   cursor: default;
   font-size: 0.78rem;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .spectator-count-badge svg {
@@ -965,9 +955,7 @@
   padding: 9px;
   border: 1px solid rgba(255, 244, 216, 0.14);
   border-radius: 8px;
-  background:
-    linear-gradient(135deg, rgba(37, 31, 25, 0.96), rgba(18, 15, 12, 0.98)),
-    rgba(16, 13, 10, 0.96);
+  background: var(--surface-raised);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.36);
   opacity: 0;
   overflow: auto;

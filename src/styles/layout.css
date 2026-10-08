@@ -1,7 +1,7 @@
 .lobby-main-panel,
 .lobby-side-panel {
   display: grid;
-  gap: 18px;
+  gap: 30px;
   min-width: 0;
 }
 
@@ -31,8 +31,9 @@
   .lobby-grid:has(.room-browser) > .lobby-main-panel > .room-browser {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    height: var(--lobby-profile-card-height);
+    height: auto;
     min-height: var(--lobby-profile-card-height);
+    align-self: stretch;
   }
 
   .lobby-grid:has(.room-browser) > .lobby-main-panel > .room-browser .room-list.expanded {
@@ -70,20 +71,21 @@
     grid-row: 4;
     align-self: start;
   }
+
+  .lobby-grid:has(.ai-practice-panel) .lobby-chat-panel {
+    grid-column: 1;
+    grid-row: 3;
+  }
 }
 
 .lobby-card,
 .profile-panel,
 .leaderboard-panel {
-  border: 1px solid rgba(244, 239, 228, 0.12);
-  border-radius: 8px;
-  background:
-    linear-gradient(180deg, rgba(255, 244, 216, 0.035), rgba(0, 0, 0, 0.045)),
-    var(--panel);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 244, 216, 0.04),
-    0 18px 42px rgba(0, 0, 0, 0.24);
-  animation: surfaceReveal 420ms var(--motion-ease) both;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: fadeIn 240ms ease both;
   transition:
     border-color var(--motion-base) ease,
     box-shadow var(--motion-base) ease,
@@ -92,7 +94,7 @@
 }
 
 .lobby-card {
-  padding: 16px;
+  padding: 0;
 }
 
 .rule-panel {
@@ -108,71 +110,64 @@
   animation-delay: 130ms;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .lobby-card:hover,
-  .profile-panel:hover,
-  .leaderboard-panel:hover,
-  .profile-detail-card:hover {
-    border-color: rgba(215, 180, 106, 0.24);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 244, 216, 0.06),
-      0 22px 52px rgba(0, 0, 0, 0.3);
-    transform: translateY(-2px);
-  }
-}
-
 .panel-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 15px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(244, 239, 228, 0.075);
+  min-height: 58px;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
 
 .panel-heading .section-label {
   display: block;
   margin-bottom: 4px;
-  color: rgba(244, 239, 228, 0.46);
-  font-size: 0.7rem;
-  font-weight: 900;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 500;
 }
 
 .panel-heading strong {
-  color: #fff4d8;
+  color: var(--text-primary);
   font-family: var(--profile-tier-font);
-  font-size: 1rem;
+  font-size: 1.14rem;
+  font-weight: 600;
   letter-spacing: 0;
-  line-height: 1.05;
+  line-height: 1.3;
+}
+
+.panel-heading > svg {
+  color: var(--text-secondary);
 }
 
 .room-count {
   display: inline-grid;
   margin-right: 4px;
-  min-width: 34px;
-  height: 34px;
+  min-width: 28px;
+  height: 28px;
   place-items: center;
-  border-radius: 999px;
-  color: #171411;
-  background: #d7b46a;
+  border-radius: 4px;
+  color: var(--gold);
+  background: transparent;
   font-size: 0.78rem;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .room-browser .panel-heading {
-  align-items: flex-start;
-  padding: 16px 8px 0 6px;
-  margin-bottom: 18px;
+  align-items: center;
+  padding: 0 0 14px;
+  margin-bottom: 16px;
 }
 
 .room-browser .panel-heading > div {
   min-width: 0;
-  padding-left: 2px;
+  padding-left: 0;
 }
 
 .room-browser .room-count {
-  margin-top: 9px;
+  margin-top: 0;
 }
 
 .room-list.expanded {
@@ -198,22 +193,31 @@
 }
 
 .room-empty.large {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   min-height: 0;
   flex: 1;
   width: 100%;
-  gap: 8px;
+  gap: 12px;
   text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel-deep);
+  padding: 20px;
 }
 
 .room-empty.large strong {
-  color: #fff4d8;
-  font-size: 1rem;
+  color: var(--text-primary);
+  font-size: 1.05rem;
+  font-weight: 500;
 }
 
 .room-empty.large span {
   max-width: 100%;
   overflow: hidden;
-  color: rgba(244, 239, 228, 0.54);
+  color: var(--text-muted);
   font-size: 0.78rem;
   line-height: 1.45;
   text-overflow: ellipsis;
