@@ -9,6 +9,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { makeAdminReportsPayload, requireAdminRequest } from "./admin.js";
 import { getAdminPageHtml, getAdminPageScript } from "./admin-page.js";
 import { createOpsMonitor, makeAdminEventsPayload } from "./ops.js";
+import { consumeWindow, getClientAddress, getHttpRateScope } from "./request-guards.js";
 import {
   DEFAULT_SHOP_ITEM_IDS,
   EMOTE_PACKS,
@@ -66,23 +67,23 @@ const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 const gomokuTurnTimeoutMs = readPositiveMs(process.env.GOMOKU_TURN_TIMEOUT_MS, 30_000);
 const badukTurnTimeoutMs = readPositiveMs(process.env.BADUK_TURN_TIMEOUT_MS, 40_000);
 const chessTurnTimeoutMs = readPositiveMs(process.env.CHESS_TURN_TIMEOUT_MS, 50_000);
-const reconnectGraceMs = Number(process.env.RECONNECT_GRACE_MS ?? 15_000);
+const reconnectGraceMs = readPositiveMs(process.env.RECONNECT_GRACE_MS, 15_000);
 const devLoadTestSecret = process.env.DEV_LOAD_TEST_SECRET ?? "";
 const adminToken = process.env.ADMIN_TOKEN ?? "";
 const CHAT_HISTORY_LIMIT = 80;
 const CHAT_BODY_LIMIT = 300;
 const PROFILE_SEARCH_LIMIT = 12;
-const MAX_WS_CONNECTIONS_PER_IP = Number(process.env.MAX_WS_CONNECTIONS_PER_IP ?? 24);
-const MAX_WS_CONNECTIONS_PER_USER = Number(process.env.MAX_WS_CONNECTIONS_PER_USER ?? 4);
-const MAX_WS_BUFFERED_AMOUNT = Number(process.env.MAX_WS_BUFFERED_AMOUNT ?? 2_000_000);
-const RUNTIME_CLEANUP_INTERVAL_MS = Number(process.env.RUNTIME_CLEANUP_INTERVAL_MS ?? 60_000);
-const OPS_EVENT_LIMIT = Number(process.env.OPS_EVENT_LIMIT ?? 500);
-const HTTP_RATE_WINDOW_MS = Number(process.env.HTTP_RATE_WINDOW_MS ?? 60_000);
-const HTTP_RATE_BUCKET_PRUNE_LIMIT = Number(process.env.HTTP_RATE_BUCKET_PRUNE_LIMIT ?? 5000);
-const SHUTDOWN_GRACE_MS = Number(process.env.SHUTDOWN_GRACE_MS ?? 10_000);
-const HTTP_REQUEST_TIMEOUT_MS = Number(process.env.HTTP_REQUEST_TIMEOUT_MS ?? 30_000);
-const HTTP_HEADERS_TIMEOUT_MS = Number(process.env.HTTP_HEADERS_TIMEOUT_MS ?? 35_000);
-const HTTP_KEEP_ALIVE_TIMEOUT_MS = Number(process.env.HTTP_KEEP_ALIVE_TIMEOUT_MS ?? 10_000);
+const MAX_WS_CONNECTIONS_PER_IP = readPositiveMs(process.env.MAX_WS_CONNECTIONS_PER_IP, 24);
+const MAX_WS_CONNECTIONS_PER_USER = readPositiveMs(process.env.MAX_WS_CONNECTIONS_PER_USER, 4);
+const MAX_WS_BUFFERED_AMOUNT = readPositiveMs(process.env.MAX_WS_BUFFERED_AMOUNT, 2_000_000);
+const RUNTIME_CLEANUP_INTERVAL_MS = readPositiveMs(process.env.RUNTIME_CLEANUP_INTERVAL_MS, 60_000);
+const OPS_EVENT_LIMIT = readPositiveMs(process.env.OPS_EVENT_LIMIT, 500);
+const HTTP_RATE_WINDOW_MS = readPositiveMs(process.env.HTTP_RATE_WINDOW_MS, 60_000);
+const HTTP_RATE_BUCKET_PRUNE_LIMIT = readPositiveMs(process.env.HTTP_RATE_BUCKET_PRUNE_LIMIT, 5000);
+const SHUTDOWN_GRACE_MS = readPositiveMs(process.env.SHUTDOWN_GRACE_MS, 10_000);
+const HTTP_REQUEST_TIMEOUT_MS = readPositiveMs(process.env.HTTP_REQUEST_TIMEOUT_MS, 30_000);
+const HTTP_HEADERS_TIMEOUT_MS = readPositiveMs(process.env.HTTP_HEADERS_TIMEOUT_MS, 35_000);
+const HTTP_KEEP_ALIVE_TIMEOUT_MS = readPositiveMs(process.env.HTTP_KEEP_ALIVE_TIMEOUT_MS, 10_000);
 const appOrigin = new URL(appBaseUrl).origin;
 const allowedOrigins = new Set(
   [appOrigin, ...(process.env.ALLOWED_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean)],
@@ -90,6 +91,10 @@ const allowedOrigins = new Set(
 const isProductionRuntime =
   process.env.NODE_ENV === "production" ||
   Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_SERVICE_NAME);
+const trustProxy = process.env.TRUST_PROXY == null
+  ? Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_SERVICE_NAME)
+  : process.env.TRUST_PROXY === "true";
+const proxyHops = readPositiveMs(process.env.TRUST_PROXY_HOPS, 1);
 const AUTH_PROVIDER_ORDER = ["kakao", "google", "discord"];
 
 const oauthProviders = {
@@ -137,7 +142,7 @@ const oauthProviders = {
 const GAME_CATEGORIES = ["gomoku", "chess", "baduk"];
 const POINT_LABEL = "LP";
 const RANK_WIN_LP = 17;
-const RANK_DRAW_LP = 6;
+const RANK_DRAW_LP = 0;
 const RANK_LOSS_LP = -24;
 const WIN_STREAK_BONUS_STEP = 3;
 const WIN_STREAK_BONUS_CAP = 12;
@@ -226,7 +231,7 @@ function readBooleanEnv(key, defaultValue) {
 
 function readPositiveMs(value, defaultValue) {
   const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? Math.floor(number) : defaultValue;
+  return Number.isFinite(number) && number >= 1 ? Math.min(2_147_483_647, Math.floor(number)) : defaultValue;
 }
 
 function assertRuntimeConfig() {
@@ -421,9 +426,9 @@ async function handleHttpRequest(req, res) {
   }
 
   if (url.pathname === "/api/profile/nickname" && req.method === "POST") {
-    const user = requireRequestUser(req);
-    const body = await readJsonBody(req);
+    const { user, body } = await readAuthenticatedJsonBody(req);
     const updated = await store.updateNickname(user.id, body.nickname);
+    syncActiveUserState(updated.id);
     invalidateRankingCache();
     broadcastLobby();
     sendJsonResponse(res, 200, {
@@ -459,8 +464,7 @@ async function handleHttpRequest(req, res) {
   }
 
   if (url.pathname === "/api/shop/purchase" && req.method === "POST") {
-    const user = requireRequestUser(req);
-    const body = await readJsonBody(req);
+    const { user, body } = await readAuthenticatedJsonBody(req);
     const item = getShopItem(body.itemId);
     if (item.defaultOwned) {
       sendJsonResponse(res, 200, {
@@ -484,6 +488,7 @@ async function handleHttpRequest(req, res) {
       coins: item.price.coins,
       credits: item.price.credits,
       quantity: 1,
+      unique: item.type === "cosmetic",
     });
     broadcastLobby();
     sendJsonResponse(res, 200, {
@@ -494,8 +499,7 @@ async function handleHttpRequest(req, res) {
   }
 
   if (url.pathname === "/api/shop/equip" && req.method === "POST") {
-    const user = requireRequestUser(req);
-    const body = await readJsonBody(req);
+    const { user, body } = await readAuthenticatedJsonBody(req);
     const item = getShopItem(body.itemId);
     if (item.type !== "cosmetic" || !item.slot) {
       throw Object.assign(new Error("장착할 수 없는 아이템입니다."), { status: 400 });
@@ -514,14 +518,12 @@ async function handleHttpRequest(req, res) {
   }
 
   if (url.pathname === "/api/shop/use" && req.method === "POST") {
-    const user = requireRequestUser(req);
-    const body = await readJsonBody(req);
+    const { user, body } = await readAuthenticatedJsonBody(req);
     const item = getShopItem(body.itemId);
     if (item.type !== "consumable" || item.id !== "record_reset") {
       throw Object.assign(new Error("사용할 수 없는 아이템입니다."), { status: 400 });
     }
-    await store.consumeInventoryItem(user.id, item.id);
-    await store.resetDisplayedRecords(user.id);
+    await store.consumeInventoryItem(user.id, item.id, { resetRecords: true });
     invalidateRankingCache();
     broadcastLobby();
     sendJsonResponse(res, 200, {
@@ -533,8 +535,7 @@ async function handleHttpRequest(req, res) {
   }
 
   if (url.pathname === "/api/reports" && req.method === "POST") {
-    const user = requireRequestUser(req);
-    const body = await readJsonBody(req);
+    const { user, body } = await readAuthenticatedJsonBody(req);
     const reportedUserId = coerceUserId(body.reportedUserId);
     if (!reportedUserId || !data.users[reportedUserId]) {
       throw Object.assign(new Error("신고할 사용자를 찾을 수 없습니다."), { status: 404 });
@@ -552,13 +553,14 @@ async function handleHttpRequest(req, res) {
   }
 
   if (url.pathname === "/api/blocks" && req.method === "POST") {
-    const user = requireRequestUser(req);
-    const body = await readJsonBody(req);
+    const { user, body } = await readAuthenticatedJsonBody(req);
     const blockedUserId = coerceUserId(body.blockedUserId);
     if (!blockedUserId || !data.users[blockedUserId]) {
       throw Object.assign(new Error("차단할 사용자를 찾을 수 없습니다."), { status: 404 });
     }
+    const hadFriendship = store.getFriendshipStatus(user.id, blockedUserId) !== "none";
     const block = await store.createBlock(user.id, blockedUserId);
+    if (hadFriendship) notifyFriendshipRemoved(user.id, blockedUserId);
     removeBlockedQueuePairs(user.id, block.blockedUserId);
     sendJsonResponse(res, 201, { ok: true, block });
     return;
@@ -586,8 +588,7 @@ async function handleHttpRequest(req, res) {
   }
 
   if (url.pathname === "/api/friends" && req.method === "POST") {
-    const user = requireRequestUser(req);
-    const body = await readJsonBody(req);
+    const { user, body } = await readAuthenticatedJsonBody(req);
     const friendUserId = coerceUserId(body.friendUserId ?? body.userId);
     if (!friendUserId || !data.users[friendUserId]) {
       throw Object.assign(new Error("친구 요청을 보낼 사용자를 찾을 수 없습니다."), { status: 404 });
@@ -636,8 +637,7 @@ async function handleHttpRequest(req, res) {
   }
 
   if (url.pathname === "/api/messages" && req.method === "POST") {
-    const user = requireRequestUser(req);
-    const body = await readJsonBody(req);
+    const { user, body } = await readAuthenticatedJsonBody(req);
     const receiverUserId = coerceUserId(body.receiverUserId ?? body.userId);
     if (!receiverUserId || !data.users[receiverUserId]) {
       throw Object.assign(new Error("쪽지를 보낼 사용자를 찾을 수 없습니다."), { status: 404 });
@@ -814,18 +814,18 @@ function enforceHttpRateLimit(req, url) {
           ? 240
           : 80;
   const now = Date.now();
-  const key = `${getClientIp(req)}:${url.pathname}`;
-  const bucket = (httpRateBuckets.get(key) ?? []).filter((timestamp) => now - timestamp < HTTP_RATE_WINDOW_MS);
-  bucket.push(now);
-
-  if (bucket.length > limit) {
-    httpRateBuckets.set(key, bucket);
+  const ip = getClientIp(req);
+  const scope = getHttpRateScope(url.pathname);
+  const method = ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(req.method) ? req.method : "other";
+  const keys = [[`${ip}:all`, isDevLoadTestAuthEnabled() ? 4_000 : 600], [`${ip}:${method}:${scope}`, limit]];
+  for (const [key, budget] of keys) {
+    if (!httpRateBuckets.has(key) && httpRateBuckets.size >= HTTP_RATE_BUCKET_PRUNE_LIMIT) {
+      throw Object.assign(new Error("요청이 너무 많습니다. 잠시 후 다시 시도하세요."), { status: 429 });
+    }
+    const bucket = consumeWindow(httpRateBuckets.get(key) ?? [], budget, HTTP_RATE_WINDOW_MS, now);
+    httpRateBuckets.set(key, bucket.timestamps);
+    if (bucket.allowed) continue;
     throw Object.assign(new Error("요청이 너무 많습니다. 잠시 후 다시 시도하세요."), { status: 429 });
-  }
-
-  httpRateBuckets.set(key, bucket);
-  if (httpRateBuckets.size > HTTP_RATE_BUCKET_PRUNE_LIMIT) {
-    cleanupHttpRateBuckets(now);
   }
 }
 
@@ -853,8 +853,7 @@ function cleanupHttpRateBuckets(now = Date.now()) {
 }
 
 function getClientIp(req) {
-  const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim();
-  return forwarded || req.socket.remoteAddress || "unknown";
+  return getClientAddress(req, { trustProxy, proxyHops });
 }
 
 function countOpenConnections({ ip = null, userId = null }) {
@@ -877,12 +876,16 @@ function countOpenConnections({ ip = null, userId = null }) {
 const wss = new WebSocketServer({
   server,
   path: "/ws",
+  maxPayload: 4096,
   verifyClient: ({ origin }, done) => {
     done(isAllowedOrigin(origin), 403, "Forbidden");
   },
 });
 
 wss.on("connection", (ws, req) => {
+  ws.on("error", () => {
+    ops.record("ws.protocol_error", { userId: clients.get(ws)?.id ?? null }, "warn");
+  });
   const user = getRequestUser(req);
   const ip = getClientIp(req);
   if (countOpenConnections({ ip }) >= MAX_WS_CONNECTIONS_PER_IP) {
@@ -898,6 +901,7 @@ wss.on("connection", (ws, req) => {
   const client = {
     ws,
     user,
+    sessionHash: getRequestSessionHash(req),
     id: user?.id ?? "",
     name: user?.nickname ?? "Guest",
     ip,
@@ -909,6 +913,7 @@ wss.on("connection", (ws, req) => {
     messageTimes: [],
     chatTimes: [],
     isAlive: true,
+    messageTail: Promise.resolve(),
   };
   clients.set(ws, client);
   ops.record("ws.connect", { authenticated: Boolean(user), connections: clients.size }, "debug");
@@ -935,7 +940,12 @@ wss.on("connection", (ws, req) => {
       return;
     }
 
-    handleMessage(client, message).catch((error) => {
+    client.messageTail = client.messageTail.then(() => {
+      if (ws.readyState !== WebSocket.OPEN) {
+        return;
+      }
+      return handleMessage(client, message);
+    }).catch((error) => {
       const errorMessage = error instanceof Error ? error.message : String(error);
       ops.record("ws.message_error", { type: message.type, userId: client.id, message: errorMessage }, "error");
       if (!isProductionRuntime) {
@@ -954,13 +964,17 @@ wss.on("connection", (ws, req) => {
     }
     clients.delete(ws);
     ops.record("ws.close", { code, connections: clients.size }, "debug");
-    broadcastLobby();
+    if (client.user) broadcastLobby();
   });
 });
 
 const heartbeatInterval = setInterval(() => {
   for (const client of clients.values()) {
     if (client.ws.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+    if (client.user && !store.getUserBySessionHash(client.sessionHash)) {
+      client.ws.close(1008, "Session expired");
       continue;
     }
     if (!client.isAlive) {
@@ -981,6 +995,9 @@ const runtimeCleanupInterval = setInterval(() => {
   }
 }, RUNTIME_CLEANUP_INTERVAL_MS);
 runtimeCleanupInterval.unref?.();
+
+const rankedMatchInterval = setInterval(matchWaitingRankedClients, 1_000);
+rankedMatchInterval.unref?.();
 
 server.listen(port, host, () => {
   ops.record("server.started", { port, host, instanceId, storage: store.mode }, "info");
@@ -1003,6 +1020,7 @@ async function shutdown(signal) {
 
   clearInterval(heartbeatInterval);
   clearInterval(runtimeCleanupInterval);
+  clearInterval(rankedMatchInterval);
   for (const client of clients.values()) {
     client.ws.close(1012, "Server restarting");
   }
@@ -1146,9 +1164,14 @@ async function finishOAuthLogin(providerId, req, res, url) {
 }
 
 async function logout(req, res) {
-  const token = parseCookies(req.headers.cookie)[sessionCookieName];
-  if (token) {
-    await store.deleteSession(hashToken(token));
+  const sessionHash = getRequestSessionHash(req);
+  if (sessionHash) {
+    await store.deleteSession(sessionHash);
+    for (const client of clients.values()) {
+      if (client.sessionHash === sessionHash) {
+        client.ws.close(1008, "Logged out");
+      }
+    }
   }
   clearCookie(res, sessionCookieName);
   redirect(res, "/");
@@ -1291,8 +1314,13 @@ function sanitizeLoadTestNickname(value, fallbackId) {
 }
 
 function getRequestUser(req) {
+  const sessionHash = getRequestSessionHash(req);
+  return sessionHash ? store.getUserBySessionHash(sessionHash) : null;
+}
+
+function getRequestSessionHash(req) {
   const token = parseCookies(req.headers.cookie)[sessionCookieName];
-  return token && SESSION_TOKEN_PATTERN.test(token) ? store.getUserBySessionHash(hashToken(token)) : null;
+  return token && SESSION_TOKEN_PATTERN.test(token) ? hashToken(token) : null;
 }
 
 function requireRequestUser(req) {
@@ -1395,6 +1423,12 @@ function redirect(res, location) {
     pragma: "no-cache",
   });
   res.end();
+}
+
+async function readAuthenticatedJsonBody(req) {
+  requireRequestUser(req);
+  const body = await readJsonBody(req);
+  return { user: requireRequestUser(req), body };
 }
 
 async function readJsonBody(req) {
@@ -1737,6 +1771,14 @@ function escapeHtml(value) {
 }
 
 async function handleMessage(client, message) {
+  const currentUser = client.sessionHash ? store.getUserBySessionHash(client.sessionHash) : null;
+  if (client.user && !currentUser) {
+    send(client.ws, { type: "hello", authenticated: false, user: null });
+    client.ws.close(1008, "Session expired");
+    return;
+  }
+  client.user = currentUser;
+  client.name = currentUser?.nickname ?? "Guest";
   if (!message || typeof message.type !== "string") {
     send(client.ws, { type: "error", message: "메시지 타입이 없습니다." });
     return;
@@ -1772,11 +1814,17 @@ async function handleMessage(client, message) {
     });
     if (client.user) {
       const resumed = resumeDisconnectedRoom(client);
-      if (!resumed) {
+      if (client.spectatingRoomId) {
+        const watchedRoom = rooms.get(client.spectatingRoomId);
+        if (watchedRoom && !watchedRoom.finished) {
+          sendRoom(watchedRoom);
+        }
+      } else if (!resumed && !client.roomId) {
         send(client.ws, { type: "room", room: null });
       }
     }
-    broadcastLobby();
+    if (client.user && !client.helloCompleted) broadcastLobby();
+    client.helloCompleted = true;
     return;
   }
 
@@ -1995,6 +2043,37 @@ function leaveQueue(client) {
   client.queueJoinedAt = null;
 }
 
+function matchWaitingRankedClients() {
+  if (shuttingDown) {
+    return;
+  }
+  for (const [key, pending] of queues.entries()) {
+    const [category, mode] = key.split(":");
+    if (mode !== "ranked" || !isCategory(category)) {
+      continue;
+    }
+    const queue = pending.filter((client) => isQueuedClientActive(client, key))
+      .sort((a, b) => getQueueJoinedAt(a) - getQueueJoinedAt(b));
+    queues.set(key, queue);
+    for (let index = 0; index < queue.length;) {
+      const client = queue[index];
+      const opponentIndex = findRankedOpponentIndex(client, queue, category, key);
+      if (opponentIndex < 0) {
+        index += 1;
+        continue;
+      }
+      const opponent = queue[opponentIndex];
+      queue.splice(Math.max(index, opponentIndex), 1);
+      queue.splice(Math.min(index, opponentIndex), 1);
+      createRoom(category, "ranked", client, opponent);
+      index = 0;
+    }
+    if (!queue.length) {
+      queues.delete(key);
+    }
+  }
+}
+
 function cleanupRuntimeState() {
   let changed = false;
 
@@ -2034,12 +2113,6 @@ function cleanupRuntimeState() {
       sendRoom(room);
       changed = true;
     }
-    if (room.finished) {
-      clearTurnTimeout(room);
-      room.spectators?.clear();
-      rooms.delete(room.id);
-      changed = true;
-    }
   }
 
   return changed;
@@ -2073,6 +2146,9 @@ function cleanupStaleClients() {
 function isQueuedClientActive(client, queueKey) {
   return (
     client.user &&
+    !client.user.needsNicknameSetup &&
+    client.sessionHash &&
+    store.getUserBySessionHash(client.sessionHash)?.id === client.id &&
     client.queueKey === queueKey &&
     !client.roomId &&
     !client.waitingRoomId &&
@@ -2081,15 +2157,15 @@ function isQueuedClientActive(client, queueKey) {
   );
 }
 
-function removeBlockedQueuePairs(blockerUserId, blockedUserId) {
+function removeBlockedQueuePairs(blockerUserId, _blockedUserId) {
   for (const [key, queue] of queues.entries()) {
     queues.set(
       key,
-      queue.filter((client) => client.id !== blockerUserId && client.id !== blockedUserId),
+      queue.filter((client) => client.id !== blockerUserId),
     );
   }
   for (const client of clients.values()) {
-    if (client.id === blockerUserId || client.id === blockedUserId) {
+    if (client.id === blockerUserId) {
       client.queueKey = null;
       client.queueJoinedAt = null;
       leaveCasualRoom(client);
@@ -2102,7 +2178,7 @@ function removeBlockedQueuePairs(blockerUserId, blockedUserId) {
 
 function isUserInActiveRoom(userId) {
   for (const room of rooms.values()) {
-    if (!room.finished && room.colorsById[userId]) {
+    if (room.colorsById[userId]) {
       return true;
     }
   }
@@ -2110,8 +2186,12 @@ function isUserInActiveRoom(userId) {
 }
 
 async function endActiveRoomsForModeration(userId, detail) {
-  const activeRooms = [...rooms.values()].filter((room) => !room.finished && room.colorsById[userId]);
+  const activeRooms = [...rooms.values()].filter((room) => room.colorsById[userId]);
   for (const room of activeRooms) {
+    if (room.finished) {
+      await room.finishPromise;
+      continue;
+    }
     const loser = room.colorsById[userId];
     const winner = loser === "black" ? "white" : "black";
     await finishRoom(room, {
@@ -2153,6 +2233,12 @@ function syncActiveUserState(userId) {
       client.name = user.nickname;
     }
   }
+  for (const room of casualRooms.values()) {
+    if (room.hostId === userId) room.hostName = user.nickname;
+  }
+  for (const room of rooms.values()) {
+    if (!room.finished && room.colorsById[userId]) sendRoom(room);
+  }
 }
 
 function setActiveClientDisplayName(userId, name) {
@@ -2173,6 +2259,10 @@ function closeUserSockets(userId, reason = "Account deleted") {
 
 function prepareSingleActiveClient(client) {
   if (resumeDisconnectedRoom(client, { allowOpenTakeover: true })) {
+    return false;
+  }
+  if (isUserInActiveRoom(client.id)) {
+    send(client.ws, { type: "error", message: "이전 대국 결과를 처리 중입니다. 잠시 후 다시 시도하세요." });
     return false;
   }
 
@@ -2412,18 +2502,26 @@ function scheduleTurnTimeout(room) {
 
   room.turnExpiresAt = new Date(Date.now() + timeoutMs).toISOString();
   room.turnTimer = setTimeout(() => {
-    const loser = room.turn;
-    if (!loser || room.finished) {
-      return;
-    }
-    const winner = loser === "black" ? "white" : "black";
-    finishRoom(room, {
-      winner,
-      title: `${formatPlayer(winner)} 시간승`,
-      detail: `${formatPlayer(loser)}의 제한 시간이 초과되었습니다.`,
-      endReason: "timeout",
-    }).catch(() => {});
+    finishTurnTimeout(room).catch(() => {});
   }, timeoutMs);
+}
+
+function isTurnExpired(room) {
+  return Boolean(room.turn && room.turnExpiresAt && Date.parse(room.turnExpiresAt) <= Date.now());
+}
+
+async function finishTurnTimeout(room) {
+  const loser = room.turn;
+  if (!loser || room.finished) {
+    return;
+  }
+  const winner = loser === "black" ? "white" : "black";
+  await finishRoom(room, {
+    winner,
+    title: `${formatPlayer(winner)} 시간승`,
+    detail: `${formatPlayer(loser)}의 제한 시간이 초과되었습니다.`,
+    endReason: "timeout",
+  });
 }
 
 function clearTurnTimeout(room) {
@@ -2453,19 +2551,20 @@ async function handleMove(client, message) {
     send(client.ws, { type: "error", message: "진행 중인 온라인 대국이 없습니다." });
     return;
   }
+  if (isTurnExpired(room)) {
+    await finishTurnTimeout(room);
+    return;
+  }
 
   const color = room.colorsById[client.id];
   if (room.turn !== color) {
     send(client.ws, { type: "error", message: "상대 차례입니다." });
     return;
   }
-  if (room.drawOffer && room.drawOffer.fromUserId !== client.id) {
-    room.drawOffer = null;
-  }
 
   if (room.category === "gomoku") {
-    const row = Number(message.row);
-    const col = Number(message.col);
+    const row = message.row;
+    const col = message.col;
     if (!Number.isInteger(row) || !Number.isInteger(col) || !isInsideRoomBoard(room.board, row, col) || room.board[row][col]) {
       send(client.ws, { type: "error", message: "둘 수 없는 자리입니다." });
       return;
@@ -2478,6 +2577,7 @@ async function handleMove(client, message) {
     }
 
     room.board[row][col] = color;
+    clearOpponentDrawOffer(room, client);
     room.moves.push({ row, col, color, number: room.moves.length + 1 });
     const result = evaluateGomokuResult(room.board, row, col, color);
     if (result) {
@@ -2492,7 +2592,9 @@ async function handleMove(client, message) {
 
   if (room.category === "baduk") {
     if (message.pass === true) {
+      clearOpponentDrawOffer(room, client);
       room.moves.push({ color, number: room.moves.length + 1, pass: true });
+      room.baduk.previousBoardKey = null;
       room.baduk.passCount = (room.baduk.passCount ?? 0) + 1;
       if (room.baduk.passCount >= 2) {
         await finishRoom(room, { ...evaluateBadukResult(room.board), endReason: "normal" });
@@ -2504,8 +2606,8 @@ async function handleMove(client, message) {
       return;
     }
 
-    const row = Number(message.row);
-    const col = Number(message.col);
+    const row = message.row;
+    const col = message.col;
     const moveResult = applyBadukMove(room, color, row, col);
     if (!moveResult.ok) {
       send(client.ws, { type: "error", message: moveResult.message });
@@ -2519,6 +2621,7 @@ async function handleMove(client, message) {
       number: room.moves.length + 1,
       captures: moveResult.captures,
     });
+    clearOpponentDrawOffer(room, client);
     room.baduk.passCount = 0;
     room.turn = color === "black" ? "white" : "black";
     scheduleTurnTimeout(room);
@@ -2548,6 +2651,8 @@ async function handleMove(client, message) {
     return;
   }
 
+  clearOpponentDrawOffer(room, client);
+
   const result = evaluateChessResult(room.chess);
   if (result) {
     await finishRoom(room, { ...result, endReason: "normal" });
@@ -2562,6 +2667,10 @@ async function handleMove(client, message) {
 async function handleResign(client) {
   const room = rooms.get(client.roomId);
   if (!room || room.finished) {
+    return;
+  }
+  if (isTurnExpired(room)) {
+    await finishTurnTimeout(room);
     return;
   }
 
@@ -2614,6 +2723,10 @@ async function handleDrawOfferResponse(client, message) {
   if (!room || room.finished) {
     return;
   }
+  if (isTurnExpired(room)) {
+    await finishTurnTimeout(room);
+    return;
+  }
 
   const color = room.colorsById[client.id];
   if (!color || !room.drawOffer || room.drawOffer.fromUserId === client.id) {
@@ -2621,7 +2734,11 @@ async function handleDrawOfferResponse(client, message) {
     return;
   }
 
-  const accept = Boolean(message.accept);
+  if (typeof message.accept !== "boolean") {
+    send(client.ws, { type: "error", message: "무승부 응답이 올바르지 않습니다." });
+    return;
+  }
+  const accept = message.accept;
   if (!accept) {
     room.drawOffer = null;
     sendRoom(room);
@@ -2649,6 +2766,12 @@ function handleCancelDrawOffer(client) {
 
   room.drawOffer = null;
   sendRoom(room);
+}
+
+function clearOpponentDrawOffer(room, client) {
+  if (room.drawOffer && room.drawOffer.fromUserId !== client.id) {
+    room.drawOffer = null;
+  }
 }
 
 async function resolveDisconnect(client) {
@@ -2778,18 +2901,29 @@ function clearReconnectTimers(room) {
   }
 }
 
-async function finishRoom(room, result) {
+function finishRoom(room, result) {
+  if (room.finished) return room.finishPromise ?? Promise.resolve();
+  room.finishPromise = finalizeRoom(room, result);
+  return room.finishPromise;
+}
+
+async function finalizeRoom(room, result) {
   if (room.finished) {
     return;
   }
   clearTurnTimeout(room);
   clearReconnectTimers(room);
-  room.result = result;
+  const hasPlay = hasBothPlayersMoved(room);
+  const progressionEligible = result.winner !== "draw" || hasPlay;
+  room.result = progressionEligible ? result : {
+    ...result,
+    detail: "양쪽 모두 한 수 이상 두기 전의 무승부는 전적, 배치 평가, LP 및 코인에 반영되지 않습니다.",
+  };
   room.finished = true;
   room.turn = null;
   const persistenceErrors = [];
 
-  if (room.mode === "ranked") {
+  if (room.mode === "ranked" && progressionEligible) {
     try {
       const rankedResult = await applyRankedResult(room, result);
       room.rankPromotions = rankedResult.promotions;
@@ -2800,7 +2934,7 @@ async function finishRoom(room, result) {
   }
 
   try {
-    await recordFinishedMatch(room, result);
+    if (progressionEligible) await recordFinishedMatch(room, result);
   } catch (error) {
     persistenceErrors.push(error);
   }
@@ -2878,6 +3012,7 @@ function serializeRoom(room, yourColor, role = "player") {
     yourColor,
     turn: room.turn,
     turnExpiresAt: room.turnExpiresAt,
+    serverTime: Date.now(),
     players: {
       black: serializePlayer(room.players.black, room.playerCosmetics?.black),
       white: serializePlayer(room.players.white, room.playerCosmetics?.white),
@@ -2968,23 +3103,21 @@ async function applyRankedResult(room, result) {
     ]),
   );
 
-  for (const { color, client, record } of participants) {
+  const nextRecords = participants.map(({ color, client, record }) => {
     const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
     const playerEntry = beforeEntries.get(client.id) ?? makeUnrankedCurrent(room.category, client.id, EMPTY_ONLINE_USER_IDS);
     const opponent = participants.find((participant) => participant.client.id !== client.id);
     const opponentEntry = opponent
       ? beforeEntries.get(opponent.client.id) ?? makeUnrankedCurrent(room.category, opponent.client.id, EMPTY_ONLINE_USER_IDS)
       : null;
-    await store.saveRankRecord(
-      room.category,
-      getNextRankRecord(record, {
-        outcome,
-        moveCount,
-        endReason: result.endReason ?? "normal",
-        opponentScore: getPlacementOpponentScore({ outcome, record, playerEntry, opponentEntry }),
-      }),
-    );
-  }
+    return getNextRankRecord(record, {
+      outcome,
+      moveCount,
+      endReason: result.endReason ?? "normal",
+      opponentScore: getPlacementOpponentScore({ outcome, record, playerEntry, opponentEntry }),
+    });
+  });
+  await store.saveRankRecords(room.category, nextRecords);
   invalidateRankingCache(room.category);
 
   const promotions = {};
@@ -3231,6 +3364,21 @@ function getRankedMoveCount(room) {
   return room.chess.history().length;
 }
 
+function hasBothPlayersMoved(room) {
+  const colors = room.category === "chess"
+    ? room.chess.history({ verbose: true }).map((move) => move.color === "w" ? "white" : "black")
+    : room.moves.filter((move) => !move.pass).map((move) => move.color);
+  return colors.includes("black") && colors.includes("white");
+}
+
+function isRepeatedRewardPair(room) {
+  const pair = Object.values(room.players).map((player) => player.id).sort().join(":");
+  const cutoff = Date.now() - 10 * 60_000;
+  return Object.values(data.matches).filter((match) => match.id !== room.id
+    && Date.parse(match.finishedAt) > cutoff
+    && [match.blackUserId, match.whiteUserId].sort().join(":") === pair).length >= 3;
+}
+
 async function recordFinishedMatch(room, result) {
   await store.recordMatch({
     id: room.id,
@@ -3248,20 +3396,21 @@ async function recordFinishedMatch(room, result) {
 async function awardMatchCoins(room, result) {
   const rewardTable = MATCH_COIN_REWARDS[room.mode] ?? MATCH_COIN_REWARDS.casual;
   const rewards = {};
+  const eligible = hasBothPlayersMoved(room) && !isRepeatedRewardPair(room);
   for (const color of ["black", "white"]) {
     const player = room.players[color];
     if (!player?.id) {
       continue;
     }
     const outcome = result.winner === "draw" ? "draw" : result.winner === color ? "win" : "loss";
-    const coins = rewardTable[outcome] ?? 0;
+    const coins = eligible ? rewardTable[outcome] ?? 0 : 0;
+    rewards[player.id] = { coins, credits: 0, outcome };
     if (coins > 0) {
       await store.grantCurrency(player.id, {
         coins,
         reason: `match_${room.mode}_${outcome}`,
       });
       await sendShopUpdate(player.id);
-      rewards[player.id] = { coins, credits: 0, outcome };
     }
   }
   return rewards;
@@ -3566,7 +3715,21 @@ function send(ws, payload) {
   if (ws.readyState !== WebSocket.OPEN) {
     return false;
   }
+  const client = clients.get(ws);
+  if (client?.user && !store.getUserBySessionHash(client.sessionHash)) {
+    ws.close(1008, "Session expired");
+    return false;
+  }
 
+  if (payload.type === "error") {
+    const client = clients.get(ws);
+    const [category, mode] = client?.queueKey?.split(":") ?? [];
+    payload = { ...payload, queueState: {
+      status: client?.queueKey ? "waiting" : client?.waitingRoomId ? "room" : "idle",
+      category: category ?? null,
+      mode: mode ?? null,
+    } };
+  }
   const body = JSON.stringify(payload);
   if (ws.bufferedAmount + Buffer.byteLength(body) > MAX_WS_BUFFERED_AMOUNT) {
     ws.close(1013, "Connection too slow");
@@ -3582,17 +3745,15 @@ function send(ws, payload) {
 }
 
 function allowMessage(client) {
-  const now = Date.now();
-  client.messageTimes = client.messageTimes.filter((time) => now - time < 10_000);
-  client.messageTimes.push(now);
-  return client.messageTimes.length <= 45;
+  const budget = consumeWindow(client.messageTimes, 45, 10_000);
+  client.messageTimes = budget.timestamps;
+  return budget.allowed;
 }
 
 function allowChat(client) {
-  const now = Date.now();
-  client.chatTimes = client.chatTimes.filter((time) => now - time < 10_000);
-  client.chatTimes.push(now);
-  return client.chatTimes.length <= 8;
+  const budget = consumeWindow(client.chatTimes, 8, 10_000);
+  client.chatTimes = budget.timestamps;
+  return budget.allowed;
 }
 
 function sanitizeChatBody(value) {
@@ -3826,12 +3987,7 @@ function isRankedCandidateReachable(client, candidate, queueKey) {
     candidate &&
     candidate !== client &&
     candidate.id !== client.id &&
-    candidate.user &&
-    candidate.queueKey === queueKey &&
-    !candidate.roomId &&
-    !candidate.waitingRoomId &&
-    !candidate.spectatingRoomId &&
-    candidate.ws.readyState === WebSocket.OPEN &&
+    isQueuedClientActive(candidate, queueKey) &&
     !store.hasBlockBetween(client.id, candidate.id)
   );
 }

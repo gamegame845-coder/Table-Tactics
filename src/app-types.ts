@@ -1,6 +1,7 @@
 import type { Color, PieceSymbol, Square } from "chess.js";
 import type { CosmeticSlot, EquippedCosmetics } from "./cosmetics";
 import type { Tier } from "./rank-system";
+import type { ServerClock } from "./match-clock";
 
 export type GameCategory = "gomoku" | "chess" | "baduk";
 export type MatchMode = "casual" | "ranked" | "ai";
@@ -343,6 +344,7 @@ export type OnlineRoom = {
   yourColor: PlayerColor | null;
   turn: PlayerColor | null;
   turnExpiresAt?: string | null;
+  clock?: ServerClock | null;
   players: Record<PlayerColor, { id: string; name: string; cosmetics: EquippedCosmetics } | null>;
   boardSkin?: string;
   boardOwnerColor?: PlayerColor | null;

@@ -97,6 +97,8 @@ import {
   formatTurnSeconds,
   formatWaitingRoomAge,
 } from "./time-format";
+import { createServerClock, getClockTime, getElapsedSeconds, getRemainingSeconds } from "./match-clock";
+import type { ServerClock } from "./match-clock";
 import {
   applyBadukMoveToBoard,
   chooseBadukAiMove,
@@ -924,6 +926,7 @@ function translateMatchResultText(locale: Locale, text: string) {
     "폰 이동이나 포획 없이 50수가 진행되었습니다.": "Fifty moves passed without a pawn move or capture.",
     "체스 규정상 무승부 포지션입니다.": "This is a drawn position under chess rules.",
     "양측이 무승부에 합의했습니다.": "Both players agreed to a draw.",
+    "양쪽 모두 한 수 이상 두기 전의 무승부는 전적, 배치 평가, LP 및 코인에 반영되지 않습니다.": "Draws before both players have made a move do not count toward records, placements, LP, or coins.",
   };
 
   if (exact[text]) {
@@ -5074,10 +5077,14 @@ function GomokuGame({
   const isSpectator = isOnline && onlineRoom.role === "spectator";
   const onlinePlayerColor = getOnlinePlayerColor(onlineRoom, online.playerId);
   const isMyOnlineTurn = isOnline && Boolean(onlinePlayerColor) && onlineRoom.turn === onlinePlayerColor && !resultView;
-  const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const remainingSeconds = useTurnTimer(
+    isOnline && !resultView ? onlineRoom.turnExpiresAt : null,
+    isOnline ? onlineRoom.clock : null,
+  );
   const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
   const elapsedSeconds = useElapsedMatchSeconds(
     isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
+    isOnline ? onlineRoom.clock : null,
   );
   const lastGomokuMove = movesView.at(-1) ?? null;
   const boardCosmeticClass = getBoardCosmeticClass(
@@ -5389,10 +5396,14 @@ function BadukGame({
   const isSpectator = isOnline && onlineRoom.role === "spectator";
   const onlinePlayerColor = getOnlinePlayerColor(onlineRoom, online.playerId);
   const isMyOnlineTurn = isOnline && Boolean(onlinePlayerColor) && onlineRoom.turn === onlinePlayerColor && !resultView;
-  const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const remainingSeconds = useTurnTimer(
+    isOnline && !resultView ? onlineRoom.turnExpiresAt : null,
+    isOnline ? onlineRoom.clock : null,
+  );
   const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
   const elapsedSeconds = useElapsedMatchSeconds(
     isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
+    isOnline ? onlineRoom.clock : null,
   );
   const lastBoardMove = movesView.filter((move) => !move.pass).at(-1) ?? null;
   const boardCosmeticClass = getBoardCosmeticClass(
@@ -5510,7 +5521,7 @@ function BadukGame({
 
     const nextPassCount = localBadukState.passCount + 1;
     setMoves([...moves, { color, number: moves.length + 1, pass: true }]);
-    setLocalBadukState({ ...localBadukState, passCount: nextPassCount });
+    setLocalBadukState({ ...localBadukState, passCount: nextPassCount, previousBoardKey: null });
     playTableMoveSound();
 
     if (nextPassCount >= 2) {
@@ -5528,8 +5539,8 @@ function BadukGame({
           <div className="baduk-board">
             {boardView.map((rowCells, row) =>
               rowCells.map((stone, col) => {
-                const move = movesView.find((entry) => entry.row === row && entry.col === col);
-                const isLastMove = Boolean(move && lastBoardMove?.number === move.number);
+                const isLastMove = Boolean(stone && lastBoardMove?.row === row && lastBoardMove?.col === col
+                  && lastBoardMove.color === stone);
                 return (
                   <button
                     className={[
@@ -5733,10 +5744,14 @@ function ChessGame({
   const whitePieceCosmeticClass = isOnline
     ? getPieceCosmeticClass(onlineRoom.players.white?.cosmetics.pieceSkin)
     : "";
-  const remainingSeconds = useTurnTimer(isOnline && !resultView ? onlineRoom.turnExpiresAt : null);
+  const remainingSeconds = useTurnTimer(
+    isOnline && !resultView ? onlineRoom.turnExpiresAt : null,
+    isOnline ? onlineRoom.clock : null,
+  );
   const aiStartedAt = aiMatch ? new Date(aiMatch.startedAt).toISOString() : null;
   const elapsedSeconds = useElapsedMatchSeconds(
     isOnline && !resultView ? onlineRoom.createdAt : isAiMatch && !resultView ? aiStartedAt : null,
+    isOnline ? onlineRoom.clock : null,
   );
   const previousOnlineHistoryLengthRef = useRef<number | null>(null);
   useMatchEndSound(resultView, playerSide, onlineRoom?.id ?? aiMatch?.id ?? "local-chess");
@@ -6240,13 +6255,12 @@ function TurnTimerBadge({
   isMine: boolean;
 }) {
   const t = useKoText();
-  const safeSeconds = Math.max(0, seconds ?? 0);
-  const urgent = safeSeconds <= 10;
+  const urgent = seconds !== null && seconds <= 10;
   return (
     <div className={`turn-timer ${urgent ? "urgent" : ""}`}>
       <Clock size={17} />
       <span>{isMine ? t("내 제한 시간") : t("상대 제한 시간")}</span>
-      <strong>{formatTurnSeconds(safeSeconds)}</strong>
+      <strong>{seconds === null ? "--:--" : formatTurnSeconds(seconds)}</strong>
     </div>
   );
 }
@@ -6444,12 +6458,18 @@ function useOnlineClient(locale: Locale): OnlineClient {
     wsRef.current = ws;
 
     ws.onopen = () => {
+      if (wsRef.current !== ws) {
+        return;
+      }
       setConnected(true);
       setError(null);
       ws.send(JSON.stringify({ type: "hello" }));
     };
 
     ws.onmessage = (event) => {
+      if (wsRef.current !== ws) {
+        return;
+      }
       let message;
       try {
         message = JSON.parse(String(event.data));
@@ -6460,6 +6480,8 @@ function useOnlineClient(locale: Locale): OnlineClient {
       if (typeof message.authenticated === "boolean") {
         setAuthenticated(message.authenticated);
         if (!message.authenticated) {
+          clearRoomReconnectTimer();
+          setRoom(null);
           setUser(null);
           setRankings(null);
           setShop(null);
@@ -6570,6 +6592,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
         const spectators = normalizeCasualRoomParticipants(message.room.spectators);
         setRoom({
           ...message.room,
+          clock: createServerClock(message.room.serverTime),
           role: message.room.role === "spectator" ? "spectator" : "player",
           createdAt: typeof message.room.createdAt === "string" ? message.room.createdAt : undefined,
           yourColor: message.room.yourColor === "black" || message.room.yourColor === "white" ? message.room.yourColor : null,
@@ -6614,23 +6637,27 @@ function useOnlineClient(locale: Locale): OnlineClient {
       }
 
       if (message.type === "error") {
-        setQueueStatus((current) => {
-          if (current === "waiting") {
-            setQueueCategory(null);
-            setQueueMode(null);
-            setQueueStartedAt(null);
-            return "idle";
-          }
-          return current;
-        });
+        const queue = message.queueState;
+        if (queue?.status === "waiting" && isGameCategory(queue.category)) {
+          setQueueStatus("waiting");
+          setQueueCategory(queue.category);
+          setQueueMode("ranked");
+          setQueueStartedAt((current) => current ?? Date.now());
+        } else if (queue?.status === "idle" || queue?.status === "room") {
+          setQueueStatus(queue.status);
+          setQueueCategory(null);
+          setQueueMode(null);
+          setQueueStartedAt(null);
+        }
         setError(message.message ?? t("온라인 요청을 처리하지 못했습니다."));
       }
     };
 
     ws.onclose = () => {
-      if (wsRef.current === ws) {
-        wsRef.current = null;
+      if (wsRef.current !== ws) {
+        return;
       }
+      wsRef.current = null;
       const hadActiveRoom = Boolean(activeRoomRef.current);
       setConnected(false);
       setQueueStatus("idle");
@@ -6662,6 +6689,9 @@ function useOnlineClient(locale: Locale): OnlineClient {
     };
 
     ws.onerror = () => {
+      if (wsRef.current !== ws) {
+        return;
+      }
       setError(t("온라인 서버 연결을 확인하세요."));
     };
   }, [clearRoomReconnectTimer, t]);
@@ -7105,10 +7135,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
 
 function getWebSocketUrl() {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const host = window.location.port && window.location.port !== "8787"
-    ? `${window.location.hostname}:8787`
-    : window.location.host;
-  return `${protocol}//${host}/ws`;
+  return `${protocol}//${window.location.host}/ws`;
 }
 
 function normalizeCasualRooms(value: unknown): CasualRooms {
@@ -7656,64 +7683,39 @@ function useMatchEndSound(result: MatchResult | null, playerSide: PlayerColor, s
   }, [playerSide, result, scope]);
 }
 
-function useTurnTimer(expiresAt?: string | null) {
-  const [seconds, setSeconds] = useState<number | null>(() => getRemainingSeconds(expiresAt));
+function useTurnTimer(expiresAt?: string | null, clock?: ServerClock | null) {
+  return useClockSeconds(expiresAt, clock, true);
+}
+
+function useElapsedMatchSeconds(startedAt?: string | null, clock?: ServerClock | null) {
+  return useClockSeconds(startedAt, clock, false);
+}
+
+function useClockSeconds(timestamp: string | null | undefined, clock: ServerClock | null | undefined, countdown: boolean) {
+  const readSeconds = () => (countdown ? getRemainingSeconds : getElapsedSeconds)(timestamp, getClockTime(clock));
+  const [snapshot, setSnapshot] = useState(() => ({ timestamp, clock, countdown, seconds: readSeconds() }));
 
   useEffect(() => {
-    setSeconds(getRemainingSeconds(expiresAt));
-    if (!expiresAt) {
+    const update = () => {
+      const seconds = (countdown ? getRemainingSeconds : getElapsedSeconds)(timestamp, getClockTime(clock));
+      setSnapshot((previous) =>
+        previous.timestamp === timestamp && previous.clock === clock && previous.countdown === countdown && previous.seconds === seconds
+          ? previous
+          : { timestamp, clock, countdown, seconds },
+      );
+    };
+    update();
+    if (!timestamp) {
       return;
     }
 
-    const interval = window.setInterval(() => {
-      setSeconds(getRemainingSeconds(expiresAt));
-    }, 250);
-
+    const interval = window.setInterval(update, countdown ? 250 : 1000);
     return () => window.clearInterval(interval);
-  }, [expiresAt]);
+  }, [timestamp, clock, countdown]);
 
-  return seconds;
-}
-
-function useElapsedMatchSeconds(startedAt?: string | null) {
-  const [seconds, setSeconds] = useState<number | null>(() => getElapsedSeconds(startedAt));
-
-  useEffect(() => {
-    setSeconds(getElapsedSeconds(startedAt));
-    if (!startedAt) {
-      return;
-    }
-
-    const interval = window.setInterval(() => {
-      setSeconds(getElapsedSeconds(startedAt));
-    }, 1000);
-
-    return () => window.clearInterval(interval);
-  }, [startedAt]);
-
-  return seconds;
-}
-
-function getElapsedSeconds(startedAt?: string | null) {
-  if (!startedAt) {
-    return null;
-  }
-  const startedTime = new Date(startedAt).getTime();
-  if (Number.isNaN(startedTime)) {
-    return null;
-  }
-  return Math.max(0, Math.floor((Date.now() - startedTime) / 1000));
-}
-
-function getRemainingSeconds(expiresAt?: string | null) {
-  if (!expiresAt) {
-    return null;
-  }
-  const deadline = new Date(expiresAt).getTime();
-  if (Number.isNaN(deadline)) {
-    return null;
-  }
-  return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  return snapshot.timestamp === timestamp && snapshot.clock === clock && snapshot.countdown === countdown
+    ? snapshot.seconds
+    : readSeconds();
 }
 
 function playTableMoveSound() {

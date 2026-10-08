@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -17,11 +17,10 @@ import {
   RANK_PLACEMENT_SCHEMA_VERSION,
 } from "./store-defaults.js";
 
-const DIRECT_MESSAGE_CACHE_LIMIT = readPositiveIntegerEnv("DIRECT_MESSAGE_CACHE_LIMIT", 500);
-const LOBBY_CHAT_RETENTION_LIMIT = readPositiveIntegerEnv("LOBBY_CHAT_RETENTION_LIMIT", 80);
-const STARTER_COINS = readPositiveIntegerEnv("STARTER_COINS", 600);
-
 export async function createStore({ dataDir, rankingPath }) {
+  const DIRECT_MESSAGE_CACHE_LIMIT = readPositiveIntegerEnv("DIRECT_MESSAGE_CACHE_LIMIT", 500);
+  const LOBBY_CHAT_RETENTION_LIMIT = readPositiveIntegerEnv("LOBBY_CHAT_RETENTION_LIMIT", 80);
+  const STARTER_COINS = readPositiveIntegerEnv("STARTER_COINS", 600);
   const data = await loadJsonData(dataDir, rankingPath);
   data.rankPlacementVersion ??= RANK_PLACEMENT_SCHEMA_VERSION;
   const databaseUrl = process.env.DATABASE_URL;
@@ -34,13 +33,38 @@ export async function createStore({ dataDir, rankingPath }) {
   }
 
   let rankSeasonTimer = null;
+  let identityMutationTail = Promise.resolve();
+  let jsonWriteTail = Promise.resolve();
+  const economyMutationTails = new Map();
+
+  function serializeIdentityMutation(action) {
+    const pending = identityMutationTail.then(action);
+    identityMutationTail = pending.catch(() => {});
+    return pending;
+  }
+
+  function serializeEconomyMutation(userId, action) {
+    const key = pool ? userId : "json";
+    const pending = (economyMutationTails.get(key) ?? Promise.resolve()).then(action);
+    const tail = pending.catch(() => {});
+    economyMutationTails.set(key, tail);
+    void tail.then(() => {
+      if (economyMutationTails.get(key) === tail) {
+        economyMutationTails.delete(key);
+      }
+    });
+    return pending;
+  }
 
   if (databaseUrl) {
     try {
       const { Pool } = await import("pg");
       pool = new Pool({
         connectionString: databaseUrl,
-        ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false },
+        ssl: process.env.PGSSLMODE === "disable" ? false : {
+          rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED === "true" || Boolean(process.env.PGSSL_CA),
+          ...(process.env.PGSSL_CA ? { ca: process.env.PGSSL_CA.replace(/\\n/g, "\n") } : {}),
+        },
       });
       await initPostgres(pool);
       await ensurePostgresRankSeason(pool, data, getCurrentRankSeasonId());
@@ -64,8 +88,18 @@ export async function createStore({ dataDir, rankingPath }) {
     if (pool) {
       return;
     }
-    await mkdir(dataDir, { recursive: true });
-    await writeFile(rankingPath, JSON.stringify(data, null, 2), "utf8");
+    const pending = jsonWriteTail.then(async () => {
+      const temporaryPath = `${rankingPath}.${randomUUID()}.tmp`;
+      try {
+        await mkdir(dataDir, { recursive: true });
+        await writeFile(temporaryPath, JSON.stringify(data, null, 2), "utf8");
+        await rename(temporaryPath, rankingPath);
+      } finally {
+        await rm(temporaryPath, { force: true });
+      }
+    });
+    jsonWriteTail = pending.catch(() => {});
+    await pending;
   }
 
   async function upsertOAuthUser({ provider, providerUserId, nickname }) {
@@ -90,48 +124,55 @@ export async function createStore({ dataDir, rankingPath }) {
       createdAt: now,
       updatedAt: now,
     };
-    data.users[user.id] = user;
-    data.identities[identityKey] = user.id;
-    await ensureAllRankRecords(user.id, user.nickname);
-    if (!pool) {
-      await ensureEconomy(user.id);
+    const records = {};
+    for (const category of CATEGORIES) {
+      records[category] = await createInitialRankRecord(user.id, category, user.nickname);
     }
 
     if (pool) {
-      await pool.query(
-        `insert into users (id, nickname, nickname_changed_at, needs_nickname_setup, status, created_at, updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7)
-         on conflict (id) do update set nickname = excluded.nickname, updated_at = excluded.updated_at`,
-        [
-          user.id,
-          user.nickname,
-          user.nicknameChangedAt,
-          user.needsNicknameSetup,
-          user.status,
-          user.createdAt,
-          user.updatedAt,
-        ],
-      );
-      await pool.query(
-        `insert into auth_identities (provider, provider_user_id, user_id)
-         values ($1, $2, $3)
-         on conflict (provider, provider_user_id) do update set user_id = excluded.user_id`,
-        [provider, providerUserId, user.id],
-      );
-      await ensureEconomy(user.id);
-      for (const category of CATEGORIES) {
-        await saveRankRecord(category, data.players[category][user.id]);
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query(
+          `insert into users (id, nickname, nickname_changed_at, needs_nickname_setup, status, created_at, updated_at)
+           values ($1, $2, $3, $4, $5, $6, $7)`,
+          [user.id, user.nickname, user.nicknameChangedAt, user.needsNicknameSetup, user.status, user.createdAt, user.updatedAt],
+        );
+        await client.query(
+          `insert into auth_identities (provider, provider_user_id, user_id) values ($1, $2, $3)`,
+          [provider, providerUserId, user.id],
+        );
+        for (const category of CATEGORIES) {
+          await saveRankRecord(category, records[category], client, { publish: false });
+        }
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
       }
-    } else {
-      await persistJson();
     }
 
+    data.users[user.id] = user;
+    data.identities[identityKey] = user.id;
+    for (const category of CATEGORIES) data.players[category][user.id] = records[category];
+    try {
+      await ensureEconomy(user.id);
+    } catch (error) {
+      if (!pool) {
+        delete data.users[user.id];
+        delete data.identities[identityKey];
+        for (const category of CATEGORIES) delete data.players[category][user.id];
+      }
+      throw error;
+    }
     return user;
   }
 
   async function updateNickname(userId, nickname) {
     const user = data.users[userId];
-    if (!user) {
+    if (!user || user.status !== "active") {
       throw makeHttpError(404, "사용자를 찾을 수 없습니다.");
     }
 
@@ -151,35 +192,14 @@ export async function createStore({ dataDir, rankingPath }) {
       throw makeHttpError(429, "닉네임은 30일에 한 번만 변경할 수 있습니다.", { nextNicknameChangeAt: nextAt });
     }
 
-    const now = new Date().toISOString();
-    user.nickname = clean;
-    user.nicknameChangedAt = now;
-    user.needsNicknameSetup = false;
-    user.updatedAt = now;
-    for (const category of CATEGORIES) {
-      const record = await ensureRankRecord(user.id, category, clean);
-      record.name = clean;
-      record.updatedAt = now;
-    }
     await ensureEconomy(user.id);
-
-    if (pool) {
-      await pool.query(
-        `update users
-         set nickname = $2,
-             nickname_changed_at = $3,
-             needs_nickname_setup = false,
-             updated_at = $3
-         where id = $1`,
-        [user.id, clean, now],
-      );
-      for (const category of CATEGORIES) {
-        await saveRankRecord(category, data.players[category][user.id]);
-      }
-    } else {
-      await persistJson();
-    }
-    return user;
+    const now = new Date().toISOString();
+    return persistNicknameChange(user, {
+      nickname: clean,
+      nicknameChangedAt: now,
+      needsNicknameSetup: false,
+      updatedAt: now,
+    });
   }
 
   async function forceNicknameReset(userId, replacementNickname = null) {
@@ -198,48 +218,65 @@ export async function createStore({ dataDir, rankingPath }) {
     }
 
     const now = new Date().toISOString();
-    user.nickname = clean;
-    user.nicknameChangedAt = null;
-    user.needsNicknameSetup = true;
-    user.updatedAt = now;
+    return persistNicknameChange(user, {
+      nickname: clean,
+      nicknameChangedAt: null,
+      needsNicknameSetup: true,
+      updatedAt: now,
+    }, { moderated: true });
+  }
 
-    for (const category of CATEGORIES) {
-      const record = await ensureRankRecord(user.id, category, clean);
-      record.name = clean;
-      record.updatedAt = now;
-    }
-    for (const message of data.lobbyChat) {
-      if (message.userId === userId) {
-        message.nickname = clean;
-      }
-    }
-    for (const message of data.directMessages) {
-      if (message.senderUserId === userId) {
-        message.senderNickname = clean;
-      }
-      if (message.receiverUserId === userId) {
-        message.receiverNickname = clean;
-      }
-    }
-
+  async function persistNicknameChange(user, changes, { moderated = false } = {}) {
+    await ensureAllRankRecords(user.id, user.nickname);
     if (pool) {
-      await pool.query(
-        `update users
-         set nickname = $2,
-             nickname_changed_at = null,
-             needs_nickname_setup = true,
-             updated_at = $3
-         where id = $1`,
-        [user.id, clean, now],
-      );
-      for (const category of CATEGORIES) {
-        await saveRankRecord(category, data.players[category][user.id]);
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query(
+          `update users set nickname = $2, nickname_changed_at = $3,
+           needs_nickname_setup = $4, updated_at = $5 where id = $1`,
+          [user.id, changes.nickname, changes.nicknameChangedAt, changes.needsNicknameSetup, changes.updatedAt],
+        );
+        if (moderated) {
+          await client.query(`update chat_messages set nickname = $2 where user_id = $1`, [user.id, changes.nickname]);
+          await client.query(`update direct_messages set sender_nickname = $2 where sender_user_id = $1`, [user.id, changes.nickname]);
+          await client.query(`update direct_messages set receiver_nickname = $2 where receiver_user_id = $1`, [user.id, changes.nickname]);
+        }
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
       }
-      await pool.query(`update chat_messages set nickname = $2 where user_id = $1`, [userId, clean]);
-      await pool.query(`update direct_messages set sender_nickname = $2 where sender_user_id = $1`, [userId, clean]);
-      await pool.query(`update direct_messages set receiver_nickname = $2 where receiver_user_id = $1`, [userId, clean]);
-    } else {
-      await persistJson();
+    }
+
+    const edits = [];
+    function assign(target, values) {
+      const before = Object.fromEntries(Object.keys(values).map((key) => [key, target[key]]));
+      edits.push({ target, before });
+      Object.assign(target, values);
+    }
+    assign(user, changes);
+    for (const category of CATEGORIES) {
+      assign(data.players[category][user.id], { name: changes.nickname });
+    }
+    if (moderated) {
+      for (const message of data.lobbyChat) {
+        if (message.userId === user.id) assign(message, { nickname: changes.nickname });
+      }
+      for (const message of data.directMessages) {
+        if (message.senderUserId === user.id) assign(message, { senderNickname: changes.nickname });
+        if (message.receiverUserId === user.id) assign(message, { receiverNickname: changes.nickname });
+      }
+    }
+    if (!pool) {
+      try {
+        await persistJson();
+      } catch (error) {
+        for (const { target, before } of edits.reverse()) Object.assign(target, before);
+        throw error;
+      }
     }
     return user;
   }
@@ -343,58 +380,6 @@ export async function createStore({ dataDir, rankingPath }) {
 
     const now = new Date().toISOString();
     const deletedNickname = `Deleted-${userId.slice(-8)}`;
-    user.nickname = deletedNickname;
-    user.nicknameChangedAt = null;
-    user.needsNicknameSetup = false;
-    user.status = "deleted";
-    user.updatedAt = now;
-
-    for (const [key, identityUserId] of Object.entries(data.identities)) {
-      if (identityUserId === userId) {
-        delete data.identities[key];
-      }
-    }
-    for (const [key, session] of Object.entries(data.sessions)) {
-      if (session?.userId === userId) {
-        delete data.sessions[key];
-      }
-    }
-    for (const category of CATEGORIES) {
-      delete data.players[category]?.[userId];
-    }
-    delete data.wallets[userId];
-    delete data.inventory[userId];
-    delete data.equippedCosmetics[userId];
-    delete data.recordResets[userId];
-    for (const key of Object.keys(data.economyTransactions)) {
-      const transaction = data.economyTransactions[key];
-      if (transaction?.userId === userId) {
-        delete data.economyTransactions[key];
-      }
-    }
-    for (const key of Object.keys(data.blocks)) {
-      const block = data.blocks[key];
-      if (block?.blockerUserId === userId || block?.blockedUserId === userId) {
-        delete data.blocks[key];
-      }
-    }
-    for (const key of Object.keys(data.friends)) {
-      const friendship = data.friends[key];
-      if (friendship?.requesterUserId === userId || friendship?.addresseeUserId === userId) {
-        delete data.friends[key];
-      }
-    }
-    for (const key of Object.keys(data.reports)) {
-      const report = data.reports[key];
-      if (report?.reporterUserId === userId || report?.reportedUserId === userId) {
-        delete data.reports[key];
-      }
-    }
-    data.directMessages = data.directMessages.filter(
-      (message) => message.senderUserId !== userId && message.receiverUserId !== userId,
-    );
-    data.lobbyChat = data.lobbyChat.filter((message) => message.userId !== userId);
-
     if (pool) {
       const client = await pool.connect();
       try {
@@ -430,8 +415,52 @@ export async function createStore({ dataDir, rankingPath }) {
       } finally {
         client.release();
       }
-    } else {
-      await persistJson();
+    }
+
+    const undo = [];
+    const previousUser = { ...user };
+    undo.push(() => Object.assign(user, previousUser));
+    Object.assign(user, {
+      nickname: deletedNickname, nicknameChangedAt: null, needsNicknameSetup: false,
+      status: "deleted", updatedAt: now,
+    });
+    function removeEntries(map, predicate) {
+      for (const [key, value] of Object.entries(map ?? {})) {
+        if (!predicate(value, key)) continue;
+        undo.push(() => { map[key] = value; });
+        delete map[key];
+      }
+    }
+    removeEntries(data.identities, (value) => value === userId);
+    removeEntries(data.sessions, (value) => value.userId === userId);
+    for (const category of CATEGORIES) removeEntries(data.players[category], (_, key) => key === userId);
+    for (const season of Object.values(data.rankSeasonArchive)) {
+      for (const category of CATEGORIES) removeEntries(season.players?.[category], (_, key) => key === userId);
+    }
+    for (const field of ["wallets", "inventory", "equippedCosmetics", "recordResets"]) {
+      removeEntries(data[field], (_, key) => key === userId);
+    }
+    removeEntries(data.economyTransactions, (value) => value.userId === userId);
+    removeEntries(data.blocks, (value) => value.blockerUserId === userId || value.blockedUserId === userId);
+    removeEntries(data.friends, (value) => value.requesterUserId === userId || value.addresseeUserId === userId);
+    removeEntries(data.reports, (value) => value.reporterUserId === userId || value.reportedUserId === userId);
+    for (const [field, predicate] of [
+      ["directMessages", (message) => message.senderUserId === userId || message.receiverUserId === userId],
+      ["lobbyChat", (message) => message.userId === userId],
+    ]) {
+      const removed = data[field].filter(predicate);
+      undo.push(() => {
+        data[field] = [...data[field], ...removed].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      });
+      data[field] = data[field].filter((message) => !predicate(message));
+    }
+    if (!pool) {
+      try {
+        await persistJson();
+      } catch (error) {
+        for (const restore of undo.reverse()) restore();
+        throw error;
+      }
     }
 
     return user;
@@ -539,11 +568,11 @@ export async function createStore({ dataDir, rankingPath }) {
     return record;
   }
 
-  async function saveRankRecord(category, record) {
+  async function saveRankRecord(category, record, executor = pool, { publish = true } = {}) {
     data.players[category] ??= {};
     normalizeRankPlacementFields(record);
     if (pool) {
-      await pool.query(
+      await executor.query(
         `insert into rank_records (
            user_id, category, season_id, lp, wins, draws, losses, win_streak, loss_streak,
            placement_games, placement_wins, placement_draws, placement_losses, placement_move_score,
@@ -594,16 +623,63 @@ export async function createStore({ dataDir, rankingPath }) {
           record.updatedAt ?? new Date().toISOString(),
         ],
       );
-      data.players[category][record.id] = record;
+      if (publish) data.players[category][record.id] = record;
     } else {
+      const previous = data.players[category][record.id];
       data.players[category][record.id] = record;
+      try {
+        await persistJson();
+      } catch (error) {
+        if (previous) data.players[category][record.id] = previous;
+        else delete data.players[category][record.id];
+        throw error;
+      }
+    }
+  }
+
+  async function saveRankRecords(category, records) {
+    requireActiveUsers(...records.map((record) => record.id));
+    if (pool) {
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        for (const record of records) {
+          await saveRankRecord(category, record, client, { publish: false });
+        }
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+      for (const record of records) data.players[category][record.id] = record;
+      return;
+    }
+    const previous = records.map((record) => data.players[category][record.id]);
+    for (const record of records) {
+      normalizeRankPlacementFields(record);
+      data.players[category][record.id] = record;
+    }
+    try {
       await persistJson();
+    } catch (error) {
+      records.forEach((record, index) => {
+        if (previous[index]) data.players[category][record.id] = previous[index];
+        else delete data.players[category][record.id];
+      });
+      throw error;
     }
   }
 
   async function ensureEconomy(userId) {
+    if (data.users[userId]?.status !== "active") {
+      throw makeHttpError(404, "사용자를 찾을 수 없습니다.");
+    }
+    const before = captureEconomyState(userId);
     const now = new Date().toISOString();
     let changed = false;
+    let transaction = null;
     if (!data.wallets[userId]) {
       data.wallets[userId] = {
         userId,
@@ -612,7 +688,7 @@ export async function createStore({ dataDir, rankingPath }) {
         createdAt: now,
         updatedAt: now,
       };
-      addEconomyTransaction(userId, {
+      transaction = addEconomyTransaction(userId, {
         type: "starter",
         itemId: null,
         coinsDelta: STARTER_COINS,
@@ -634,12 +710,8 @@ export async function createStore({ dataDir, rankingPath }) {
       data.recordResets[userId] = { userId, resetAt: null, updatedAt: now };
       changed = true;
     }
-    if (pool && changed) {
-      await saveWallet(userId);
-      await saveEquippedCosmetics(userId);
-      await saveRecordReset(userId);
-    } else if (changed) {
-      await persistJson();
+    if (changed) {
+      await persistEconomyChange(userId, before, { wallet: true, equipped: true, reset: true, transaction });
     }
     return getEconomyState(userId);
   }
@@ -668,8 +740,12 @@ export async function createStore({ dataDir, rankingPath }) {
     };
   }
 
-  async function purchaseInventoryItem(userId, { itemId, coins = 0, credits = 0, quantity = 1 }) {
+  async function purchaseInventoryItem(userId, { itemId, coins = 0, credits = 0, quantity = 1, unique = false }) {
     await ensureEconomy(userId);
+    if (unique && data.inventory[userId][itemId]?.quantity > 0) {
+      return getEconomyState(userId);
+    }
+    const before = captureEconomyState(userId);
     const wallet = data.wallets[userId];
     const safeCoins = Math.max(0, Math.floor(Number(coins) || 0));
     const safeCredits = Math.max(0, Math.floor(Number(credits) || 0));
@@ -686,24 +762,20 @@ export async function createStore({ dataDir, rankingPath }) {
       quantity: Math.max(0, Number(data.inventory[userId][itemId]?.quantity ?? 0)) + safeQuantity,
       updatedAt: now,
     };
-    addEconomyTransaction(userId, {
+    const transaction = addEconomyTransaction(userId, {
       type: "purchase",
       itemId,
       coinsDelta: safeCoins ? -safeCoins : 0,
       creditsDelta: safeCredits ? -safeCredits : 0,
       createdAt: now,
     });
-    if (pool) {
-      await saveWallet(userId);
-      await saveInventoryItem(userId, itemId);
-    } else {
-      await persistJson();
-    }
+    await persistEconomyChange(userId, before, { wallet: true, itemId, transaction });
     return getEconomyState(userId);
   }
 
   async function grantCurrency(userId, { coins = 0, credits = 0, reason = "grant" }) {
     await ensureEconomy(userId);
+    const before = captureEconomyState(userId);
     const safeCoins = Math.floor(Number(coins) || 0);
     const safeCredits = Math.floor(Number(credits) || 0);
     if (!safeCoins && !safeCredits) {
@@ -714,38 +786,32 @@ export async function createStore({ dataDir, rankingPath }) {
     wallet.coins = Math.max(0, wallet.coins + safeCoins);
     wallet.credits = Math.max(0, wallet.credits + safeCredits);
     wallet.updatedAt = now;
-    addEconomyTransaction(userId, {
+    const transaction = addEconomyTransaction(userId, {
       type: reason,
       itemId: null,
       coinsDelta: safeCoins,
       creditsDelta: safeCredits,
       createdAt: now,
     });
-    if (pool) {
-      await saveWallet(userId);
-    } else {
-      await persistJson();
-    }
+    await persistEconomyChange(userId, before, { wallet: true, transaction });
     return getEconomyState(userId);
   }
 
   async function equipCosmetic(userId, slot, itemId) {
     await ensureEconomy(userId);
+    const before = captureEconomyState(userId);
     data.equippedCosmetics[userId] = {
       ...normalizeEquippedCosmetics(data.equippedCosmetics[userId]),
       [slot]: itemId,
       updatedAt: new Date().toISOString(),
     };
-    if (pool) {
-      await saveEquippedCosmetics(userId);
-    } else {
-      await persistJson();
-    }
+    await persistEconomyChange(userId, before, { equipped: true });
     return getEconomyState(userId);
   }
 
-  async function consumeInventoryItem(userId, itemId) {
+  async function consumeInventoryItem(userId, itemId, { resetRecords = false } = {}) {
     await ensureEconomy(userId);
+    const before = captureEconomyState(userId);
     const entry = data.inventory[userId][itemId];
     const quantity = Math.max(0, Number(entry?.quantity ?? 0));
     if (quantity <= 0) {
@@ -757,34 +823,26 @@ export async function createStore({ dataDir, rankingPath }) {
     } else {
       data.inventory[userId][itemId] = { itemId, quantity: quantity - 1, updatedAt: now };
     }
-    addEconomyTransaction(userId, {
+    const transaction = addEconomyTransaction(userId, {
       type: "consume",
       itemId,
       coinsDelta: 0,
       creditsDelta: 0,
       createdAt: now,
     });
-    if (pool) {
-      if (data.inventory[userId][itemId]) {
-        await saveInventoryItem(userId, itemId);
-      } else {
-        await pool.query(`delete from inventory_items where user_id = $1 and item_id = $2`, [userId, itemId]);
-      }
-    } else {
-      await persistJson();
+    if (resetRecords) {
+      data.recordResets[userId] = { userId, resetAt: now, updatedAt: now };
     }
+    await persistEconomyChange(userId, before, { itemId, reset: resetRecords, transaction });
     return getEconomyState(userId);
   }
 
   async function resetDisplayedRecords(userId) {
     await ensureEconomy(userId);
+    const before = captureEconomyState(userId);
     const now = new Date().toISOString();
     data.recordResets[userId] = { userId, resetAt: now, updatedAt: now };
-    if (pool) {
-      await saveRecordReset(userId);
-    } else {
-      await persistJson();
-    }
+    await persistEconomyChange(userId, before, { reset: true });
     return getEconomyState(userId);
   }
 
@@ -792,28 +850,66 @@ export async function createStore({ dataDir, rankingPath }) {
     return data.recordResets[userId]?.resetAt ?? null;
   }
 
+  function captureEconomyState(userId) {
+    return structuredClone(Object.fromEntries(
+      ["wallets", "inventory", "equippedCosmetics", "recordResets"].map((key) => [key, data[key][userId]]),
+    ));
+  }
+
+  async function persistEconomyChange(userId, before, { wallet, itemId, equipped, reset, transaction }) {
+    let client = null;
+    try {
+      if (pool) {
+        client = await pool.connect();
+        await client.query("begin");
+        if (wallet) await saveWallet(userId, client);
+        if (itemId) {
+          if (data.inventory[userId][itemId]) {
+            await saveInventoryItem(userId, itemId, client);
+          } else {
+            await client.query(`delete from inventory_items where user_id = $1 and item_id = $2`, [userId, itemId]);
+          }
+        }
+        if (equipped) await saveEquippedCosmetics(userId, client);
+        if (reset) await saveRecordReset(userId, client);
+        if (transaction) {
+          await client.query(
+            `insert into economy_transactions (id, user_id, type, item_id, coins_delta, credits_delta, created_at)
+             values ($1, $2, $3, $4, $5, $6, $7)`,
+            [transaction.id, userId, transaction.type, transaction.itemId, transaction.coinsDelta,
+              transaction.creditsDelta, transaction.createdAt],
+          );
+        }
+        await client.query("commit");
+      } else {
+        await persistJson();
+      }
+    } catch (error) {
+      await client?.query("rollback").catch(() => {});
+      for (const [key, value] of Object.entries(before)) {
+        if (value === undefined) delete data[key][userId];
+        else data[key][userId] = value;
+      }
+      if (transaction) delete data.economyTransactions[transaction.id];
+      throw error;
+    } finally {
+      client?.release();
+    }
+  }
+
   function addEconomyTransaction(userId, { type, itemId = null, coinsDelta = 0, creditsDelta = 0, createdAt }) {
     const id = `txn-${randomUUID()}`;
     const transaction = { id, userId, type, itemId, coinsDelta, creditsDelta, createdAt };
     data.economyTransactions[id] = transaction;
-    if (pool) {
-      void pool
-        .query(
-          `insert into economy_transactions (id, user_id, type, item_id, coins_delta, credits_delta, created_at)
-           values ($1, $2, $3, $4, $5, $6, $7)`,
-          [id, userId, type, itemId, coinsDelta, creditsDelta, createdAt],
-        )
-        .catch(() => {});
-    }
     return transaction;
   }
 
-  async function saveWallet(userId) {
+  async function saveWallet(userId, executor = pool) {
     if (!pool || !data.wallets[userId]) {
       return;
     }
     const wallet = data.wallets[userId];
-    await pool.query(
+    await executor.query(
       `insert into wallets (user_id, coins, credits, created_at, updated_at)
        values ($1, $2, $3, coalesce($4::timestamptz, now()), $5)
        on conflict (user_id) do update set coins = excluded.coins, credits = excluded.credits, updated_at = excluded.updated_at`,
@@ -821,12 +917,12 @@ export async function createStore({ dataDir, rankingPath }) {
     );
   }
 
-  async function saveInventoryItem(userId, itemId) {
+  async function saveInventoryItem(userId, itemId, executor = pool) {
     if (!pool || !data.inventory[userId]?.[itemId]) {
       return;
     }
     const entry = data.inventory[userId][itemId];
-    await pool.query(
+    await executor.query(
       `insert into inventory_items (user_id, item_id, quantity, updated_at)
        values ($1, $2, $3, $4)
        on conflict (user_id, item_id) do update set quantity = excluded.quantity, updated_at = excluded.updated_at`,
@@ -834,12 +930,12 @@ export async function createStore({ dataDir, rankingPath }) {
     );
   }
 
-  async function saveEquippedCosmetics(userId) {
+  async function saveEquippedCosmetics(userId, executor = pool) {
     if (!pool) {
       return;
     }
     const equipped = normalizeEquippedCosmetics(data.equippedCosmetics[userId]);
-    await pool.query(
+    await executor.query(
       `insert into equipped_cosmetics (user_id, board_skin, stone_skin, piece_skin, profile_frame, emote_pack, updated_at)
        values ($1, $2, $3, $4, $5, $6, $7)
        on conflict (user_id) do update set
@@ -861,12 +957,12 @@ export async function createStore({ dataDir, rankingPath }) {
     );
   }
 
-  async function saveRecordReset(userId) {
+  async function saveRecordReset(userId, executor = pool) {
     if (!pool) {
       return;
     }
     const reset = data.recordResets[userId] ?? { resetAt: null, updatedAt: new Date().toISOString() };
-    await pool.query(
+    await executor.query(
       `insert into record_resets (user_id, reset_at, updated_at)
        values ($1, $2, $3)
        on conflict (user_id) do update set reset_at = excluded.reset_at, updated_at = excluded.updated_at`,
@@ -964,6 +1060,7 @@ export async function createStore({ dataDir, rankingPath }) {
   }
 
   async function createBlock(blockerUserId, blockedUserId) {
+    requireActiveUsers(blockerUserId, blockedUserId);
     if (blockerUserId === blockedUserId) {
       throw makeHttpError(400, "자기 자신은 차단할 수 없습니다.");
     }
@@ -973,39 +1070,63 @@ export async function createStore({ dataDir, rankingPath }) {
       blockedUserId,
       createdAt: data.blocks[key]?.createdAt ?? new Date().toISOString(),
     };
-    data.blocks[key] = block;
     const friendshipId = makeFriendshipId(blockerUserId, blockedUserId);
-    delete data.friends[friendshipId];
+    const previousBlock = data.blocks[key];
+    const previousFriendship = data.friends[friendshipId];
     if (pool) {
-      await pool.query(
-        `insert into blocks (blocker_user_id, blocked_user_id, created_at)
-         values ($1, $2, $3)
-         on conflict (blocker_user_id, blocked_user_id) do nothing`,
-        [blockerUserId, blockedUserId, block.createdAt],
-      );
-      await pool.query(`delete from friendships where id = $1`, [friendshipId]);
-    } else {
-      await persistJson();
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query(
+          `insert into blocks (blocker_user_id, blocked_user_id, created_at)
+           values ($1, $2, $3) on conflict (blocker_user_id, blocked_user_id) do nothing`,
+          [blockerUserId, blockedUserId, block.createdAt],
+        );
+        await client.query(`delete from friendships where id = $1`, [friendshipId]);
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+    data.blocks[key] = block;
+    delete data.friends[friendshipId];
+    if (!pool) {
+      try {
+        await persistJson();
+      } catch (error) {
+        if (previousBlock) data.blocks[key] = previousBlock; else delete data.blocks[key];
+        if (previousFriendship) data.friends[friendshipId] = previousFriendship;
+        throw error;
+      }
     }
     return block;
   }
 
   async function deleteBlock(blockerUserId, blockedUserId) {
+    requireActiveUsers(blockerUserId);
     const key = `${blockerUserId}:${blockedUserId}`;
     const block = data.blocks[key] ?? null;
-    delete data.blocks[key];
     if (pool) {
       await pool.query(
         `delete from blocks where blocker_user_id = $1 and blocked_user_id = $2`,
         [blockerUserId, blockedUserId],
       );
-    } else {
-      await persistJson();
+    }
+    delete data.blocks[key];
+    if (!pool) {
+      try { await persistJson(); } catch (error) {
+        if (block) data.blocks[key] = block;
+        throw error;
+      }
     }
     return block;
   }
 
   async function requestFriend(requesterUserId, addresseeUserId) {
+    requireActiveUsers(requesterUserId, addresseeUserId);
     if (requesterUserId === addresseeUserId) {
       throw makeHttpError(400, "자기 자신에게 친구 요청을 보낼 수 없습니다.");
     }
@@ -1042,7 +1163,6 @@ export async function createStore({ dataDir, rankingPath }) {
       };
     }
 
-    data.friends[id] = friendship;
     if (pool) {
       await pool.query(
         `insert into friendships
@@ -1062,24 +1182,34 @@ export async function createStore({ dataDir, rankingPath }) {
           friendship.updatedAt,
         ],
       );
-    } else {
-      await persistJson();
+    }
+    data.friends[id] = friendship;
+    if (!pool) {
+      try { await persistJson(); } catch (error) {
+        if (existing) data.friends[id] = existing; else delete data.friends[id];
+        throw error;
+      }
     }
     return friendship;
   }
 
   async function deleteFriendship(userId, friendUserId) {
+    requireActiveUsers(userId);
     const id = makeFriendshipId(userId, friendUserId);
     const friendship = data.friends[id] ?? null;
     if (!friendship) {
       return null;
     }
 
-    delete data.friends[id];
     if (pool) {
       await pool.query(`delete from friendships where id = $1`, [id]);
-    } else {
-      await persistJson();
+    }
+    delete data.friends[id];
+    if (!pool) {
+      try { await persistJson(); } catch (error) {
+        data.friends[id] = friendship;
+        throw error;
+      }
     }
     return friendship;
   }
@@ -1108,6 +1238,7 @@ export async function createStore({ dataDir, rankingPath }) {
   }
 
   async function createDirectMessage({ senderUserId, receiverUserId, body }) {
+    requireActiveUsers(senderUserId, receiverUserId);
     if (senderUserId === receiverUserId) {
       throw makeHttpError(400, "자기 자신에게 쪽지를 보낼 수 없습니다.");
     }
@@ -1122,6 +1253,9 @@ export async function createStore({ dataDir, rankingPath }) {
 
     const sender = data.users[senderUserId];
     const receiver = data.users[receiverUserId];
+    if (sender?.status !== "active" || receiver?.status !== "active") {
+      throw makeHttpError(404, "쪽지를 보낼 사용자를 찾을 수 없습니다.");
+    }
     const message = {
       id: `dm-${randomUUID()}`,
       senderUserId,
@@ -1131,26 +1265,36 @@ export async function createStore({ dataDir, rankingPath }) {
       body: cleanBody,
       createdAt: new Date().toISOString(),
     };
-    data.directMessages.push(message);
-    data.directMessages = data.directMessages.slice(-DIRECT_MESSAGE_CACHE_LIMIT);
-
     if (pool) {
-      await pool.query(
-        `insert into direct_messages
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query(
+          `insert into direct_messages
            (id, sender_user_id, receiver_user_id, sender_nickname, receiver_nickname, body, created_at)
          values ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          message.id,
-          message.senderUserId,
-          message.receiverUserId,
-          message.senderNickname,
-          message.receiverNickname,
-          message.body,
-          message.createdAt,
-        ],
-      );
-    } else {
-      await persistJson();
+          [message.id, message.senderUserId, message.receiverUserId, message.senderNickname,
+            message.receiverNickname, message.body, message.createdAt],
+        );
+        await prunePostgresDirectMessages(client, DIRECT_MESSAGE_CACHE_LIMIT);
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+    data.directMessages.push(message);
+    const previousMessages = data.directMessages.slice(0, -1);
+    data.directMessages = data.directMessages.slice(-DIRECT_MESSAGE_CACHE_LIMIT);
+    if (!pool) {
+      try {
+        await persistJson();
+      } catch (error) {
+        data.directMessages = previousMessages;
+        throw error;
+      }
     }
 
     return message;
@@ -1177,11 +1321,11 @@ export async function createStore({ dataDir, rankingPath }) {
 
     const previousSeason = data.rankSeason;
     const archivedAt = new Date().toISOString();
-    archiveJsonRankSeason(data, previousSeason, archivedAt);
 
     if (pool) {
       await archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt);
     }
+    archiveJsonRankSeason(data, previousSeason, archivedAt);
 
     data.players = createEmptyPlayers();
     data.rankSeason = currentSeason;
@@ -1285,27 +1429,34 @@ export async function createStore({ dataDir, rankingPath }) {
     return Boolean(data.blocks[`${blockerUserId}:${blockedUserId}`]);
   }
 
+  function requireActiveUsers(...userIds) {
+    if (userIds.some((id) => data.users[id]?.status !== "active")) {
+      throw makeHttpError(404, "사용자를 찾을 수 없습니다.");
+    }
+  }
+
   return {
     data,
     mode: pool ? "postgres" : "json",
     databaseError,
-    upsertOAuthUser,
-    updateNickname,
-    forceNicknameReset,
-    deleteUserAccount,
+    upsertOAuthUser: (...args) => serializeIdentityMutation(() => upsertOAuthUser(...args)),
+    updateNickname: (...args) => serializeIdentityMutation(() => updateNickname(...args)),
+    forceNicknameReset: (...args) => serializeIdentityMutation(() => forceNicknameReset(...args)),
+    deleteUserAccount: (...args) => serializeIdentityMutation(() => serializeEconomyMutation(args[0], () => deleteUserAccount(...args))),
     createSession,
     deleteSession,
     getUserBySessionHash,
     ensureAllRankRecords,
     ensureRankRecord,
     saveRankRecord,
-    ensureEconomy,
+    saveRankRecords: (...args) => serializeIdentityMutation(() => saveRankRecords(...args)),
+    ensureEconomy: (userId) => serializeEconomyMutation(userId, () => ensureEconomy(userId)),
     getEconomyState,
-    purchaseInventoryItem,
-    grantCurrency,
-    equipCosmetic,
-    consumeInventoryItem,
-    resetDisplayedRecords,
+    purchaseInventoryItem: (userId, ...args) => serializeEconomyMutation(userId, () => purchaseInventoryItem(userId, ...args)),
+    grantCurrency: (userId, ...args) => serializeEconomyMutation(userId, () => grantCurrency(userId, ...args)),
+    equipCosmetic: (userId, ...args) => serializeEconomyMutation(userId, () => equipCosmetic(userId, ...args)),
+    consumeInventoryItem: (userId, ...args) => serializeEconomyMutation(userId, () => consumeInventoryItem(userId, ...args)),
+    resetDisplayedRecords: (userId) => serializeEconomyMutation(userId, () => resetDisplayedRecords(userId)),
     getRecordResetAt,
     recordMatch,
     rotateRankSeasonIfNeeded,
@@ -1315,13 +1466,13 @@ export async function createStore({ dataDir, rankingPath }) {
     createReport,
     getReports,
     getReportSummary,
-    createBlock,
-    deleteBlock,
-    requestFriend,
-    deleteFriendship,
+    createBlock: (...args) => serializeIdentityMutation(() => createBlock(...args)),
+    deleteBlock: (...args) => serializeIdentityMutation(() => deleteBlock(...args)),
+    requestFriend: (...args) => serializeIdentityMutation(() => requestFriend(...args)),
+    deleteFriendship: (...args) => serializeIdentityMutation(() => deleteFriendship(...args)),
     getFriendshipStatus,
     getPendingFriendRequestsForUser,
-    createDirectMessage,
+    createDirectMessage: (...args) => serializeIdentityMutation(() => createDirectMessage(...args)),
     getDirectMessagesForUser,
     createLobbyChatMessage,
     hasBlockBetween,
@@ -1329,6 +1480,9 @@ export async function createStore({ dataDir, rankingPath }) {
     persist: persistJson,
     close: async () => {
       clearTimeout(rankSeasonTimer);
+      await identityMutationTail;
+      await Promise.all(economyMutationTails.values());
+      await jsonWriteTail;
       await pool?.end();
     },
   };
@@ -1569,6 +1723,8 @@ function makeHttpError(status, message, extra = {}) {
 }
 
 async function loadJsonData(dataDir, rankingPath) {
+  const DIRECT_MESSAGE_CACHE_LIMIT = readPositiveIntegerEnv("DIRECT_MESSAGE_CACHE_LIMIT", 500);
+  const LOBBY_CHAT_RETENTION_LIMIT = readPositiveIntegerEnv("LOBBY_CHAT_RETENTION_LIMIT", 80);
   await mkdir(dataDir, { recursive: true });
   const data = structuredClone(DEFAULT_DATA);
   if (!existsSync(rankingPath)) {
@@ -1885,7 +2041,16 @@ async function prunePostgresOperationalData(pool) {
           limit $1
         )
     `,
-    [LOBBY_CHAT_RETENTION_LIMIT],
+    [readPositiveIntegerEnv("LOBBY_CHAT_RETENTION_LIMIT", 80)],
+  );
+  await prunePostgresDirectMessages(pool, readPositiveIntegerEnv("DIRECT_MESSAGE_CACHE_LIMIT", 500));
+}
+
+async function prunePostgresDirectMessages(executor, limit) {
+  await executor.query(
+    `delete from direct_messages where id not in (
+       select id from direct_messages order by created_at desc, id desc limit $1
+     )`, [limit],
   );
 }
 
@@ -1971,9 +2136,10 @@ async function migratePostgresRankPlacementRecords(pool) {
 }
 
 async function archivePostgresRankSeason(pool, previousSeason, currentSeason, archivedAt) {
-  await pool.query("begin");
+  const client = await pool.connect();
   try {
-    await pool.query(
+    await client.query("begin");
+    await client.query(
       `insert into rank_record_snapshots
          (season_id, user_id, category, lp, wins, draws, losses, win_streak, loss_streak,
           placement_games, placement_wins, placement_draws, placement_losses, placement_move_score,
@@ -2005,12 +2171,14 @@ async function archivePostgresRankSeason(pool, previousSeason, currentSeason, ar
          archived_at = excluded.archived_at`,
       [previousSeason, archivedAt],
     );
-    await pool.query(`delete from rank_records`);
-    await upsertPostgresAppState(pool, "rank_season", currentSeason);
-    await pool.query("commit");
+    await client.query(`delete from rank_records`);
+    await upsertPostgresAppState(client, "rank_season", currentSeason);
+    await client.query("commit");
   } catch (error) {
-    await pool.query("rollback");
+    await client.query("rollback").catch(() => {});
     throw error;
+  } finally {
+    client.release();
   }
 }
 
@@ -2258,8 +2426,8 @@ async function loadPostgresData(pool, data) {
   const directMessages = await pool.query(`
     select * from direct_messages
     order by created_at desc
-    limit 500
-  `);
+    limit $1
+  `, [readPositiveIntegerEnv("DIRECT_MESSAGE_CACHE_LIMIT", 500)]);
   data.directMessages = directMessages.rows
     .reverse()
     .map((row) => ({

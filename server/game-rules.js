@@ -306,10 +306,11 @@ export function getForbiddenReason(board, row, col) {
 }
 
 function countFourThreats(board, row, col) {
-  return DIRECTIONS.filter(([dr, dc]) => hasFourThreatInDirection(board, row, col, dr, dc)).length;
+  return DIRECTIONS.reduce((total, [dr, dc]) => total + countFourThreatsInDirection(board, row, col, dr, dc), 0);
 }
 
-function hasFourThreatInDirection(board, row, col, dr, dc) {
+function countFourThreatsInDirection(board, row, col, dr, dc) {
+  const fours = new Set();
   for (let offset = -4; offset <= 4; offset += 1) {
     const testRow = row + dr * offset;
     const testCol = col + dc * offset;
@@ -323,10 +324,20 @@ function hasFourThreatInDirection(board, row, col, dr, dc) {
       lineLength(testBoard, testRow, testCol, dr, dc, "black") === 5 &&
       isInSameRun(testBoard, row, col, testRow, testCol, dr, dc)
     ) {
-      return true;
+      const back = countDirection(testBoard, testRow, testCol, -dr, -dc, "black");
+      const stones = [];
+      for (let index = 0; index < 5; index += 1) {
+        const stoneRow = testRow + dr * (index - back);
+        const stoneCol = testCol + dc * (index - back);
+        if (stoneRow !== testRow || stoneCol !== testCol) {
+          stones.push(`${stoneRow}:${stoneCol}`);
+        }
+      }
+      // Both winning ends of a straight four refer to the same four stones.
+      fours.add(stones.join("|"));
     }
   }
-  return false;
+  return fours.size;
 }
 
 function countOpenThrees(board, row, col) {
@@ -343,7 +354,11 @@ function hasOpenThreeInDirection(board, row, col, dr, dc) {
 
     const testBoard = cloneGomokuBoard(board);
     testBoard[testRow][testCol] = "black";
-    if (createsStraightOpenFour(testBoard, row, col, testRow, testCol, dr, dc)) {
+    if (
+      createsStraightOpenFour(testBoard, row, col, testRow, testCol, dr, dc) &&
+      !hasExactFive(testBoard, testRow, testCol, "black") &&
+      getForbiddenReason(board, testRow, testCol) === null
+    ) {
       return true;
     }
   }
@@ -372,6 +387,8 @@ function createsStraightOpenFour(board, originRow, originCol, testRow, testCol, 
   return (
     beforeOpen &&
     afterOpen &&
+    lineLength(board, beforeRow, beforeCol, dr, dc, "black") === 5 &&
+    lineLength(board, afterRow, afterCol, dr, dc, "black") === 5 &&
     isPointOnSegment(originRow, originCol, runStartRow, runStartCol, runEndRow, runEndCol, dr, dc)
   );
 }

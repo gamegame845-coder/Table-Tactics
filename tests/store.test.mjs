@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -18,7 +18,7 @@ async function withStore(run) {
   });
 
   try {
-    await run(store);
+    await run(store, root);
   } finally {
     await store.close();
     await rm(root, { recursive: true, force: true });
@@ -69,6 +69,155 @@ test("rejects duplicate nickname changes", async () => {
     assert.equal(updated.nickname, "Gamma");
     assert.equal(updated.needsNicknameSetup, false);
   });
+});
+
+test("social writes cannot resurrect relationships for a deleted account", async () => {
+  await withStore(async (store) => {
+    const left = await store.upsertOAuthUser({ provider: "test", providerUserId: "deleted-left", nickname: "Left" });
+    const right = await store.upsertOAuthUser({ provider: "test", providerUserId: "deleted-right", nickname: "Right" });
+    const deletion = store.deleteUserAccount(left.id);
+    const writes = await Promise.allSettled([
+      store.requestFriend(right.id, left.id),
+      store.createBlock(right.id, left.id),
+      store.createDirectMessage({ senderUserId: right.id, receiverUserId: left.id, body: "No resurrection" }),
+    ]);
+    await deletion;
+    assert.ok(writes.every((result) => result.status === "rejected" && result.reason.status === 404));
+    assert.deepEqual(store.data.friends, {});
+    assert.deepEqual(store.data.blocks, {});
+    assert.deepEqual(store.data.directMessages, []);
+  });
+});
+
+test("concurrent OAuth callbacks preserve one identity and unique nicknames", async () => {
+  await withStore(async (store) => {
+    const sameIdentity = await Promise.all(Array.from({ length: 6 }, () => store.upsertOAuthUser({
+      provider: "test", providerUserId: "same", nickname: "SameName",
+    })));
+    assert.equal(new Set(sameIdentity.map((user) => user.id)).size, 1);
+
+    const differentIdentities = await Promise.all(Array.from({ length: 6 }, (_, index) => store.upsertOAuthUser({
+      provider: "test", providerUserId: `different-${index}`, nickname: "SharedName",
+    })));
+    assert.equal(new Set(differentIdentities.map((user) => user.nickname.toLowerCase())).size, 6);
+    assert.equal(differentIdentities.filter((user) => !user.needsNicknameSetup).length, 1);
+  });
+});
+
+test("concurrent nickname updates cannot claim the same nickname", async () => {
+  await withStore(async (store) => {
+    const first = await store.upsertOAuthUser({ provider: "test", providerUserId: "a", nickname: "First" });
+    const second = await store.upsertOAuthUser({ provider: "test", providerUserId: "b", nickname: "Second" });
+    const updates = await Promise.allSettled([
+      store.updateNickname(first.id, "ReservedName"),
+      store.updateNickname(second.id, "reservedname"),
+    ]);
+    assert.equal(updates.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal(updates.find((result) => result.status === "rejected")?.reason.status, 409);
+  });
+});
+
+test("concurrent JSON writes leave a complete readable snapshot", async () => {
+  await withStore(async (store, root) => {
+    const user = await store.upsertOAuthUser({ provider: "test", providerUserId: "writer", nickname: "Writer" });
+    await Promise.all(Array.from({ length: 20 }, (_, index) => store.createLobbyChatMessage({
+      userId: user.id, nickname: user.nickname, body: `Message ${index} ${"x".repeat(index * 5)}`,
+    })));
+    const persisted = JSON.parse(await readFile(path.join(root, "rankings.json"), "utf8"));
+    assert.equal(persisted.lobbyChat.length, 20);
+    assert.equal(persisted.users[user.id].nickname, user.nickname);
+  });
+});
+
+test("a failed purchase restores currency, inventory and transaction history", async () => {
+  await withStore(async (store, root) => {
+    const user = await store.upsertOAuthUser({ provider: "test", providerUserId: "buyer", nickname: "Buyer" });
+    const before = store.getEconomyState(user.id);
+    const transactionsBefore = Object.keys(store.data.economyTransactions);
+    const rankingPath = path.join(root, "rankings.json");
+    await rm(rankingPath);
+    await mkdir(rankingPath);
+    await assert.rejects(() => store.purchaseInventoryItem(user.id, { itemId: "board_ebony", coins: 260 }));
+    assert.deepEqual(store.getEconomyState(user.id), before);
+    assert.deepEqual(Object.keys(store.data.economyTransactions), transactionsBefore);
+  });
+});
+
+test("a record reset consumes its item atomically without changing rank records", async () => {
+  await withStore(async (store) => {
+    const user = await store.upsertOAuthUser({ provider: "test", providerUserId: "reset", nickname: "Resetter" });
+    const rankBefore = structuredClone(store.data.players);
+    await store.purchaseInventoryItem(user.id, { itemId: "record_reset", coins: 420 });
+    await store.consumeInventoryItem(user.id, "record_reset", { resetRecords: true });
+    assert.equal(store.getEconomyState(user.id).inventory.record_reset, undefined);
+    assert.ok(store.getRecordResetAt(user.id));
+    assert.deepEqual(store.data.players, rankBefore);
+    await assert.rejects(() => store.consumeInventoryItem(user.id, "record_reset", { resetRecords: true }),
+      (error) => error.status === 409);
+  });
+});
+
+test("failed nickname and account deletion writes restore the JSON account", async () => {
+  await withStore(async (store, root) => {
+    const user = await store.upsertOAuthUser({ provider: "test", providerUserId: "rollback", nickname: "Original" });
+    const peer = await store.upsertOAuthUser({ provider: "test", providerUserId: "rollback-peer", nickname: "Peer" });
+    await store.createSession("rollback-session", user.id, new Date(Date.now() + 60000).toISOString());
+    await store.requestFriend(user.id, peer.id);
+    await store.createDirectMessage({ senderUserId: user.id, receiverUserId: peer.id, body: "Keep me" });
+    const before = structuredClone(store.data);
+    const rankingPath = path.join(root, "rankings.json");
+    await rm(rankingPath);
+    await mkdir(rankingPath);
+    await assert.rejects(() => store.updateNickname(user.id, "Uncommitted"));
+    assert.deepEqual(store.data, before);
+    await assert.rejects(() => store.deleteUserAccount(user.id));
+    assert.deepEqual(store.data, before);
+    assert.equal(store.getUserBySessionHash("rollback-session").id, user.id);
+  });
+});
+
+test("ranked opponents commit together and failed JSON writes restore both records", async () => {
+  await withStore(async (store, root) => {
+    const left = await store.upsertOAuthUser({ provider: "test", providerUserId: "rank-left", nickname: "Left" });
+    const right = await store.upsertOAuthUser({ provider: "test", providerUserId: "rank-right", nickname: "Right" });
+    const previous = structuredClone(store.data.players.gomoku);
+    const updates = [{ ...previous[left.id], wins: 1 }, { ...previous[right.id], losses: 1 }];
+    const rankingPath = path.join(root, "rankings.json");
+    await rm(rankingPath);
+    await mkdir(rankingPath);
+    await assert.rejects(() => store.saveRankRecords("gomoku", updates));
+    assert.deepEqual(store.data.players.gomoku, previous);
+    await rm(rankingPath, { recursive: true });
+    await store.saveRankRecords("gomoku", updates);
+    const persisted = JSON.parse(await readFile(rankingPath, "utf8"));
+    assert.equal(persisted.players.gomoku[left.id].wins, 1);
+    assert.equal(persisted.players.gomoku[right.id].losses, 1);
+  });
+});
+
+test("store limits use environment values loaded after module import", async () => {
+  const keys = ["STARTER_COINS", "DIRECT_MESSAGE_CACHE_LIMIT", "LOBBY_CHAT_RETENTION_LIMIT"];
+  const previous = keys.map((key) => process.env[key]);
+  process.env.STARTER_COINS = "1234";
+  process.env.DIRECT_MESSAGE_CACHE_LIMIT = "2";
+  process.env.LOBBY_CHAT_RETENTION_LIMIT = "2";
+  try {
+    await withStore(async (store) => {
+      const left = await store.upsertOAuthUser({ provider: "test", providerUserId: "limits-left", nickname: "Left" });
+      const right = await store.upsertOAuthUser({ provider: "test", providerUserId: "limits-right", nickname: "Right" });
+      assert.equal(store.getEconomyState(left.id).wallet.coins, 1234);
+      for (let index = 0; index < 5; index += 1) {
+        await store.createDirectMessage({ senderUserId: left.id, receiverUserId: right.id, body: `DM ${index}` });
+        await store.createLobbyChatMessage({ userId: left.id, nickname: left.nickname, body: `Lobby ${index}` });
+      }
+      assert.deepEqual(store.data.directMessages.map((message) => message.body), ["DM 3", "DM 4"]);
+      assert.deepEqual(store.data.lobbyChat.map((message) => message.body), ["Lobby 3", "Lobby 4"]);
+    });
+  } finally {
+    keys.forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index];
+    });
+  }
 });
 
 test("admin nickname reset scrubs public nickname surfaces and requires setup", async () => {

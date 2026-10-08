@@ -31,7 +31,7 @@
 
 ## Scaling Notes
 
-The current server is safe for a single Railway service instance. WebSocket clients, live rooms,
+The current server must operate as a single Railway service instance. WebSocket clients, live rooms,
 casual room listings, spectators, and ranked queues are stored in process memory.
 
 Before running more than one application replica, move these runtime states into shared
@@ -58,3 +58,39 @@ node --check server/store.js
 
 For local load tests, use a disposable local data directory or JSON fallback so production data is
 not affected.
+
+## Database TLS And Ingress
+
+`PGSSL_REJECT_UNAUTHORIZED=true` enables database peer certificate validation. If the certificate
+uses a private CA, provide that trusted PEM certificate through `PGSSL_CA`; escaped `\n` newlines
+are supported. Supplying a CA also enables validation. Verify these settings against the actual
+Railway database endpoint before enabling them. A connection URL's SSL options can override the
+driver configuration, so inspect those options too. The legacy compatibility default is retained
+and does not verify the peer certificate unless explicitly configured.
+
+`TRUST_PROXY` defaults to enabled in recognized Railway environments, and otherwise disabled.
+Enable it only behind a trusted proxy that controls the forwarded header and prevents direct
+client access. `TRUST_PROXY_HOPS` selects the trusted address from the right of the forwarded chain
+and defaults to one. Set it to the actual ingress topology, not an arbitrary larger value.
+
+Production should not enable `DEV_LOAD_TEST_SECRET`. The synthetic-session endpoint is disabled
+in production, but also omit this secret from the deployment to avoid accidental test exposure.
+
+## Match Reward Eligibility
+
+- Draws before both players have made a non-pass move do not create match records, placement
+  progress, LP, or coins. Actual wins and losses retain their existing rank formulas.
+- Played draws retain their statistics and placement evaluation, but completed placements do not
+  gain LP from draws alone.
+- Coins require a real move from both players. After three completed matches involving the same
+  pair within ten minutes, additional matches in that interval award zero coins. This applies
+  across game categories and modes; it does not suppress legitimate win/loss rank results.
+- The two players' rank updates commit together. Shop purchases and record-reset consumption
+  commit their wallet, inventory and audit updates together.
+- Match history, rank updates and coin rewards are still separate durable operations. Inspect
+  `room.persist_error` events; this is not a guarantee of whole-match crash recovery or exactly-once
+  settlement across a server process failure.
+
+## Latest Local Audit
+
+See [Audit Summary](audit-summary.md) for tested scenarios, changes and remaining production checks.

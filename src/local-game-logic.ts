@@ -129,7 +129,7 @@ function hasFiveOrMore(board: Stone[][], row: number, col: number, color: Player
   return DIRECTIONS.some(([dr, dc]) => lineLength(board, row, col, dr, dc, color) >= 5);
 }
 
-export function getForbiddenReason(board: Stone[][], row: number, col: number) {
+export function getForbiddenReason(board: Stone[][], row: number, col: number): string | null {
   if (board[row][col]) {
     return null;
   }
@@ -157,7 +157,7 @@ export function getForbiddenReason(board: Stone[][], row: number, col: number) {
 }
 
 function countFourThreats(board: Stone[][], row: number, col: number) {
-  return DIRECTIONS.filter(([dr, dc]) => hasFourThreatInDirection(board, row, col, dr, dc)).length;
+  return DIRECTIONS.reduce((total, [dr, dc]) => total + countFourThreatsInDirection(board, row, col, dr, dc), 0);
 }
 
 function hasFourThreatInDirection(
@@ -167,6 +167,17 @@ function hasFourThreatInDirection(
   dr: number,
   dc: number,
 ) {
+  return countFourThreatsInDirection(board, row, col, dr, dc) > 0;
+}
+
+function countFourThreatsInDirection(
+  board: Stone[][],
+  row: number,
+  col: number,
+  dr: number,
+  dc: number,
+) {
+  const fours = new Set<string>();
   for (let offset = -4; offset <= 4; offset += 1) {
     const testRow = row + dr * offset;
     const testCol = col + dc * offset;
@@ -180,10 +191,20 @@ function hasFourThreatInDirection(
       lineLength(testBoard, testRow, testCol, dr, dc, "black") === 5 &&
       isInSameRun(testBoard, row, col, testRow, testCol, dr, dc)
     ) {
-      return true;
+      const back = countDirection(testBoard, testRow, testCol, -dr, -dc, "black");
+      const stones: string[] = [];
+      for (let index = 0; index < 5; index += 1) {
+        const stoneRow = testRow + dr * (index - back);
+        const stoneCol = testCol + dc * (index - back);
+        if (stoneRow !== testRow || stoneCol !== testCol) {
+          stones.push(`${stoneRow}:${stoneCol}`);
+        }
+      }
+      // Both winning ends of a straight four refer to the same four stones.
+      fours.add(stones.join("|"));
     }
   }
-  return false;
+  return fours.size;
 }
 
 function countOpenThrees(board: Stone[][], row: number, col: number) {
@@ -206,7 +227,11 @@ function hasOpenThreeInDirection(
 
     const testBoard = cloneGomokuBoard(board);
     testBoard[testRow][testCol] = "black";
-    if (createsStraightOpenFour(testBoard, row, col, testRow, testCol, dr, dc)) {
+    if (
+      createsStraightOpenFour(testBoard, row, col, testRow, testCol, dr, dc) &&
+      !hasExactFive(testBoard, testRow, testCol, "black") &&
+      getForbiddenReason(board, testRow, testCol) === null
+    ) {
       return true;
     }
   }
@@ -244,6 +269,8 @@ function createsStraightOpenFour(
   return (
     beforeOpen &&
     afterOpen &&
+    lineLength(board, beforeRow, beforeCol, dr, dc, "black") === 5 &&
+    lineLength(board, afterRow, afterCol, dr, dc, "black") === 5 &&
     isPointOnSegment(originRow, originCol, runStartRow, runStartCol, runEndRow, runEndCol, dr, dc)
   );
 }

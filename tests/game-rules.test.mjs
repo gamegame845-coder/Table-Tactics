@@ -47,6 +47,62 @@ test("renju forbidden move catches black overline before placement", () => {
   assert.equal(typeof getForbiddenReason(board, 7, 8), "string");
 });
 
+test("renju detects two distinct fours in the same direction", () => {
+  const board = createEmptyBoard(BOARD_SIZE);
+  for (const col of [1, 3, 5, 7]) {
+    board[7][col] = "black";
+  }
+  assert.match(getForbiddenReason(board, 7, 4) ?? "", /4-4/);
+});
+
+test("renju counts the two winning ends of one straight four only once", () => {
+  const board = createEmptyBoard(BOARD_SIZE);
+  for (const col of [4, 5, 6]) {
+    board[7][col] = "black";
+  }
+  assert.equal(getForbiddenReason(board, 7, 7), null);
+});
+
+test("renju allows an apparent double-three whose straight-four extensions are forbidden", () => {
+  const board = createEmptyBoard(BOARD_SIZE);
+  for (const [row, col] of [[7, 6], [7, 8], [6, 7], [8, 7], [4, 5], [5, 5], [6, 5], [4, 9], [5, 9], [6, 9]]) {
+    board[row][col] = "black";
+  }
+  assert.equal(getForbiddenReason(board, 7, 7), null);
+});
+
+test("renju excludes a straight four whose outer stones turn a winning end into an overline", () => {
+  const board = createEmptyBoard(BOARD_SIZE);
+  for (const [row, col] of [[7, 3], [7, 6], [7, 8], [7, 11], [6, 7], [8, 7]]) {
+    board[row][col] = "black";
+  }
+  assert.equal(getForbiddenReason(board, 7, 7), null);
+});
+
+test("renju still rejects a genuine double-three and prioritizes an exact five", () => {
+  const board = createEmptyBoard(BOARD_SIZE);
+  for (const [row, col] of [[7, 6], [7, 8], [6, 7], [8, 7]]) {
+    board[row][col] = "black";
+  }
+  assert.match(getForbiddenReason(board, 7, 7) ?? "", /3-3/);
+  board[7][5] = "black";
+  board[7][9] = "black";
+  assert.equal(getForbiddenReason(board, 7, 7), null);
+});
+
+test("mini baduk rejects suicide, occupied and malformed coordinates without mutating state", () => {
+  const board = createEmptyBoard(9);
+  for (const [row, col] of [[0, 1], [1, 0], [1, 2], [2, 1]]) {
+    board[row][col] = "white";
+  }
+  const room = { board, baduk: createBadukState() };
+  const before = structuredClone(room);
+  for (const [row, col] of [[1, 1], [0, 1], [-1, 0], [0.5, 2], [null, 0]]) {
+    assert.equal(applyBadukMove(room, "black", row, col).ok, false);
+    assert.deepEqual(room, before);
+  }
+});
+
 test("mini baduk move captures a surrounded group and tracks komi", () => {
   const board = createEmptyBoard(5);
   board[1][1] = "white";
