@@ -240,7 +240,7 @@ test("reconnect grace restores each game and expires abandoned rooms without dup
   }, { RECONNECT_GRACE_MS: "750" });
 });
 
-test("100 clients play 50 isolated casual/ranked rooms across every category", { timeout: 60_000 }, async (t) => {
+test("100 clients play and refresh 50 isolated casual/ranked rooms across every category", { timeout: 60_000 }, async (t) => {
   await withOnlineServer(async (baseUrl, { getLogs }) => {
     const all = [];
     const pairs = [];
@@ -266,6 +266,28 @@ test("100 clients play 50 isolated casual/ranked rooms across every category", {
       const stoneMoves = { gomoku: [[7, 7], [7, 8], [8, 7], [8, 8]], baduk: [[0, 0], [8, 8], [1, 0], [7, 8]], go: [[3, 3], [15, 15], [3, 4], [15, 14]] };
       let maxMoveLatencyMs = 0;
       for (let ply = 0; ply < 4; ply += 1) {
+        if (ply === 2) {
+          const previousClients = [...all];
+          await Promise.all(previousClients.map((client) => new Promise((resolve) => {
+            client.ws.once("close", resolve);
+            client.ws.close(1000, "simultaneous refresh");
+          })));
+          all.length = 0;
+          for (const client of previousClients) {
+            all.push(await openClientSocket(baseUrl, client.session, (message) => message.type !== "lobby"));
+          }
+          for (const [index, pair] of pairs.entries()) {
+            pair.left = all[index * 2];
+            pair.right = all[index * 2 + 1];
+            for (const client of [pair.left, pair.right]) {
+              const restored = await waitForMessage(client, (m) => m.room?.id === pair.roomId, "stress refresh restored");
+              assert.equal(restored.room.result, null);
+              assert.equal((restored.room.moves ?? restored.room.history).length, ply);
+              if (restored.room.yourColor === "black") pair.black = client;
+              else pair.white = client;
+            }
+          }
+        }
         const sentAt = Date.now();
         for (const pair of pairs) {
           pair.left.messages.length = 0; pair.right.messages.length = 0;
@@ -300,7 +322,7 @@ test("100 clients play 50 isolated casual/ranked rooms across every category", {
       assert.equal(ended.online, 100, "lobby bursts must not disconnect healthy players");
       assert.ok(all.every((client) => client.ws.readyState === WebSocket.OPEN));
       assert.equal(ended.operations.byLevel.error ?? 0, 0);
-      t.diagnostic(JSON.stringify({ clients: 100, rooms: 50, moves: 200, chats: 50,
+      t.diagnostic(JSON.stringify({ clients: 100, rooms: 50, reconnects: 100, moves: 200, chats: 50,
         maxMoveBatchMs: maxMoveLatencyMs, elapsedMs: Date.now() - startedAt, memoryMb: ended.memoryMb }));
     } catch (error) {
       const health = await fetch(new URL("/api/health", baseUrl)).then((r) => r.json()).catch(() => null);
@@ -781,6 +803,246 @@ test("logout during streamed request bodies prevents later social writes", async
   });
 });
 
+test("AI user agents are denied on HTTP and WebSocket while browsers, search and robots stay accessible", async () => {
+  await withOnlineServer(async (baseUrl) => {
+    for (const ua of ["GPTBot/1.4", "ChatGPT-User/1.0", "Claude-User/1.0", "OAI-SearchBot/1.4"]) {
+      const response = await fetch(new URL("/api/health", baseUrl), { headers: { "user-agent": ua } });
+      assert.equal(response.status, 403);
+      assert.equal((await response.json()).code, "AI_AGENT_BLOCKED");
+      assert.equal((await fetch(new URL("/robots.txt", baseUrl), { headers: { "user-agent": ua } })).status, 200);
+      assert.equal((await rejectedUpgrade(baseUrl, { "user-agent": ua })).status, 403);
+    }
+    for (const ua of ["Mozilla/5.0 Chrome/140.0 Safari/537.36", "Googlebot/2.1", "bingbot/2.0"]) {
+      assert.equal((await fetch(new URL("/api/health", baseUrl), { headers: { "user-agent": ua } })).status, 200);
+    }
+  });
+  await withOnlineServer(async (baseUrl) => {
+    assert.equal((await fetch(new URL("/api/health", baseUrl), { headers: { "user-agent": "ChatGPT-User/1.0" } })).status, 200);
+  }, { AI_BOT_BLOCKING_ENABLED: "false" });
+});
+
+test("existing OAuth sessions play, refresh and keep moving with AI blocking enabled in every game and mode", async () => {
+  const { seed, secret, pairs } = existingOAuthSessions();
+  await withOnlineServer(async (baseUrl) => {
+    for (const pair of pairs) {
+      for (const session of [pair.left, pair.right]) {
+        const me = await supportApi(baseUrl, "/api/me", { session });
+        assert.equal(me.status, 200);
+        assert.equal(me.user.onlineAccess, true);
+        assert.deepEqual(me.user.authProviders, [pair.provider]);
+      }
+      for (const category of ["gomoku", "chess", "baduk", "go"]) {
+        for (const mode of ["casual", "ranked"]) {
+          const headers = { "user-agent": pair.userAgent, origin: baseUrl };
+          const left = await openClientSocket(baseUrl, pair.left, undefined, headers);
+          const right = await openClientSocket(baseUrl, pair.right, undefined, headers);
+          let restored;
+          try {
+            const { leftRoom } = await startTestMatch(left, right, category, mode);
+            const firstColor = category === "chess" ? "white" : "black";
+            const first = leftRoom.room.yourColor === firstColor ? left : right;
+            const other = first === left ? right : left;
+            const moves = category === "chess"
+              ? [{ from: "e2", to: "e4" }, { from: "e7", to: "e5" }, { from: "g1", to: "f3" }]
+              : [{ row: 4, col: 4 }, { row: 4, col: 5 }, { row: 5, col: 4 }];
+            first.ws.send(JSON.stringify({ type: "move", ...moves[0] }));
+            const moved = await waitForMessage(other, (m) => m.room?.id === leftRoom.room.id
+              && (m.room.moves ?? m.room.history).length === 1, "existing session first move");
+            await new Promise((resolve) => { first.ws.once("close", resolve); first.ws.close(1000, "browser refresh"); });
+            restored = await openClientSocket(baseUrl, first.session, undefined, headers);
+            const resumed = await waitForMessage(restored, (m) => m.room?.id === leftRoom.room.id, "existing session resumes");
+            assert.equal(resumed.room.yourColor, firstColor);
+            assert.equal(resumed.room.turnExpiresAt, moved.room.turnExpiresAt);
+            assert.equal(resumed.room.result, null);
+            other.ws.send(JSON.stringify({ type: "move", ...moves[1] }));
+            await waitForMessage(restored, (m) => m.room?.id === leftRoom.room.id
+              && (m.room.moves ?? m.room.history).length === 2, "opponent moves after refresh");
+            restored.ws.send(JSON.stringify({ type: "move", ...moves[2] }));
+            const continued = await waitForMessage(other, (m) => m.room?.id === leftRoom.room.id
+              && (m.room.moves ?? m.room.history).length === 3, "restored player moves again");
+            assertRoomClock(continued.room, TURN_TIMEOUTS_MS[category]);
+            restored.ws.send(JSON.stringify({ type: "resign" }));
+            await waitForMessage(other, (m) => m.room?.id === leftRoom.room.id && m.room.result, "existing session game ends");
+          } finally { left.ws.close(); right.ws.close(); restored?.ws.close(); }
+        }
+      }
+    }
+    const health = await fetch(new URL("/api/health", baseUrl)).then((response) => response.json());
+    assert.equal(health.rooms, 0);
+    assert.equal(health.operations.byLevel.error ?? 0, 0);
+  }, { SESSION_SECRET: secret }, seed);
+});
+
+test("rejected AI upgrades do not consume authenticated players' refresh quotas on a shared IP", async () => {
+  const { seed, secret, pairs } = existingOAuthSessions();
+  await withOnlineServer(async (baseUrl) => {
+    for (let index = 0; index < 3; index += 1) {
+      assert.equal((await rejectedUpgrade(baseUrl, { "user-agent": "ChatGPT-User/1.0" })).status, 403);
+    }
+    assert.equal((await rejectedUpgrade(baseUrl, { cookie: "tt_session=not-a-session", "x-user-id": pairs[0].left.user.id })).status, 429);
+    const left = await openClientSocket(baseUrl, pairs[0].left);
+    const right = await openClientSocket(baseUrl, pairs[0].right);
+    let restored;
+    let secondTab;
+    try {
+      const { leftRoom } = await startTestMatch(left, right, "gomoku", "casual");
+      await new Promise((resolve) => { left.ws.once("close", resolve); left.ws.close(1000, "shared network refresh"); });
+      restored = await openClientSocket(baseUrl, left.session);
+      const resumed = await waitForMessage(restored, (m) => m.room?.id === leftRoom.room.id, "refresh despite bot traffic");
+      assert.equal(resumed.room.result, null);
+      secondTab = await openClientSocket(baseUrl, left.session);
+      await waitForMessage(secondTab, (m) => m.type === "hello" && m.authenticated, "normal additional tab");
+      assert.equal((await rejectedUpgrade(baseUrl, { cookie: left.session.sessionCookie })).status, 429, "account retries must remain bounded");
+      const actor = resumed.room.yourColor === "black" ? restored : right;
+      actor.ws.send(JSON.stringify({ type: "move", row: 7, col: 7 }));
+      await waitForMessage(right, (m) => m.room?.id === leftRoom.room.id && m.room.moves.length === 1, "shared network game continues");
+      right.ws.send(JSON.stringify({ type: "resign" }));
+      await waitForMessage(right, (m) => m.room?.id === leftRoom.room.id && m.room.result, "shared network game ends");
+    } finally { left.ws.close(); right.ws.close(); restored?.ws.close(); secondTab?.ws.close(); }
+  }, { SESSION_SECRET: secret, MAX_WS_UPGRADES_PER_WINDOW: "3" }, seed);
+});
+
+test("approved-only access blocks forged gameplay/community requests without blocking account support", async () => {
+  const id = "approved-player";
+  const token = "approved-test-session-token-with-at-least-thirty-two-characters";
+  const secret = "approved-test-session-secret-with-at-least-thirty-two-characters";
+  const hash = createHmac("sha256", secret).update(token).digest("hex");
+  const seed = { users: { [id]: { id, nickname: "Approved", status: "active", createdAt: new Date().toISOString() } },
+    sessions: { [hash]: { tokenHash: hash, userId: id, expiresAt: new Date(Date.now() + 60_000).toISOString() } } };
+  await withOnlineServer(async (baseUrl) => {
+    const approvedSession = { sessionCookie: `tt_session=${token}`, user: { id } };
+    const pendingSession = await createLoadTestSession(baseUrl, "pending-player");
+    assert.equal(pendingSession.user.onlineAccess, false);
+    assert.equal((await supportApi(baseUrl, "/api/me", { session: approvedSession })).user.onlineAccess, true);
+    assert.equal((await supportApi(baseUrl, "/api/me", { session: pendingSession })).authenticated, true);
+    const approved = await openClientSocket(baseUrl, approvedSession);
+    const pending = await openClientSocket(baseUrl, pendingSession);
+    try {
+      await waitForMessage(approved, (m) => m.type === "hello", "approved hello");
+      const pendingHello = await waitForMessage(pending, (m) => m.type === "hello", "pending hello");
+      assert.equal(pendingHello.user.onlineAccess, false);
+      assert.deepEqual(pendingHello.lobbyChat, []);
+      for (const category of ["gomoku", "chess", "baduk", "go"]) {
+        for (const action of [{ type: "queue", mode: "ranked", category }, { type: "createCasualRoom", category }]) {
+          const error = await expectSocketError(pending, { ...action, userId: id, onlineAccess: true });
+          assert.equal(error.code, "ONLINE_ACCESS_PENDING");
+          assert.equal(error.queueState.status, "idle");
+        }
+      }
+      for (const pathname of ["/api/shop/purchase", "/api/messages", "/api/friends", "/api/reports", "/api/blocks"]) {
+        const denied = await supportApi(baseUrl, pathname, { method: "POST", session: pendingSession, body: { userId: id, onlineAccess: true, role: "admin" } });
+        assert.equal(denied.status, 403, pathname);
+        assert.equal(denied.code, "ONLINE_ACCESS_PENDING");
+      }
+      assert.equal((await supportApi(baseUrl, "/api/messages", { session: pendingSession })).status, 403);
+      assert.equal((await supportApi(baseUrl, "/api/admin/users", { session: approvedSession })).status, 403, "approval must not grant admin rights");
+      assert.equal((await supportApi(baseUrl, "/api/feedback", { method: "POST", session: pendingSession, body: { category: "feedback", title: "Access request", body: "Please review my access." } })).status, 201);
+      assert.equal((await supportApi(baseUrl, "/api/profile/nickname", { method: "POST", session: pendingSession, body: { nickname: "PendingRenamed" } })).status, 200);
+      const notice = await supportApi(baseUrl, "/api/admin/notices", { method: "POST", admin: true, body: { targetUserId: pendingSession.user.id, title: "Review", body: "Application received." } });
+      assert.equal(notice.status, 201);
+      pending.messages.length = 0;
+      assert.equal((await supportApi(baseUrl, "/api/notices", { session: pendingSession })).notices[0].id, notice.notice.id);
+      assert.equal((await supportApi(baseUrl, "/api/notices/read", { method: "POST", session: pendingSession, body: { ids: [notice.notice.id] } })).status, 200);
+      approved.ws.send(JSON.stringify({ type: "createCasualRoom", category: "gomoku" }));
+      const waiting = await waitForMessage(approved, (m) => m.type === "casualRoom" && m.status === "waiting", "approved room");
+      for (const type of ["joinCasualRoom", "spectateRoom", "lobbyChat", "roomChat", "move"]) {
+        const error = await expectSocketError(pending, { type, roomId: waiting.roomId, userId: id, body: "forged", row: 4, col: 4 });
+        assert.equal(error.code, "ONLINE_ACCESS_PENDING");
+      }
+      assert.equal((await supportApi(baseUrl, "/api/messages", { method: "POST", session: approvedSession, body: { receiverUserId: pendingSession.user.id, body: "Community not enabled" } })).status, 403);
+      assert.equal((await supportApi(baseUrl, "/api/friends", { method: "POST", session: approvedSession, body: { friendUserId: pendingSession.user.id } })).status, 403);
+      const health = await fetch(new URL("/api/health", baseUrl)).then((r) => r.json());
+      assert.equal(health.casualRooms, 1);
+      assert.equal(health.rooms, 0);
+      assert.equal((await supportApi(baseUrl, "/api/account", { method: "DELETE", session: pendingSession })).status, 200);
+    } finally { approved.ws.close(); pending.ws.close(); }
+  }, { ONLINE_ACCESS_MODE: "approved", ONLINE_ALLOWED_USER_IDS: id, SESSION_SECRET: secret, ADMIN_TOKEN: TEST_ADMIN_TOKEN }, seed);
+});
+
+test("approved players can match and play every game in both online modes", async () => {
+  const secret = "approved-play-session-secret-with-at-least-thirty-two-characters";
+  const seed = { users: {}, sessions: {} };
+  const sessions = ["approved-left", "approved-right"].map((id) => {
+    const token = `approved-play-token-for-${id}-with-thirty-two-characters`;
+    const hash = createHmac("sha256", secret).update(token).digest("hex");
+    seed.users[id] = { id, nickname: id, status: "active", createdAt: new Date().toISOString() };
+    seed.sessions[hash] = { tokenHash: hash, userId: id, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+    return { sessionCookie: `tt_session=${token}` };
+  });
+  await withOnlineServer(async (baseUrl) => {
+    for (const category of ["gomoku", "chess", "baduk", "go"]) {
+      for (const mode of ["casual", "ranked"]) {
+        const left = await openClientSocket(baseUrl, sessions[0]);
+        const right = await openClientSocket(baseUrl, sessions[1]);
+        try {
+          const { leftRoom } = await startTestMatch(left, right, category, mode);
+          assertRoomClock(leftRoom.room, TURN_TIMEOUTS_MS[category]);
+          const firstColor = category === "chess" ? "white" : "black";
+          const first = leftRoom.room.yourColor === firstColor ? left : right;
+          first.ws.send(JSON.stringify(category === "chess" ? { type: "move", from: "e2", to: "e4" } : { type: "move", row: 4, col: 4 }));
+          await waitForMessage(first, (m) => m.type === "room" && m.room?.id === leftRoom.room.id
+            && (category === "chess" ? m.room.history?.length === 1 : m.room.moves?.length === 1), `${category} approved move`);
+          left.ws.send(JSON.stringify({ type: "roomChat", body: "Approved online game" }));
+          await waitForMessage(right, (m) => m.type === "room" && m.room?.chat?.length === 1, `${category} approved chat`);
+          left.ws.send(JSON.stringify({ type: "resign" }));
+          await waitForMessage(right, (m) => m.type === "room" && m.room?.id === leftRoom.room.id && m.room.result, `${category} approved finish`);
+        } finally { left.ws.close(); right.ws.close(); }
+      }
+    }
+    assert.equal((await fetch(new URL("/api/health", baseUrl))).status, 200);
+  }, { ONLINE_ACCESS_MODE: "approved", ONLINE_ALLOWED_USER_IDS: "approved-left,approved-right", SESSION_SECRET: secret }, seed);
+});
+
+test("malformed and excess pending socket messages do not compromise normal service", async () => {
+  await withOnlineServer(async (baseUrl) => {
+    const session = await createLoadTestSession(baseUrl, "pending-budget");
+    const client = await openClientSocket(baseUrl, session);
+    try {
+      await waitForMessage(client, (m) => m.type === "hello", "budget hello");
+      for (const message of [null, [], "text", { type: "x".repeat(65) }]) {
+        const error = await expectSocketError(client, message);
+        assert.equal(error.type, "error");
+      }
+      client.messages.length = 0;
+      client.ws._socket.cork();
+      for (let i = 0; i < 10; i += 1) client.ws.send(JSON.stringify({ type: "hello" }));
+      client.ws._socket.uncork();
+      await new Promise((resolve, reject) => {
+        if (client.lifecycle.closeCode !== null) return resolve();
+        const timer = setTimeout(() => reject(new Error("Pending-message limit did not close the socket")), 5000);
+        client.ws.once("close", () => { clearTimeout(timer); resolve(); });
+      });
+      assert.equal(client.lifecycle.closeCode, 1013);
+      assert.equal((await fetch(new URL("/api/health", baseUrl))).status, 200);
+      const normal = await openClientSocket(baseUrl, await createLoadTestSession(baseUrl, "normal-after-burst"));
+      try { await waitForMessage(normal, (m) => m.type === "hello" && m.authenticated, "normal after burst"); }
+      finally { normal.ws.close(); }
+    } finally { client.ws.close(); }
+  }, { MAX_WS_PENDING_MESSAGES: "1" });
+});
+
+test("WebSocket upgrades have a bounded quota and return retry guidance", async () => {
+  await withOnlineServer(async (baseUrl) => {
+    for (let i = 0; i < 3; i += 1) assert.equal((await rejectedUpgrade(baseUrl, { origin: "https://untrusted.invalid" })).status, 403);
+    const limited = await rejectedUpgrade(baseUrl, {});
+    assert.equal(limited.status, 429);
+    assert.ok(Number(limited.headers["retry-after"]) > 0);
+    assert.equal((await fetch(new URL("/api/health", baseUrl))).status, 200);
+  }, { MAX_WS_UPGRADES_PER_WINDOW: "3" });
+});
+
+async function rejectedUpgrade(baseUrl, headers) {
+  const ws = new WebSocket(baseUrl.replace("http://", "ws://") + "/ws", { headers });
+  ws.on("error", () => {});
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Upgrade rejection timeout")), 5000);
+      ws.once("open", () => { clearTimeout(timer); reject(new Error("Unexpected WebSocket admission")); });
+      ws.once("unexpected-response", (_req, res) => { clearTimeout(timer); res.resume(); resolve({ status: res.statusCode, headers: res.headers }); });
+    });
+  } finally { ws.terminate(); }
+}
+
 async function withOnlineServer(run, overrides = {}, initialData = null) {
   const root = await mkdtemp(path.join(os.tmpdir(), "table-tactics-online-"));
   if (initialData) {
@@ -806,6 +1068,9 @@ async function withOnlineServer(run, overrides = {}, initialData = null) {
       CHESS_TURN_TIMEOUT_MS: String(TURN_TIMEOUTS_MS.chess),
       HOST: "127.0.0.1",
       NODE_ENV: "test",
+      ONLINE_ACCESS_MODE: "open", ONLINE_ALLOWED_USER_IDS: "", AI_BOT_BLOCKING_ENABLED: "true",
+      MAX_WS_PENDING_MESSAGES: "32", DATABASE_TLS_MODE: "legacy",
+      MAX_WS_UPGRADES_PER_WINDOW: "120",
       PORT: String(port),
       ...overrides,
     },
@@ -988,9 +1253,9 @@ async function connectClient(baseUrl, label) {
   return { ...client, user: session.user, expectedCosmetics, session };
 }
 
-async function openClientSocket(baseUrl, session, retain = () => true) {
+async function openClientSocket(baseUrl, session, retain = () => true, headers = {}) {
   const ws = new WebSocket(baseUrl.replace("http://", "ws://") + "/ws", {
-    headers: { cookie: session.sessionCookie },
+    headers: { ...headers, cookie: session.sessionCookie },
   });
   const messages = [];
   const lifecycle = { closeCode: null, closeReason: null };
@@ -1009,7 +1274,30 @@ async function openClientSocket(baseUrl, session, retain = () => true) {
     });
     ws.on("error", reject);
   });
-  return { ws, messages, lifecycle };
+  return { ws, messages, lifecycle, session };
+}
+
+function existingOAuthSessions() {
+  const secret = "isolated-existing-oauth-session-secret-2026";
+  const seed = { users: {}, identities: {}, sessions: {} };
+  const userAgents = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36",
+  ];
+  const pairs = ["kakao", "google", "discord"].map((provider, index) => {
+    const sessions = ["left", "right"].map((side) => {
+      const id = `${provider}-${side}`;
+      const token = `existing-${id}-synthetic-session-token-with-thirty-two-characters`;
+      const hash = createHmac("sha256", secret).update(token).digest("hex");
+      seed.users[id] = { id, nickname: id, status: "active", createdAt: "2026-01-01T00:00:00.000Z" };
+      seed.identities[`${provider}:${id}`] = id;
+      seed.sessions[hash] = { tokenHash: hash, userId: id, expiresAt: new Date(Date.now() + 120_000).toISOString() };
+      return { sessionCookie: `tt_session=${token}`, user: { id } };
+    });
+    return { provider, userAgent: userAgents[index], left: sessions[0], right: sessions[1] };
+  });
+  return { seed, secret, pairs };
 }
 
 async function expectSocketError(client, message) {
@@ -1024,7 +1312,7 @@ async function expectSocketError(client, message) {
     }
     await sleep(25);
   }
-  assert.fail(`Expected protocol error for ${message.type}`);
+  assert.fail(`Expected protocol error for ${message?.type ?? "invalid message"}`);
 }
 
 async function equipTestCosmetics(baseUrl, sessionCookie, cosmetics) {

@@ -773,6 +773,9 @@ const KO_TEXT: Record<string, string> = {
   "닉네임을 저장하지 못했습니다.": "Could not save nickname.",
   "탈퇴를 처리하지 못했습니다.": "Could not delete account.",
   "로그인 후 이용할 수 있습니다.": "Log in to continue.",
+  "온라인 기능은 운영자 승인 후 이용할 수 있습니다.": "Online features require administrator approval.",
+  "운영자 승인 대기": "Awaiting approval",
+  "서버 오류가 발생했습니다. 잠시 후 다시 시도하세요.": "A server error occurred. Please try again shortly.",
   "일반전은 방 목록에서 열린 방을 선택하거나 방을 만들어 진행하세요.": "For casual matches, choose an open room or create one.",
   "AI 연습은 일반/랭크 매칭과 분리된 별도 모드입니다.": "AI practice is separate from casual and ranked matchmaking.",
   "신고가 접수되었습니다.": "Report submitted.",
@@ -2102,6 +2105,7 @@ function LobbyActions({
 }) {
   const locale = useLocale();
   const text = useUiText();
+  const t = useKoText();
   if (!online.authenticated) {
     return (
       <div className="lobby-action-card">
@@ -2116,6 +2120,15 @@ function LobbyActions({
       <div className="lobby-action-card">
         <strong>{text.lobbyAction.aiTitle}</strong>
         <p>{text.lobbyAction.aiHelp}</p>
+      </div>
+    );
+  }
+
+  if (online.user?.onlineAccess === false) {
+    return (
+      <div className="lobby-action-card" role="status">
+        <strong>{t("운영자 승인 대기")}</strong>
+        <span>{t("온라인 기능은 운영자 승인 후 이용할 수 있습니다.")}</span>
       </div>
     );
   }
@@ -6637,6 +6650,10 @@ function useOnlineClient(locale: Locale): OnlineClient {
   }, [room, user?.id]);
 
   const sendJson = useCallback((payload: unknown) => {
+    if (user?.onlineAccess === false && (payload as { type?: string })?.type !== "hello") {
+      setError(t("온라인 기능은 운영자 승인 후 이용할 수 있습니다."));
+      return false;
+    }
     const ws = wsRef.current;
     if (ws?.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
@@ -6644,7 +6661,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
     }
     setError(t("온라인 서버에 연결되어 있지 않습니다."));
     return false;
-  }, [t]);
+  }, [t, user?.onlineAccess]);
 
   const loadMe = useCallback(async () => {
     setAuthLoading(true);
@@ -6979,7 +6996,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
   }, [clearRoomReconnectTimer, connect, loadMe]);
 
   useEffect(() => {
-    if (!authenticated) {
+    if (!authenticated || user?.onlineAccess === false) {
       setDirectMessages([]);
       setFriendRequests([]);
       return;
@@ -7021,7 +7038,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
     return () => {
       cancelled = true;
     };
-  }, [authenticated]);
+  }, [authenticated, user?.onlineAccess]);
 
   const postJson = useCallback(async (url: string, body: unknown) => {
     const response = await fetch(url, {
@@ -7032,7 +7049,7 @@ function useOnlineClient(locale: Locale): OnlineClient {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(payload.message ?? t("요청을 처리하지 못했습니다."));
+      throw new Error(t(payload.message ?? "요청을 처리하지 못했습니다."));
     }
     return payload;
   }, [t]);
@@ -7635,6 +7652,7 @@ function normalizeAuthUser(value: unknown): AuthUser | null {
     nextNicknameChangeAt: typeof user.nextNicknameChangeAt === "string" ? user.nextNicknameChangeAt : null,
     canChangeNickname: user.canChangeNickname !== false,
     needsNicknameSetup: Boolean(user.needsNicknameSetup),
+    onlineAccess: user.onlineAccess !== false,
   };
 }
 

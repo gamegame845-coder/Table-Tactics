@@ -71,9 +71,13 @@ not affected.
 `PGSSL_REJECT_UNAUTHORIZED=true` enables database peer certificate validation. If the certificate
 uses a private CA, provide that trusted PEM certificate through `PGSSL_CA`; escaped `\n` newlines
 are supported. Supplying a CA also enables validation. Verify these settings against the actual
-Railway database endpoint before enabling them. A connection URL's SSL options can override the
-driver configuration, so inspect those options too. The legacy compatibility default is retained
+Railway database endpoint before enabling them. `DATABASE_TLS_MODE=verify-full` also enables
+validation; when selected, URI SSL options are removed so they cannot override validation or the
+trusted CA. The legacy compatibility default (`DATABASE_TLS_MODE=legacy`) is retained
 and does not verify the peer certificate unless explicitly configured.
+
+See [Security And Access Settings](security.md) for approved-account admission, known AI agent
+restrictions, WebSocket upgrade/pending-work budgets and remaining deployment checks.
 
 `TRUST_PROXY` defaults to enabled in recognized Railway environments, and otherwise disabled.
 Enable it only behind a trusted proxy that controls the forwarded header and prevents direct

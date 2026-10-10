@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createSupportStore, initSupportPostgres, loadSupportPostgres } from "./support-store.js";
+import { getPostgresOptions } from "./database-config.js";
 import {
   CATEGORIES,
   DEFAULT_DATA,
@@ -24,6 +25,7 @@ export async function createStore({ dataDir, rankingPath }) {
   const STARTER_COINS = readPositiveIntegerEnv("STARTER_COINS", 600);
   const databaseUrl = process.env.DATABASE_URL;
   const requireDatabase = shouldRequireDatabase();
+  const postgresOptions = databaseUrl ? getPostgresOptions(databaseUrl) : null;
   let pool = null;
   let databaseError = null;
 
@@ -60,13 +62,7 @@ export async function createStore({ dataDir, rankingPath }) {
   if (databaseUrl) {
     try {
       const { Pool } = await import("pg");
-      pool = new Pool({
-        connectionString: databaseUrl,
-        ssl: process.env.PGSSLMODE === "disable" ? false : {
-          rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED === "true" || Boolean(process.env.PGSSL_CA),
-          ...(process.env.PGSSL_CA ? { ca: process.env.PGSSL_CA.replace(/\\n/g, "\n") } : {}),
-        },
-      });
+      pool = new Pool(postgresOptions);
       await initPostgres(pool);
       await ensurePostgresRankSeason(pool, data, getCurrentRankSeasonId());
       await loadPostgresData(pool, data);

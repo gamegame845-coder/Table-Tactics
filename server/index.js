@@ -10,7 +10,8 @@ import { makeAdminReportsPayload, requireAdminRequest } from "./admin.js";
 import { getAdminPageHtml, getAdminPageScript } from "./admin-page.js";
 import { handleSupportRequest } from "./support-routes.js";
 import { createOpsMonitor, makeAdminEventsPayload } from "./ops.js";
-import { consumeWindow, getClientAddress, getHttpRateScope } from "./request-guards.js";
+import { consumeWindow, getClientAddress, getHttpRateScope, getPublicErrorMessage } from "./request-guards.js";
+import { createAccessPolicy, requiresOnlineAccess } from "./access-policy.js";
 import {
   DEFAULT_SHOP_ITEM_IDS,
   EMOTE_PACKS,
@@ -79,6 +80,8 @@ const PROFILE_SEARCH_LIMIT = 12;
 const MAX_WS_CONNECTIONS_PER_IP = readPositiveMs(process.env.MAX_WS_CONNECTIONS_PER_IP, 24);
 const MAX_WS_CONNECTIONS_PER_USER = readPositiveMs(process.env.MAX_WS_CONNECTIONS_PER_USER, 4);
 const MAX_WS_BUFFERED_AMOUNT = readPositiveMs(process.env.MAX_WS_BUFFERED_AMOUNT, 2_000_000);
+const MAX_WS_PENDING_MESSAGES = Math.min(readPositiveMs(process.env.MAX_WS_PENDING_MESSAGES, 32), 256);
+const MAX_WS_UPGRADES_PER_WINDOW = readPositiveMs(process.env.MAX_WS_UPGRADES_PER_WINDOW, 120);
 const LOBBY_BROADCAST_INTERVAL_MS = 100;
 const MAX_LOBBY_BUFFERED_AMOUNT = Math.floor(MAX_WS_BUFFERED_AMOUNT / 4);
 const RUNTIME_CLEANUP_INTERVAL_MS = readPositiveMs(process.env.RUNTIME_CLEANUP_INTERVAL_MS, 60_000);
@@ -101,6 +104,8 @@ const trustProxy = process.env.TRUST_PROXY == null
   : process.env.TRUST_PROXY === "true";
 const proxyHops = readPositiveMs(process.env.TRUST_PROXY_HOPS, 1);
 const AUTH_PROVIDER_ORDER = ["kakao", "google", "discord"];
+const accessPolicy = createAccessPolicy();
+const ONLINE_ACCESS_PENDING_MESSAGE = "온라인 기능은 운영자 승인 후 이용할 수 있습니다.";
 
 const oauthProviders = {
   kakao: {
@@ -268,9 +273,11 @@ const server = createServer(async (req, res) => {
     await handleHttpRequest(req, res);
   } catch (error) {
     recordHttpError(req, error);
+    if (error.status === 429) res.setHeader("Retry-After", Math.ceil(HTTP_RATE_WINDOW_MS / 1000));
     sendJsonResponse(res, error.status ?? 500, {
       ok: false,
-      message: error.message || "서버 오류가 발생했습니다.",
+      message: getPublicErrorMessage(error, isProductionRuntime),
+      code: error.code,
       nextNicknameChangeAt: error.nextNicknameChangeAt,
     });
   }
@@ -287,6 +294,7 @@ server.on("clientError", (_error, socket) => {
 async function handleHttpRequest(req, res) {
   const url = new URL(req.url ?? "/", appBaseUrl);
   enforceHttpRateLimit(req, url);
+  assertAgentAccess(req, url.pathname);
   assertTrustedOrigin(req);
 
   if (url.pathname === "/api/health") {
@@ -411,7 +419,7 @@ async function handleHttpRequest(req, res) {
       authenticated: Boolean(user),
       user: user ? serializeUser(user) : null,
       rankings: user ? getRankingsFor(user.id) : null,
-      friendRequests: user ? getFriendRequestProfiles(user.id) : [],
+      friendRequests: accessPolicy.allowsOnlineUser(user) ? getFriendRequestProfiles(user.id) : [],
       systemNotices: user ? store.getSystemNotices(user.id) : [],
       authProviders: getAuthProviderStatus(),
       shop,
@@ -606,6 +614,7 @@ async function handleHttpRequest(req, res) {
     if (!friendUserId || !data.users[friendUserId]) {
       throw Object.assign(new Error("친구 요청을 보낼 사용자를 찾을 수 없습니다."), { status: 404 });
     }
+    assertOnlineAccess(data.users[friendUserId]);
     const friendship = await store.requestFriend(user.id, friendUserId);
     notifyFriendshipChanged(friendship);
     sendJsonResponse(res, friendship.status === "accepted" ? 200 : 201, {
@@ -655,6 +664,7 @@ async function handleHttpRequest(req, res) {
     if (!receiverUserId || !data.users[receiverUserId]) {
       throw Object.assign(new Error("쪽지를 보낼 사용자를 찾을 수 없습니다."), { status: 404 });
     }
+    assertOnlineAccess(data.users[receiverUserId]);
     const message = await store.createDirectMessage({
       senderUserId: user.id,
       receiverUserId,
@@ -817,20 +827,23 @@ function isAllowedOrigin(origin) {
   }
 }
 
-function enforceHttpRateLimit(req, url) {
+function enforceHttpRateLimit(req, url, authenticatedUserId = null) {
   const limit =
-    url.pathname === "/api/dev/load-test/session" && isDevLoadTestAuthEnabled()
-      ? 2_000
-      : url.pathname.startsWith("/auth/")
-        ? 30
-        : req.method === "GET"
-          ? 240
-          : 80;
+    url.pathname === "/ws"
+      ? MAX_WS_UPGRADES_PER_WINDOW
+      : url.pathname === "/api/dev/load-test/session" && isDevLoadTestAuthEnabled()
+        ? 2_000
+        : url.pathname.startsWith("/auth/")
+          ? 30
+          : req.method === "GET"
+            ? 240
+            : 80;
   const now = Date.now();
   const ip = getClientIp(req);
   const scope = getHttpRateScope(url.pathname);
   const method = ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(req.method) ? req.method : "other";
-  const keys = [[`${ip}:all`, isDevLoadTestAuthEnabled() ? 4_000 : 600], [`${ip}:${method}:${scope}`, limit]];
+  const principal = url.pathname === "/ws" && authenticatedUserId ? `user:${authenticatedUserId}` : ip;
+  const keys = [[`${ip}:all`, isDevLoadTestAuthEnabled() ? 4_000 : 600], [`${principal}:${method}:${scope}`, limit]];
   for (const [key, budget] of keys) {
     if (!httpRateBuckets.has(key) && httpRateBuckets.size >= HTTP_RATE_BUCKET_PRUNE_LIMIT) {
       throw Object.assign(new Error("요청이 너무 많습니다. 잠시 후 다시 시도하세요."), { status: 429 });
@@ -869,6 +882,20 @@ function getClientIp(req) {
   return getClientAddress(req, { trustProxy, proxyHops });
 }
 
+function assertAgentAccess(req, pathname) {
+  const bot = accessPolicy.blockedBot(req, pathname);
+  if (bot) {
+    ops.record("access.ai_bot_blocked", { bot, pathname }, "debug");
+    throw Object.assign(new Error("Automated AI access is not permitted."), { status: 403, code: "AI_AGENT_BLOCKED" });
+  }
+}
+
+function assertOnlineAccess(user) {
+  if (!accessPolicy.allowsOnlineUser(user)) {
+    throw Object.assign(new Error(ONLINE_ACCESS_PENDING_MESSAGE), { status: 403, code: "ONLINE_ACCESS_PENDING" });
+  }
+}
+
 function countOpenConnections({ ip = null, userId = null }) {
   let count = 0;
   for (const client of clients.values()) {
@@ -890,8 +917,19 @@ const wss = new WebSocketServer({
   server,
   path: "/ws",
   maxPayload: 4096,
-  verifyClient: ({ origin }, done) => {
-    done(isAllowedOrigin(origin), 403, "Forbidden");
+  verifyClient: ({ origin, req }, done) => {
+    try {
+      const trustedOrigin = isAllowedOrigin(origin);
+      // Verified users keep separate retry budgets from anonymous and bot upgrades.
+      const user = trustedOrigin && !accessPolicy.blockedBot(req, "/ws") ? getRequestUser(req) : null;
+      enforceHttpRateLimit(req, new URL("/ws", appBaseUrl), user?.id);
+      assertAgentAccess(req, "/ws");
+      done(trustedOrigin, 403, "Forbidden");
+    } catch (error) {
+      recordHttpError(req, error);
+      done(false, error.status ?? 500, error.status === 429 ? "Too Many Requests" : "Forbidden",
+        error.status === 429 ? { "Retry-After": String(Math.ceil(HTTP_RATE_WINDOW_MS / 1000)) } : undefined);
+    }
   },
 });
 
@@ -927,6 +965,7 @@ wss.on("connection", (ws, req) => {
     chatTimes: [],
     isAlive: true,
     messageTail: Promise.resolve(),
+    pendingMessages: 0,
   };
   clients.set(ws, client);
   ops.record("ws.connect", { authenticated: Boolean(user), connections: clients.size }, "debug");
@@ -948,11 +987,20 @@ wss.on("connection", (ws, req) => {
         throw new Error("message too large");
       }
       message = JSON.parse(raw);
+      if (!message || typeof message !== "object" || Array.isArray(message) || typeof message.type !== "string" || message.type.length > 64) {
+        throw new Error("invalid message type");
+      }
     } catch {
       send(ws, { type: "error", message: "잘못된 메시지 형식입니다." });
       return;
     }
 
+    if (client.pendingMessages >= MAX_WS_PENDING_MESSAGES) {
+      ops.record("ws.limit.pending", { userId: client.id, max: MAX_WS_PENDING_MESSAGES }, "warn");
+      ws.close(1013, "Too many pending messages");
+      return;
+    }
+    client.pendingMessages += 1;
     client.messageTail = client.messageTail.then(() => {
       if (ws.readyState !== WebSocket.OPEN) {
         return;
@@ -965,7 +1013,7 @@ wss.on("connection", (ws, req) => {
         console.error("WebSocket message handling failed:", error);
       }
       send(ws, { type: "error", message: "서버 처리 중 오류가 발생했습니다." });
-    });
+    }).finally(() => { client.pendingMessages -= 1; });
   });
 
   ws.on("close", (code) => {
@@ -1343,6 +1391,7 @@ function requireRequestUser(req) {
   if (!user) {
     throw Object.assign(new Error("로그인 후 이용할 수 있습니다."), { status: 401 });
   }
+  if (requiresOnlineAccess(new URL(req.url ?? "/", appBaseUrl).pathname)) assertOnlineAccess(user);
   return user;
 }
 
@@ -1482,6 +1531,7 @@ function serializeUser(user) {
     status: user.status,
     nicknameChangedAt: user.nicknameChangedAt,
     needsNicknameSetup,
+    onlineAccess: accessPolicy.allowsOnlineUser(user),
     nextNicknameChangeAt,
     canChangeNickname: needsNicknameSetup || !nextNicknameChangeAt || Date.now() >= new Date(nextNicknameChangeAt).getTime(),
     authProviders: getUserAuthProviders(user.id),
@@ -1823,16 +1873,16 @@ async function handleMessage(client, message) {
       name: client.name,
       user: client.user ? serializeUser(client.user) : null,
       rankings: client.user ? getRankingsFor(client.id) : null,
-      friendRequests: client.user ? getFriendRequestProfiles(client.id) : [],
+      friendRequests: accessPolicy.allowsOnlineUser(client.user) ? getFriendRequestProfiles(client.id) : [],
       systemNotices: client.user ? store.getSystemNotices(client.id) : [],
       authProviders: getAuthProviderStatus(),
       shop: client.user ? await getShopState(client.id) : null,
-      lobbyChat: client.user ? getLobbyChatSnapshot(client.id) : [],
+      lobbyChat: accessPolicy.allowsOnlineUser(client.user) ? getLobbyChatSnapshot(client.id) : [],
       casualRooms: getCasualRoomSnapshot(),
       rankedActivity: getRankedActivitySnapshot(),
       onlineCount: getOnlineUserCount(),
     });
-    if (client.user) {
+    if (accessPolicy.allowsOnlineUser(client.user)) {
       const resumed = resumeDisconnectedRoom(client);
       if (client.spectatingRoomId) {
         const watchedRoom = rooms.get(client.spectatingRoomId);
@@ -1850,6 +1900,11 @@ async function handleMessage(client, message) {
 
   if (!client.user) {
     send(client.ws, { type: "error", message: "로그인 후 이용할 수 있습니다." });
+    return;
+  }
+
+  if (!accessPolicy.allowsOnlineUser(client.user)) {
+    send(client.ws, { type: "error", code: "ONLINE_ACCESS_PENDING", message: ONLINE_ACCESS_PENDING_MESSAGE });
     return;
   }
 
@@ -3540,7 +3595,7 @@ function flushLobbyBroadcast() {
         rankingsByUserId.set(client.id, getRankingsFor(client.id, onlineUserIds, rankingContext));
       }
       if (!lobbyChatByUserId.has(client.id)) {
-        lobbyChatByUserId.set(client.id, getLobbyChatSnapshot(client.id));
+        lobbyChatByUserId.set(client.id, accessPolicy.allowsOnlineUser(client.user) ? getLobbyChatSnapshot(client.id) : []);
       }
       send(client.ws, {
         type: "lobby",
@@ -3556,7 +3611,7 @@ function flushLobbyBroadcast() {
 
 function broadcastLobbyChat(chatMessage) {
   for (const client of clients.values()) {
-    if (!client.id || client.ws.readyState !== WebSocket.OPEN) {
+    if (!client.id || !accessPolicy.allowsOnlineUser(client.user) || client.ws.readyState !== WebSocket.OPEN) {
       continue;
     }
     if (client.id !== chatMessage.userId && store.hasBlockBetween(client.id, chatMessage.userId)) {
@@ -3829,6 +3884,9 @@ function send(ws, payload) {
   const client = clients.get(ws);
   if (client?.user && !store.getUserBySessionHash(client.sessionHash)) {
     ws.close(1008, "Session expired");
+    return false;
+  }
+  if (client?.user && !accessPolicy.allowsOnlineUser(client.user) && ["directMessage", "friendship"].includes(payload.type)) {
     return false;
   }
 

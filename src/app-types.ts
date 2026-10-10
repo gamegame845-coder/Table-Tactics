@@ -294,6 +294,7 @@ export type AuthUser = {
   nextNicknameChangeAt: string | null;
   canChangeNickname: boolean;
   needsNicknameSetup: boolean;
+  onlineAccess: boolean;
 };
 
 export type CasualRoomStatus = "waiting" | "playing";

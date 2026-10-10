@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { consumeWindow, getClientAddress, getHttpRateScope } from "../server/request-guards.js";
+import { consumeWindow, getClientAddress, getHttpRateScope, getPublicErrorMessage } from "../server/request-guards.js";
 
 test("rejected requests cannot grow the rate-limit timestamp budget", () => {
   let timestamps = [];
@@ -16,10 +16,19 @@ test("rejected requests cannot grow the rate-limit timestamp budget", () => {
 });
 
 test("dynamic IDs and nonexistent paths share bounded HTTP quota scopes", () => {
+  assert.equal(getHttpRateScope("/ws"), "ws:connect");
   assert.equal(getHttpRateScope("/api/profiles/one"), getHttpRateScope("/api/profiles/two"));
   assert.equal(getHttpRateScope("/api/nonexistent-one"), getHttpRateScope("/api/nonexistent-two"));
   assert.equal(getHttpRateScope("/auth/google/callback"), getHttpRateScope("/auth/discord"));
   assert.notEqual(getHttpRateScope("/api/shop/purchase"), getHttpRateScope("/api/shop/equip"));
+});
+
+test("production responses conceal internal failures but preserve expected user errors", () => {
+  const error = new Error("connection failed: private database details");
+  assert.ok(!getPublicErrorMessage(error, true).includes("private"));
+  assert.equal(getPublicErrorMessage(error, false), error.message);
+  assert.equal(getPublicErrorMessage({ status: 403, message: "Permission denied" }, true), "Permission denied");
+  assert.equal(getPublicErrorMessage({ status: 429, message: "Slow down" }, true), "Slow down");
 });
 
 test("client addresses ignore untrusted headers and use trusted proxy hops from the right", () => {
